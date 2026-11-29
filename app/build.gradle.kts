@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.alfred.wearbridge"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.alfred.wearbridge"
@@ -53,7 +53,10 @@ android {
 }
 
 dependencies {
-    compileOnly("de.robv.android.xposed:api:82")
+    // libxposed API 102 is provided at runtime by the framework (LSPosed/Vector).
+    compileOnly("io.github.libxposed:api:102.0.0")
+    // Module-app side of the framework service: publishes the switches as remote preferences.
+    implementation("io.github.libxposed:service:102.0.0")
 
     testImplementation("junit:junit:4.13.2")
 

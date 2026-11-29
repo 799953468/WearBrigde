@@ -7,75 +7,75 @@ import com.alfred.wearbridge.extra.MiHealthSinkHook
 import com.alfred.wearbridge.extra.SHealthDumpHook
 import com.alfred.wearbridge.extra.ShmRegionHook
 import com.alfred.wearbridge.extra.WatchStatusVendorHook
-import de.robv.android.xposed.IXposedHookLoadPackage
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XC_MethodReplacement
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
+import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** LSPosed entry point (assets/xposed_init). */
-class HookEntry : IXposedHookLoadPackage {
+/** libxposed entry point (META-INF/xposed/java_init.list). */
+class HookEntry : XposedModule() {
 
-    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        when (lpparam.packageName) {
-            Pkg.MODULE -> hookSelf(lpparam)
+    override fun onModuleLoaded(param: ModuleLoadedParam) {
+        HookRuntime.attach(this, param.processName)
+        HookLog.i("module loaded in ${param.processName}")
+    }
+
+    override fun onPackageReady(param: PackageReadyParam) {
+        val target = HookTarget(param.packageName, HookRuntime.processName, param.classLoader)
+        when (param.packageName) {
+            Pkg.MODULE -> hookSelf(target)
             Pkg.PLUGIN, Pkg.SHM ->
-                if (lpparam.isFirstApplication) afterAppCreate(lpparam) { installSamsung(lpparam, it) }
-            // The next two must cover every host process, so do not restrict to isFirstApplication
+                if (param.isFirstPackage) afterAppCreate(target) { installSamsung(target, it) }
+            // The next two must cover every host process, so do not restrict to isFirstPackage
             Pkg.SHEALTH ->
                 if (HookConfig.current().miHealthSync) {
-                    afterAppCreate(lpparam) { SHealthDumpHook.install(lpparam, it) }
+                    afterAppCreate(target) { SHealthDumpHook.install(target, it) }
                 }
             Pkg.MI_HEALTH ->
                 if (HookConfig.current().miHealthSync) {
-                    afterAppCreate(lpparam) { MiHealthSinkHook.install(lpparam, it) }
+                    afterAppCreate(target) { MiHealthSinkHook.install(target, it) }
                 }
         }
     }
 
-    /** Lets the module app know it has been loaded by LSPosed. */
-    private fun hookSelf(lpparam: XC_LoadPackage.LoadPackageParam) = safely("hook self") {
-        val cls = XposedHelpers.findClass(ModuleStatus::class.java.name, lpparam.classLoader)
-        XposedHelpers.findAndHookMethod(cls, "isActive", XC_MethodReplacement.returnConstant(true))
-        XposedHelpers.findAndHookMethod(
-            cls, "apiVersion", XC_MethodReplacement.returnConstant(XposedBridge.getXposedVersion())
-        )
+    /** Lets the module app know it has been loaded by the framework. */
+    private fun hookSelf(target: HookTarget) = safely("hook self") {
+        val cls = Reflect.loadClass(ModuleStatus::class.java.name, target.classLoader)
+        HookRuntime.hook(Reflect.findMethodExact(cls, "isActive")).intercept { true }
+        HookRuntime.hook(Reflect.findMethodExact(cls, "apiVersion")).intercept { getApiVersion() }
     }
 
     /** Waits until the host Application is created and Context is available, then installs hooks (once). */
-    private fun afterAppCreate(
-        lpparam: XC_LoadPackage.LoadPackageParam,
-        install: (Application) -> Unit,
-    ) {
+    private fun afterAppCreate(target: HookTarget, install: (Application) -> Unit) {
         val done = AtomicBoolean(false)
-        XposedHelpers.findAndHookMethod(
-            Application::class.java, "onCreate",
-            object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    if (!done.compareAndSet(false, true)) return
-                    val app = param.thisObject as Application
-                    HookLog.i("loaded in ${lpparam.processName}")
-                    safely("install ${lpparam.packageName}") { install(app) }
+        val onCreate = Application::class.java.getDeclaredMethod("onCreate")
+        HookRuntime.hook(onCreate).intercept { chain ->
+            val result = chain.proceed()
+            if (done.compareAndSet(false, true)) {
+                (chain.thisObject as? Application)?.let { app ->
+                    HookLog.i("loaded in ${target.processName}")
+                    safely("install ${target.packageName}") { install(app) }
                 }
             }
-        )
+            result
+        }
     }
 
-    private fun installSamsung(lpparam: XC_LoadPackage.LoadPackageParam, app: Application) {
-        if (lpparam.packageName == Pkg.SHM) {
-            if (HookConfig.current().shmRegionUnlock) {
-                safely("SHM") { ShmRegionHook.install(lpparam) }
+    private fun installSamsung(target: HookTarget, app: Application) {
+        val config = HookConfig.current()
+        HookLog.i("config: $config")
+        if (target.packageName == Pkg.SHM) {
+            if (config.shmRegionUnlock) {
+                safely("SHM") { ShmRegionHook.install(target) }
             }
             return
         }
-        safely("sleep signal") { SleepSignalHook.install(lpparam, app) }
+        safely("sleep signal") { SleepSignalHook.install(target, app) }
         // Reverse sync only relies on SettingsCompanion in the plugin's main process
-        if (lpparam.processName == lpparam.packageName) {
-            safely("reverse DND") { ReverseDndHook.install(lpparam, app) }
-            if (HookConfig.current().watchVendorSpoof) {
-                safely("vendor") { WatchStatusVendorHook.install(lpparam) }
+        if (target.processName == target.packageName) {
+            safely("reverse DND") { ReverseDndHook.install(target, app) }
+            if (config.watchVendorSpoof) {
+                safely("vendor") { WatchStatusVendorHook.install(target) }
             }
         }
     }

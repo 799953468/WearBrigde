@@ -6,10 +6,7 @@ import com.alfred.wearbridge.core.Bridge
 import com.alfred.wearbridge.core.DndController
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.core.StatusKind
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.lang.reflect.Method
 
 /**
  * Phone → watch: reverse DND sync.
@@ -37,80 +34,73 @@ internal object ReverseDndHook {
     private const val REPORT_INTERVAL_MS = 5_000L
     @Volatile private var lastReportAt = 0L
 
-    private val suppressedCall = ThreadLocal<Boolean>()
-
     /** Return true when the switch is on; keep Samsung's original logic when off. */
-    private val forceTrueWhenEnabled = object : XC_MethodHook() {
-        override fun afterHookedMethod(param: MethodHookParam) {
-            if (enabled) param.result = true
+    private fun forceTrueWhenEnabled(method: Method) {
+        HookRuntime.hook(method).intercept { chain ->
+            val result = chain.proceed()
+            if (enabled) true else result
         }
     }
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam, context: Context) {
-        if (lpparam.packageName != Pkg.PLUGIN) return
-        val cl = lpparam.classLoader
+    fun install(target: HookTarget, context: Context) {
+        if (target.packageName != Pkg.PLUGIN) return
+        val cl = target.classLoader
 
-        XposedBridge.hookAllMethods(
-            XposedHelpers.findClass(UTILS_CLASS, cl), "isSupportSyncDoNotDisturb", forceTrueWhenEnabled
-        )
-        XposedBridge.hookAllMethods(
-            XposedHelpers.findClass(PARSER_CLASS, cl), "getSyncDoNotDisturbOn", forceTrueWhenEnabled
-        )
+        val utils = Reflect.loadClass(UTILS_CLASS, cl)
+        Reflect.findMethods(utils, "isSupportSyncDoNotDisturb").forEach(::forceTrueWhenEnabled)
+        val parser = Reflect.loadClass(PARSER_CLASS, cl)
+        Reflect.findMethods(parser, "getSyncDoNotDisturbOn").forEach(::forceTrueWhenEnabled)
 
-        val companion = XposedHelpers.findClass(COMPANION_CLASS, cl)
-        XposedBridge.hookAllMethods(companion, "registerDNDObserver", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                val self = param.thisObject ?: return
-                if (!enabled) return
-                registerZenObservers(self)
-                enableWatchSyncDnd(self, null)
-            }
-        })
-        // Ensure the watch's "sync DND" is on after each watch connection
-        XposedBridge.hookAllMethods(companion, "onWatchConnected", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                val self = param.thisObject ?: return
-                if (!enabled) return
-                enableWatchSyncDnd(self, param.args.getOrNull(0) as? String)
-            }
-        })
-        XposedBridge.hookAllMethods(companion, "_syncDoNotDisturb", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                if (param.args.getOrNull(1)?.toString() != "GW") {
-                    suppressedCall.set(false)
-                    return
+        val companion = Reflect.loadClass(COMPANION_CLASS, cl)
+
+        for (method in Reflect.findMethods(companion, "registerDNDObserver")) {
+            HookRuntime.hook(method).intercept { chain ->
+                val result = chain.proceed()
+                val self = chain.thisObject
+                if (enabled && self != null) {
+                    registerZenObservers(self)
+                    enableWatchSyncDnd(self, null)
                 }
+                result
+            }
+        }
+        // Ensure the watch's "sync DND" is on after each watch connection
+        for (method in Reflect.findMethods(companion, "onWatchConnected")) {
+            HookRuntime.hook(method).intercept { chain ->
+                val result = chain.proceed()
+                val self = chain.thisObject
+                if (enabled && self != null) {
+                    enableWatchSyncDnd(self, chain.args.getOrNull(0) as? String)
+                }
+                result
+            }
+        }
+        for (method in Reflect.findMethods(companion, "_syncDoNotDisturb")) {
+            HookRuntime.hook(method).intercept { chain ->
+                val from = chain.args.getOrNull(1)?.toString()
+                if (from != "GW") return@intercept chain.proceed()
                 val now = System.currentTimeMillis()
-                val suppressed = DndController.isReverseSuppressed(context) || HookConfig.suppressUntil() > now
-                suppressedCall.set(suppressed)
+                val suppressed =
+                    DndController.isReverseSuppressed(context) || HookConfig.suppressUntil() > now
                 if (suppressed) {
                     HookLog.i("_syncDoNotDisturb skipped: DND change came from WearBridge")
-                    param.result = null
+                    return@intercept null
                 }
-            }
-
-            override fun afterHookedMethod(param: MethodHookParam) {
-                if (suppressedCall.get() == true) {
-                    suppressedCall.remove()
-                    return
-                }
-                suppressedCall.remove()
-                val from = param.args.getOrNull(1)?.toString()
-                HookLog.i("_syncDoNotDisturb nodeId=${param.args.getOrNull(0)} from=$from")
-                if (from != "GW") return
-                val now = System.currentTimeMillis()
+                val result = chain.proceed()
+                HookLog.i("_syncDoNotDisturb nodeId=${chain.args.getOrNull(0)} from=$from")
                 if (now - lastReportAt > REPORT_INTERVAL_MS) {
                     lastReportAt = now
                     Bridge.status(context, StatusKind.PHONE_TO_WATCH, "手机勿扰变化，已推送到手表")
                 }
+                result
             }
-        })
+        }
         HookLog.i("reverse DND hooks installed")
     }
 
     private fun registerZenObservers(self: Any) = safely("register zen observers") {
         for (key in arrayOf("zen_mode_config_etag", "zen_mode")) {
-            XposedHelpers.callMethod(
+            Reflect.callMethod(
                 self, "registerPhoneSettingsContentObserver", Settings.Global.getUriFor(key), false
             )
         }
@@ -120,16 +110,17 @@ internal object ReverseDndHook {
     /** Calls the plugin's putSyncDNDMode(deviceId, true) to turn on the watch-side sync switch. */
     private fun enableWatchSyncDnd(self: Any, deviceId: String?) = safely("enable watch sync DND") {
         val id = deviceId?.takeIf { it.isNotEmpty() } ?: run {
-            val conn = XposedHelpers.getStaticObjectField(
-                XposedHelpers.findClass(CONNECTION_CLASS, self.javaClass.classLoader), "INSTANCE"
+            val loader = self.javaClass.classLoader ?: return@safely
+            val conn = Reflect.getStaticObjectField(
+                Reflect.loadClass(CONNECTION_CLASS, loader), "INSTANCE"
             )
-            XposedHelpers.callMethod(conn, "getActivatedDeviceId") as? String
+            Reflect.callMethod(conn!!, "getActivatedDeviceId") as? String
         }
         if (id.isNullOrEmpty()) {
             HookLog.i("no activated device, skip sync DND enable")
             return@safely
         }
-        XposedHelpers.callMethod(self, "putSyncDNDMode", id, true)
+        Reflect.callMethod(self, "putSyncDNDMode", id, true)
         HookLog.i("watch sync DND enabled for $id")
     }
 }

@@ -1,9 +1,9 @@
 package com.alfred.wearbridge.extra
 
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.alfred.wearbridge.hook.HookLog
+import com.alfred.wearbridge.hook.HookRuntime
+import com.alfred.wearbridge.hook.HookTarget
+import com.alfred.wearbridge.hook.Reflect
 
 /**
  * Samsung Health Monitor region-restriction bypass.
@@ -19,11 +19,11 @@ object ShmRegionHook {
     private const val PKG = "com.samsung.android.shealthmonitor"
     private const val ONBOARDING_UTIL = "com.samsung.android.shealthmonitor.util.q"
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName != PKG) return
+    fun install(target: HookTarget) {
+        if (target.packageName != PKG) return
         try {
-            val cl = lpparam.classLoader
-            val onboardingUtil = XposedHelpers.findClass(ONBOARDING_UTIL, cl)
+            val cl = target.classLoader
+            val onboardingUtil = Reflect.loadClass(ONBOARDING_UTIL, cl)
 
             // Field names change with obfuscation, so do not hardcode them; get the enum from the method's return type,
             // then use Enum.name() (string constants are not obfuscated) to find ALL_SUPPORT.
@@ -34,100 +34,81 @@ object ShmRegionHook {
                 (it as Enum<*>).name == "ALL_SUPPORT"
             }
 
-            XposedHelpers.findAndHookMethod(
-                onboardingUtil, "j",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        param.result = allSupport
-                        XposedBridge.log("$TAG SHM country check -> ALL_SUPPORT")
-                    }
-                }
-            )
-            XposedBridge.log("$TAG SHM region hook installed")
+            HookRuntime.hook(method).intercept { chain ->
+                chain.proceed()
+                allSupport
+            }
+            HookLog.raw("$TAG SHM country check -> ALL_SUPPORT")
+            HookLog.raw("$TAG SHM region hook installed")
 
             // Phone-side ECG initial setup state: v8.d.e() reads encrypted prefs.
             // Force it to return true so the phone tells the watch "set up",
             // otherwise watch ECG keeps showing "set up on your phone".
-            val prefCls = XposedHelpers.findClass("v8.d", cl)
-            XposedHelpers.findAndHookMethod(
-                prefCls, "e",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        param.result = true
-                    }
-                }
-            )
-            XposedBridge.log("$TAG SHM ECG onboarding flag forced true")
+            val prefCls = Reflect.loadClass("v8.d", cl)
+            HookRuntime.hook(Reflect.findMethodExact(prefCls, "e")).intercept { chain ->
+                chain.proceed()
+                true
+            }
+            HookLog.raw("$TAG SHM ECG onboarding flag forced true")
 
             // Phone-side ECG TNC (terms consent) state: d8.b.d().
             // The watch's NEED_TO_CHECK_TERM_AND_CONDITION state keeps asking to "set up on the phone",
             // so report TNC as completed on the phone side.
-            val tncCls = XposedHelpers.findClass("d8.b", cl)
-            XposedHelpers.findAndHookMethod(
-                tncCls, "d",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        param.result = true
-                    }
-                }
-            )
-            XposedBridge.log("$TAG SHM ECG TNC flag forced true")
+            val tncCls = Reflect.loadClass("d8.b", cl)
+            HookRuntime.hook(Reflect.findMethodExact(tncCls, "d")).intercept { chain ->
+                chain.proceed()
+                true
+            }
+            HookLog.raw("$TAG SHM ECG TNC flag forced true")
 
             // Phone-side ECG sync timing issue: HomeWearableHelper's sync
             // (fb.a.h() in jadx, logs "syncAll()") sends the request before the wearable channel opens,
             // so the request is lost and "unable to complete sync with SM-L350" appears.
             // Re-run the original sync after 1.2 s so the second request lands after the channel opens.
-            val helperCls = XposedHelpers.findClass("fb.a", cl)
-            XposedHelpers.findAndHookMethod(
-                helperCls, "h",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val method = param.method ?: return
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            runCatching {
-                                XposedBridge.invokeOriginalMethod(
-                                    method, null, arrayOf<Any?>()
-                                )
-                                XposedBridge.log("$TAG retried syncAll after channel open")
-                            }.onFailure {
-                                XposedBridge.log("$TAG retry syncAll failed: $it")
-                            }
-                        }, 1200)
+            val helperCls = Reflect.loadClass("fb.a", cl)
+            val sync = Reflect.findMethodExact(helperCls, "h")
+            HookRuntime.hook(sync).intercept { chain ->
+                val result = chain.proceed()
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    runCatching {
+                        HookRuntime.invokeOriginal(sync, null)
+                        HookLog.raw("$TAG retried syncAll after channel open")
+                    }.onFailure {
+                        HookLog.raw("$TAG retry syncAll failed: $it")
                     }
-                }
-            )
-            XposedBridge.log("$TAG SHM sync retry hook installed")
+                }, 1200)
+                result
+            }
+            HookLog.raw("$TAG SHM sync retry hook installed")
 
             // The phone-side launcher Activity checks in onCreate that
             // Build.MANUFACTURER contains "samsung", otherwise it finishes immediately,
             // which looks like a crash when the user taps the icon. After it finishes,
             // jump to the real main screen SHealthMonitorMainActivity.
-            val launcherCls = XposedHelpers.findClass(
+            val launcherCls = Reflect.loadClass(
                 "com.samsung.android.shealthmonitor.ui.activity.MainActivity", cl
             )
-            val homeCls = XposedHelpers.findClass(
+            val homeCls = Reflect.loadClass(
                 "com.samsung.android.shealthmonitor.home.ui.activity.SHealthMonitorMainActivity", cl
             )
-            XposedHelpers.findAndHookMethod(
-                launcherCls, "onCreate", android.os.Bundle::class.java,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val activity = param.thisObject as? android.app.Activity ?: return
-                        if (!activity.isFinishing) return
-                        runCatching {
-                            activity.startActivity(
-                                android.content.Intent(activity, homeCls)
-                            )
-                            XposedBridge.log("$TAG launcher redirected to SHM main")
-                        }.onFailure {
-                            XposedBridge.log("$TAG launcher redirect failed: $it")
-                        }
+            HookRuntime.hook(
+                Reflect.findMethodExact(launcherCls, "onCreate", android.os.Bundle::class.java)
+            ).intercept { chain ->
+                val result = chain.proceed()
+                val activity = chain.thisObject as? android.app.Activity
+                if (activity != null && activity.isFinishing) {
+                    runCatching {
+                        activity.startActivity(android.content.Intent(activity, homeCls))
+                        HookLog.raw("$TAG launcher redirected to SHM main")
+                    }.onFailure {
+                        HookLog.raw("$TAG launcher redirect failed: $it")
                     }
                 }
-            )
-            XposedBridge.log("$TAG SHM launcher redirect hook installed")
+                result
+            }
+            HookLog.raw("$TAG SHM launcher redirect hook installed")
         } catch (t: Throwable) {
-            XposedBridge.log("$TAG SHM region hook failed: $t")
+            HookLog.raw("$TAG SHM region hook failed: $t")
         }
     }
 }

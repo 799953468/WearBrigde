@@ -321,7 +321,8 @@ private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                 )
                 BasicComponent(
                     title = "LSPosed 作用域",
-                    summary = "${Pkg.MODULE}\n${Pkg.PLUGIN}",
+                    summary = "${Pkg.PLUGIN}（必需）\n" +
+                        "${Pkg.SHEALTH} · ${Pkg.SHM} · ${Pkg.MI_HEALTH}（扩展）",
                 )
             }
             BottomSpacer()

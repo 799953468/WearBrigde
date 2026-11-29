@@ -110,7 +110,7 @@ fun PermissionScreen(vm: MainViewModel, onDone: () -> Unit) {
             item { CheckCard(listOf(CheckItem.BATTERY_PLUGIN, CheckItem.BATTERY_APP), report, checking, vm, context) }
             item {
                 Hint(
-                    "LSPosed 作用域请勾选：本应用、${Pkg.PLUGIN}。" +
+                    "LSPosed 作用域至少勾选 ${Pkg.PLUGIN}；扩展功能还需勾选对应的三星健康 / 健康监测器 / 小米运动健康。" +
                         "启用或修改作用域后需要重启手机。"
                 )
                 BottomSpacer()
@@ -144,7 +144,7 @@ private fun CheckCard(
                 title = item.title,
                 summary = when {
                     item == CheckItem.PLUGIN && report.pluginVersion != null -> "已安装 ${report.pluginVersion}"
-                    item == CheckItem.MODULE && ok == true -> "已激活（Xposed API ${report.moduleApi}）"
+                    item == CheckItem.MODULE && ok == true -> "已激活（libxposed API ${report.moduleApi}）"
                     rootMissing && ok != true -> "需要先授予 Root 权限才能检查"
                     else -> item.summary
                 },

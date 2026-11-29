@@ -358,7 +358,7 @@ private fun HeroCard(report: CheckReport, onOpenChecks: () -> Unit) {
         !report.requiredOk -> Triple("需要处理", "还有必需的权限未授予，点此查看", false)
         else -> Triple(
             "工作中",
-            "Xposed API ${report.moduleApi} · 手表插件 ${report.pluginVersion ?: "未知"}",
+            "libxposed API ${report.moduleApi} · 手表插件 ${report.pluginVersion ?: "未知"}",
             true,
         )
     }

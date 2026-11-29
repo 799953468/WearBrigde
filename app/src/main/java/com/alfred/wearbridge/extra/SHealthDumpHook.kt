@@ -8,10 +8,10 @@ import android.content.IntentFilter
 import android.database.Cursor
 import android.os.Build
 import android.util.Base64
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.alfred.wearbridge.hook.HookLog
+import com.alfred.wearbridge.hook.HookRuntime
+import com.alfred.wearbridge.hook.HookTarget
+import com.alfred.wearbridge.hook.Reflect
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -60,12 +60,12 @@ object SHealthDumpHook {
     /** Marks that the current thread is opening the database with the captured key, so our own open does not re-trigger the hook. */
     private val openingSelf = ThreadLocal<Boolean>()
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam, application: Application) {
-        if (lpparam.packageName != SAMSUNG_HEALTH_PKG) return
+    fun install(target: HookTarget, application: Application) {
+        if (target.packageName != SAMSUNG_HEALTH_PKG) return
         app = application
 
-        val cl = lpparam.classLoader
-        val clazz = XposedHelpers.findClassIfExists(
+        val cl = target.classLoader
+        val clazz = Reflect.loadClassOrNull(
             "com.samsung.android.database.sqlite.SQLiteDatabase", cl
         )
         if (clazz == null) {
@@ -74,46 +74,46 @@ object SHealthDumpHook {
         }
         dbClass = clazz
 
-        val hook = object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                runCatching { rememberSecureOpen(param) }
-                    .onFailure { log("rememberSecureOpen failed: $it") }
+        for (methodName in listOf("openSecureDatabase", "openDatabase", "openOrCreateDatabase")) {
+            for (method in Reflect.findMethods(clazz, methodName)) {
+                runCatching {
+                    HookRuntime.hook(method).intercept { chain ->
+                        runCatching { rememberSecureOpen(chain.args) }
+                            .onFailure { log("rememberSecureOpen failed: $it") }
+                        try {
+                            chain.proceed()
+                        } finally {
+                            runCatching { onDatabaseOpened(chain.args) }
+                                .onFailure { log("onDatabaseOpened failed: $it") }
+                        }
+                    }
+                }.onFailure { log("hook $methodName failed: $it") }
             }
-
-            override fun afterHookedMethod(param: MethodHookParam) {
-                runCatching { onDatabaseOpened(param) }
-                    .onFailure { log("onDatabaseOpened failed: $it") }
-            }
-        }
-
-        for (method in listOf("openSecureDatabase", "openDatabase", "openOrCreateDatabase")) {
-            runCatching { XposedBridge.hookAllMethods(clazz, method, hook) }
-                .onFailure { log("hook $method failed: $it") }
         }
 
         registerDumpReceiver(application)
-        log("Samsung Health dump hook installed in ${lpparam.processName}")
+        log("Samsung Health dump hook installed in ${target.processName}")
     }
 
     /** Copies the path and key before Samsung Health opens the database (it may zero the byte[] afterwards). */
-    private fun rememberSecureOpen(param: XC_MethodHook.MethodHookParam) {
+    private fun rememberSecureOpen(args: List<Any?>) {
         if (openingSelf.get() == true) return
-        val path = when (val first = param.args.firstOrNull()) {
+        val path = when (val first = args.firstOrNull()) {
             is String -> first
             is File -> first.path
             else -> return
         }
         if (!path.endsWith(SECURE_DB)) return
-        val key = param.args.filterIsInstance<ByteArray>().firstOrNull() ?: return
+        val key = args.filterIsInstance<ByteArray>().firstOrNull() ?: return
         if (key.isEmpty()) return
         securePath = path
         secureKey = key.copyOf()
         log("captured secure key (${key.size} bytes) for $path")
     }
 
-    private fun onDatabaseOpened(param: XC_MethodHook.MethodHookParam) {
+    private fun onDatabaseOpened(args: List<Any?>) {
         if (openingSelf.get() == true) return
-        val path = when (val first = param.args.firstOrNull()) {
+        val path = when (val first = args.firstOrNull()) {
             is String -> first
             is File -> first.path
             else -> return
@@ -137,7 +137,7 @@ object SHealthDumpHook {
         }
         openingSelf.set(true)
         try {
-            val handle = XposedHelpers.callStaticMethod(
+            val handle = Reflect.callStaticMethod(
                 clazz, "openSecureDatabase", path, null, 16 /* CREATE_IF_NECESSARY */, null, key
             )
             log("opened own secure database handle: $path")
@@ -202,7 +202,7 @@ object SHealthDumpHook {
         try {
             dumpAllFrom(context, db)
         } finally {
-            runCatching { XposedHelpers.callMethod(db, "close") }
+            runCatching { Reflect.callMethod(db, "close") }
                 .onFailure { log("close own handle failed: $it") }
         }
     }
@@ -215,7 +215,7 @@ object SHealthDumpHook {
         val meta = JSONObject().apply {
             put("dumpedAt", isoNow())
             put("package", context.packageName)
-            put("dbPath", runCatching { XposedHelpers.callMethod(db, "getPath") }.getOrNull())
+            put("dbPath", runCatching { Reflect.callMethod(db, "getPath") }.getOrNull())
             put("sdkInt", Build.VERSION.SDK_INT)
             put("model", Build.MODEL)
         }
@@ -333,7 +333,7 @@ object SHealthDumpHook {
     }
 
     private fun rawQuery(db: Any, sql: String): Cursor =
-        XposedHelpers.callMethod(db, "rawQuery", sql, emptyArray<String>()) as Cursor
+        Reflect.callMethod(db, "rawQuery", sql, emptyArray<String>()) as Cursor
 
     private fun quoteIdent(name: String): String = "\"" + name.replace("\"", "\"\"") + "\""
 
@@ -341,6 +341,6 @@ object SHealthDumpHook {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date())
 
     private fun log(msg: String) {
-        XposedBridge.log("$TAG $msg")
+        HookLog.raw("$TAG $msg")
     }
 }

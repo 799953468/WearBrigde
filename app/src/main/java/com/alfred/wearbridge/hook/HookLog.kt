@@ -1,10 +1,11 @@
 package com.alfred.wearbridge.hook
 
-import de.robv.android.xposed.XposedBridge
-
 internal object HookLog {
-    fun i(msg: String) = XposedBridge.log("[WearBridge] $msg")
-    fun e(msg: String, t: Throwable) = XposedBridge.log("[WearBridge] $msg: $t")
+    fun i(msg: String) = HookRuntime.log("[WearBridge] $msg")
+    fun e(msg: String, t: Throwable) = HookRuntime.logError("[WearBridge] $msg", t)
+
+    /** Unprefixed line, for the extension hooks that carry their own `[WatchSleepDnd]` tag. */
+    fun raw(msg: String) = HookRuntime.log(msg)
 }
 
 /** One failed hook installation must not affect later hooks. */

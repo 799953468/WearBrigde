@@ -2,7 +2,8 @@ package com.alfred.wearbridge.extra
 
 import android.database.Cursor
 import android.util.Base64
-import de.robv.android.xposed.XposedHelpers
+import com.alfred.wearbridge.hook.HookLog
+import com.alfred.wearbridge.hook.Reflect
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -688,9 +689,9 @@ object MiHealthQueue {
     }
 
     private fun rawQuery(db: Any, sql: String): Cursor =
-        XposedHelpers.callMethod(db, "rawQuery", sql, emptyArray<String>()) as Cursor
+        Reflect.callMethod(db, "rawQuery", sql, emptyArray<String>()) as Cursor
 
     private fun log(msg: String) {
-        de.robv.android.xposed.XposedBridge.log("$TAG $msg")
+        HookLog.raw("$TAG $msg")
     }
 }

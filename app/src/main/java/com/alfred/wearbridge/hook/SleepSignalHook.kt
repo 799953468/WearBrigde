@@ -10,10 +10,6 @@ import com.alfred.wearbridge.core.Actions
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.core.StatusKind
 import com.alfred.wearbridge.core.SyncConfig
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -45,29 +41,31 @@ internal object SleepSignalHook {
     private var pendingOff: Runnable? = null
     private var lastSent: Boolean? = null
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam, context: Context) {
-        if (lpparam.packageName != Pkg.PLUGIN) return
-        val cl = lpparam.classLoader
-        val serviceClass = XposedHelpers.findClassIfExists(LISTENER_CLASS, cl) ?: run {
-            HookLog.i("listener class not found in ${lpparam.processName}")
+    fun install(target: HookTarget, context: Context) {
+        if (target.packageName != Pkg.PLUGIN) return
+        val cl = target.classLoader
+        val serviceClass = Reflect.loadClassOrNull(LISTENER_CLASS, cl) ?: run {
+            HookLog.i("listener class not found in ${target.processName}")
             return
         }
         // Missing fields mean the plugin version changed; give up instead of throwing on every callback
-        val extClass = XposedHelpers.findClass(DATA_ITEM_EXT_CLASS, cl)
-        val booleanType = XposedHelpers.getStaticObjectField(
-            XposedHelpers.findClass(VALUE_TYPE_CLASS, cl), "Boolean"
-        )
+        val extClass = Reflect.loadClass(DATA_ITEM_EXT_CLASS, cl)
+        val booleanType: Any = Reflect.getStaticObjectField(
+            Reflect.loadClass(VALUE_TYPE_CLASS, cl), "Boolean"
+        ) ?: error("ValueType.Boolean not found")
 
-        XposedBridge.hookAllMethods(serviceClass, "processDataItem", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
+        for (method in Reflect.findMethods(serviceClass, "processDataItem")) {
+            HookRuntime.hook(method).intercept { chain ->
+                val result = chain.proceed()
                 safely("handle data item") {
-                    val item = param.args?.firstOrNull() ?: return@safely
+                    val item: Any = chain.args.firstOrNull() ?: return@safely
                     onDataItem(context, item, extClass, booleanType)
                 }
+                result
             }
-        })
-        HookLog.i("sleep signal hook installed in ${lpparam.processName}")
-        if (lpparam.processName == lpparam.packageName) {
+        }
+        HookLog.i("sleep signal hook installed in ${target.processName}")
+        if (target.processName == target.packageName) {
             val version = runCatching {
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName
             }.getOrNull()
@@ -76,10 +74,10 @@ internal object SleepSignalHook {
     }
 
     private fun onDataItem(context: Context, item: Any, extClass: Class<*>, booleanType: Any) {
-        val path = (XposedHelpers.callMethod(item, "getUri") as? Uri)?.path ?: return
+        val path = (Reflect.callMethod(item, "getUri") as? Uri)?.path ?: return
         if (path != PATH_BEDTIME && path != PATH_WATCH_DND) return
 
-        val value = XposedHelpers.callStaticMethod(
+        val value = Reflect.callStaticMethod(
             extClass, "getValueBy", item, "booleanIsChecked", booleanType
         ) as? Boolean ?: return
         if (rawValues.put(path, value) == value) return

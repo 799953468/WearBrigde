@@ -7,7 +7,7 @@
 An LSPosed module + companion app with a [miuix](https://github.com/compose-miuix-ui/miuix) UI.
 
 ![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
-![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-blue)
+![libxposed](https://img.shields.io/badge/libxposed-API%20102%2B-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-miuix-4285F4)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -67,7 +67,7 @@ Each extension has its own switch under **Features → Legacy extensions**:
 |---|---|
 | Phone | Android 9+ (API 28), any brand other than Samsung |
 | Root | Magisk or KernelSU |
-| Framework | [LSPosed](https://github.com/LSPosed/LSPosed) (Zygisk), API 93+ |
+| Framework | [LSPosed](https://github.com/LSPosed/LSPosed) (Vector / Zygisk) with libxposed API 102+ |
 | Watch | Galaxy Watch paired through **Galaxy Wearable** (`com.samsung.wearable.watchuniteplugin` installed) |
 
 ## Installation
@@ -81,8 +81,12 @@ Each extension has its own switch under **Features → Legacy extensions**:
 3. In **LSPosed**, enable WearBridge and tick these apps in its scope:
    | Package | Why |
    |---|---|
-   | `com.alfred.wearbridge` | Lets the app detect that the module is active, and shares settings with the hook |
    | `com.samsung.wearable.watchuniteplugin` | The Galaxy Wearable plugin, where the sync hooks run |
+   | `com.sec.android.app.shealth` | Optional: Samsung Health data export |
+   | `com.samsung.android.shealthmonitor` | Optional: Health Monitor region unlock |
+   | `com.mi.health` | Optional: write the exported data into Mi Health |
+
+   The module app does not need to be in its own scope: it talks to the framework through the libxposed service.
 4. Reboot the phone.
 5. Open WearBridge and finish the permission check. **One-tap grant (root)** handles most of it.
 
@@ -132,7 +136,7 @@ Most settings take effect on the next sync. Turning **Phone DND → watch** from
 - **Phone → watch.** Samsung's `SettingsCompanion.registerDNDObserver()` only listens for DND changes on Samsung phones. WearBridge registers the observer anyway and turns on the watch-side *Sync DND* flag. After that, the plugin's own code pushes phone DND changes to the watch.
 - **State tracking.** A persisted *DND turned on by WearBridge* flag (written with `commit()`) means the module still knows who turned DND on after the plugin process is killed.
 - **No sync echo.** When WearBridge switches DND for the watch, it records a short-lived marker (adjustable from off to 30 s); the phone→watch observer skips that resulting change, so the watch never gets its own sleep state pushed back to it.
-- **Settings.** The app stores its switches with `MODE_WORLD_READABLE`, and the hook reads them with `XSharedPreferences` (`xposedsharedprefs`), reloading when the file changes.
+- **Settings.** The app publishes its switches as libxposed remote preferences through the framework service (`XposedServiceHelper`); hook processes read the same group live, so changes take effect without restarting the host.
 - **Status reporting.** The hook sends explicit broadcasts to the app with the plugin's load state, the watch state and each sync result. The app keeps these for the dashboard.
 
 ### Extensions
@@ -148,7 +152,7 @@ The three optional hooks live in `extra/` and each can be switched off on its ow
 
 ## Building
 
-Requirements: JDK 17, Android SDK 36.
+Requirements: JDK 17, Android SDK 37.
 
 ```bash
 git clone https://github.com/799953468/WearBrigde.git && cd WearBrigde
@@ -164,7 +168,7 @@ Release builds use R8. If no release signing config is set, they are signed with
 | Android Gradle Plugin | 9.2.1 (built-in Kotlin) |
 | Kotlin / Compose compiler | 2.4.20 |
 | miuix | 0.8.8 |
-| Xposed API | 82 (`compileOnly`) |
+| libxposed API | 102.0.0 (`compileOnly`) |
 
 ### Project layout
 
@@ -252,4 +256,4 @@ WearBridge 是一个 LSPosed 模块，把三星手机专属的 Galaxy Watch 功�
 
 勿扰同步支持两个方向分别开关、总开关、勿扰级别、醒来防抖和回传过滤，也不会关闭你自己手动开启的勿扰。扩展功能各自有开关，位于 **功能 → 旧版扩展**。
 
-使用要求：Root（Magisk / KernelSU）+ LSPosed（API 93+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.alfred.wearbridge` 和 `com.samsung.wearable.watchuniteplugin`，重启手机，然后打开 App 完成权限检查即可。
+使用要求：Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。

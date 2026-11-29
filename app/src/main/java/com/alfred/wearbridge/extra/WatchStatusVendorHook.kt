@@ -1,9 +1,9 @@
 package com.alfred.wearbridge.extra
 
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.alfred.wearbridge.hook.HookLog
+import com.alfred.wearbridge.hook.HookRuntime
+import com.alfred.wearbridge.hook.HookTarget
+import com.alfred.wearbridge.hook.Reflect
 
 /**
  * Changes `vender` to samsung in the feature_exchange (capability exchange) message sent from phone to watch.
@@ -20,62 +20,63 @@ object WatchStatusVendorHook {
     private const val CAPABILITY_MESSAGE_CLASS =
         "com.samsung.android.companionservice.capability.CapabilityExchangeMessage"
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName != PLUGIN_PACKAGE) return
+    fun install(target: HookTarget) {
+        if (target.packageName != PLUGIN_PACKAGE) return
         try {
-            val cls = XposedHelpers.findClass(CAPABILITY_MESSAGE_CLASS, lpparam.classLoader)
-            XposedBridge.hookAllConstructors(
-                cls,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val message = param.thisObject ?: return
-                        @Suppress("UNCHECKED_CAST")
-                        val data = XposedHelpers.getObjectField(message, "data")
-                            as? MutableMap<String, String> ?: return
+            val cls = Reflect.loadClass(CAPABILITY_MESSAGE_CLASS, target.classLoader)
+            for (constructor in cls.declaredConstructors) {
+                HookRuntime.hook(constructor).intercept { chain ->
+                    val result = chain.proceed()
+                    val message = chain.thisObject
+                    @Suppress("UNCHECKED_CAST")
+                    val data = message?.let { Reflect.getObjectField(it, "data") }
+                        as? MutableMap<String, String>
+                    if (data != null) {
                         data["vender"] = "samsung"
-                        XposedBridge.log("$TAG capability vender -> samsung (keys=${data.keys})")
+                        HookLog.raw("$TAG capability vender -> samsung (keys=${data.keys})")
                     }
+                    result
                 }
-            )
-            XposedBridge.log("$TAG capability vendor hook installed")
+            }
+            HookLog.raw("$TAG capability vendor hook installed")
             // Proactively trigger a capability exchange so the watch rewrites vendor
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            handler.postDelayed({ triggerCapabilityExchange(lpparam.classLoader) }, 8000)
-            handler.postDelayed({ triggerCapabilityExchange(lpparam.classLoader) }, 20000)
+            handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, 8000)
+            handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, 20000)
         } catch (t: Throwable) {
-            XposedBridge.log("$TAG capability vendor hook failed: $t")
+            HookLog.raw("$TAG capability vendor hook failed: $t")
         }
     }
 
     private fun triggerCapabilityExchange(cl: ClassLoader) {
         try {
-            val connCls = XposedHelpers.findClass(
+            val connCls = Reflect.loadClass(
                 "com.samsung.android.companionservice.linker.ConnectionCompanionLinker", cl
             )
-            val conn = XposedHelpers.getStaticObjectField(connCls, "INSTANCE")
-            val btAddr = XposedHelpers.callMethod(conn, "getActivatedDeviceId") as? String
+            val conn = Reflect.getStaticObjectField(connCls, "INSTANCE")
+            val btAddr = conn?.let { Reflect.callMethod(it, "getActivatedDeviceId") } as? String
             if (btAddr.isNullOrEmpty()) {
-                XposedBridge.log("$TAG no activated device, skip capability request")
+                HookLog.raw("$TAG no activated device, skip capability request")
                 return
             }
             try {
-                val wrCls = XposedHelpers.findClass(
+                val wrCls = Reflect.loadClass(
                     "com.samsung.android.companionservice.service.WRCompanionServiceInterface", cl
                 )
-                val wr = XposedHelpers.getStaticObjectField(wrCls, "INSTANCE")
-                XposedHelpers.callMethod(wr, "requestCapabilityExchange", btAddr)
-                XposedBridge.log("$TAG requested capability exchange (WR) for $btAddr")
+                val wr = Reflect.getStaticObjectField(wrCls, "INSTANCE")
+                Reflect.callMethod(wr!!, "requestCapabilityExchange", btAddr)
+                HookLog.raw("$TAG requested capability exchange (WR) for $btAddr")
             } catch (t: Throwable) {
-                XposedBridge.log("$TAG WR request failed: $t, fallback linker")
-                val capCls = XposedHelpers.findClass(
+                HookLog.raw("$TAG WR request failed: $t, fallback linker")
+                val capCls = Reflect.loadClass(
                     "com.samsung.android.companionservice.linker.CapabilityCompanionLinker", cl
                 )
-                val cap = XposedHelpers.getStaticObjectField(capCls, "INSTANCE")
-                XposedHelpers.callMethod(cap, "requestStartCapabilityExchange", btAddr)
-                XposedBridge.log("$TAG requested capability exchange (linker) for $btAddr")
+                val cap = Reflect.getStaticObjectField(capCls, "INSTANCE")
+                Reflect.callMethod(cap!!, "requestStartCapabilityExchange", btAddr)
+                HookLog.raw("$TAG requested capability exchange (linker) for $btAddr")
             }
         } catch (t: Throwable) {
-            XposedBridge.log("$TAG trigger capability exchange failed: $t")
+            HookLog.raw("$TAG trigger capability exchange failed: $t")
         }
     }
 }

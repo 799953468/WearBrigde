@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WearBridge</string>
-    <string name="xposed_description">让 Galaxy Watch 在非三星手机上与勿扰模式双向同步：手表睡眠 → 手机勿扰，手机勿扰 → 手表</string>
+    <string name="xposed_description">让非三星安卓手机与 Galaxy Watch 双向同步勿扰和睡眠模式，并提供三星健康数据导出、Health Monitor 区域解锁和手表厂商伪装</string>
 </resources>

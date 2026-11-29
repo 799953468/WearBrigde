@@ -7,10 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.alfred.wearbridge.hook.HookLog
+import com.alfred.wearbridge.hook.HookTarget
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -44,15 +42,15 @@ object MiHealthSinkHook {
 
     private val importing = AtomicBoolean(false)
 
-    fun install(lpparam: XC_LoadPackage.LoadPackageParam, application: Application) {
-        if (lpparam.packageName != MI_PKG) return
+    fun install(target: HookTarget, application: Application) {
+        if (target.packageName != MI_PKG) return
         registerPokeReceiver(application)
-        if (lpparam.processName != MI_PKG) {
-            log("Mi Health sink hook installed in ${lpparam.processName} (summary poke only)")
+        if (target.processName != MI_PKG) {
+            log("Mi Health sink hook installed in ${target.processName} (summary poke only)")
             return
         }
         registerReceiver(application)
-        log("Mi Health sink hook installed in ${lpparam.processName}")
+        log("Mi Health sink hook installed in ${target.processName}")
     }
 
     /**
@@ -630,6 +628,6 @@ object MiHealthSinkHook {
     }
 
     private fun log(msg: String) {
-        XposedBridge.log("$TAG $msg")
+        HookLog.raw("$TAG $msg")
     }
 }

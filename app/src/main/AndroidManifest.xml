@@ -11,18 +11,14 @@
     </queries>
 
     <application
+        android:name=".WearBridgeApp"
         android:allowBackup="false"
+        android:description="@string/xposed_description"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.WearBridge">
 
-        <!-- LSPosed module declaration -->
-        <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="@string/xposed_description" />
-        <!-- xposedsharedprefs is supported on Android 13+ (Hook processes read the app's switches) -->
-        <meta-data android:name="xposedminversion" android:value="93" />
-        <meta-data android:name="xposedsharedprefs" android:value="true" />
-        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+        <!-- libxposed module declaration: META-INF/xposed/java_init.list, module.prop and scope.list -->
 
         <activity
             android:name=".MainActivity"

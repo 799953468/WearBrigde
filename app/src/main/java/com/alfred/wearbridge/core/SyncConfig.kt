@@ -1,6 +1,5 @@
 package com.alfred.wearbridge.core
 
-import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -13,8 +12,8 @@ enum class DndLevel(val filter: Int, val label: String) {
 }
 
 /**
- * Feature switches. Written by the module app and read by Hook processes via XSharedPreferences.
- * When the file is unreadable (module inactive), all values use defaults, matching the old behavior.
+ * Feature switches. Written by the module app and published to hook processes as libxposed remote
+ * preferences (see `RemoteConfig`). When the framework cannot be reached, hooks fall back to defaults.
  */
 data class SyncConfig(
     /** Master switch. When off, no automatic DND switching happens on either side. */
@@ -67,13 +66,8 @@ data class SyncConfig(
 
         private val DEFAULT = SyncConfig()
 
-        @SuppressLint("WorldReadableFiles")
-        @Suppress("DEPRECATION")
-        fun sharedPrefs(context: Context): SharedPreferences = try {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE)
-        } catch (_: SecurityException) {
+        fun sharedPrefs(context: Context): SharedPreferences =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        }
 
         fun from(p: SharedPreferences) = SyncConfig(
             syncEnabled = p.getBoolean(KEY_SYNC_ENABLED, DEFAULT.syncEnabled),
