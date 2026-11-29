@@ -33,16 +33,19 @@ WearBridge hooks into the Galaxy Wearable plugin with LSPosed and restores the s
 
 ## Features
 
-- **Two-way DND sync** with separate switches for each direction
+- **Two-way DND sync** with separate switches for each direction, plus a master switch
 - **Configurable DND level**: priority only, alarms only, or total silence
 - **Wake-up debounce** (instant to 10 s) so a flickering watch state doesn't make DND flash on and off
 - **Respects manual changes**: DND you turned on yourself is never turned off by the module
+- **Echo filter**: a configurable window (off to 30 s) stops a phone DND change caused by WearBridge from being pushed back to the watch
 - **Survives aggressive battery managers**: DND is switched inside the plugin process, so it still works when HyperOS/MIUI freezes the companion app
 - **Live settings**: changes in the app reach the hooked process right away, no reboot needed
 - **First-run permission check** with one-tap fixes over root
-- **Sync dashboard**: hook status, current watch state, last result and daily count for each direction, and a history of recent syncs
+- **Sync dashboard**: module status, an app log of recent syncs, and a 7-day trend chart
+- **Optional sync toasts** when the module changes DND
+- **Legacy extensions**: Samsung Health data export, Samsung Health Monitor region unlock and watch vendor spoof, each with its own switch
 - **Extra tools**: battery whitelisting, opening the watch firmware update screen, restarting the plugin, simulating sleep for testing
-- Light, dark and Monet themes
+- Light, dark and Monet themes, under **Features → Appearance**
 
 ## Requirements
 
@@ -78,11 +81,11 @@ The app has three tabs:
 
 | Tab | Contents |
 |---|---|
-| **Home** | Module status, permissions, DND sync dashboard and recent sync history |
-| **Features** | Sync switches, DND level, wake-up delay, *only turn off DND I turned on*, history logging |
-| **Tools** | Re-run the permission check, grant DND access, battery whitelist, firmware update, restart the plugin, debug actions, theme |
+| **Home** | Module status, an app log of recent syncs and a 7-day trend chart |
+| **Features** | Master switch, then sub-pages for watch → phone triggers, phone → watch sync and echo filter, DND behavior, notifications/history, appearance and legacy extensions |
+| **Tools** | Re-run the permission check, grant DND access, battery whitelist, firmware update, restart the plugin, debug actions |
 
-Most settings take effect on the next sync. One exception: turning **Phone DND → watch** from off to on needs a plugin restart (**Tools → Restart watch plugin**). The phone DND observer is registered when the plugin starts.
+Most settings take effect on the next sync. Turning **Phone DND → watch** from off to on needs a plugin restart (**Tools → Restart watch plugin**), because the phone DND observer is registered when the plugin starts. Legacy extension switches are read when the target app (Samsung Health, Samsung Health Monitor or the watch plugin) starts, so restart that app after changing them.
 
 ### Permissions
 
@@ -114,6 +117,7 @@ Most settings take effect on the next sync. One exception: turning **Phone DND �
 - **Watch → phone.** The watch writes its state to the plugin through the Wearable Data Layer: `/w_module_sec_watch_setting/bedtime/turn_on_now` for Sleep mode and `/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now` for watch DND. WearBridge reads these values in `SettingsWearableListenerService.processDataItem()`, before any brand check, and switches DND with the public API.
 - **Phone → watch.** Samsung's `SettingsCompanion.registerDNDObserver()` only listens for DND changes on Samsung phones. WearBridge registers the observer anyway and turns on the watch-side *Sync DND* flag. After that, the plugin's own code pushes phone DND changes to the watch.
 - **State tracking.** A persisted *DND turned on by WearBridge* flag (written with `commit()`) means the module still knows who turned DND on after the plugin process is killed.
+- **No sync echo.** When WearBridge switches DND for the watch, it records a short-lived marker (adjustable from off to 30 s); the phone→watch observer skips that resulting change, so the watch never gets its own sleep state pushed back to it.
 - **Settings.** The app stores its switches with `MODE_WORLD_READABLE`, and the hook reads them with `XSharedPreferences` (`xposedsharedprefs`), reloading when the file changes.
 - **Status reporting.** The hook sends explicit broadcasts to the app with the plugin's load state, the watch state and each sync result. The app keeps these for the dashboard.
 

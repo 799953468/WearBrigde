@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme by vm.theme.collectAsStateWithLifecycle()
             val onboarded by vm.onboarded.collectAsStateWithLifecycle()
-            // 从「工具 → 权限检查」再次打开时为 true
+            // True when reopened from "Tools → Permission checks"
             var reviewing by rememberSaveable { mutableStateOf(false) }
 
             AppTheme(theme) {

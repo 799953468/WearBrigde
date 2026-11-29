@@ -6,13 +6,13 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * Samsung Health Monitor 地区限制绕过。
+ * Samsung Health Monitor region-restriction bypass.
  *
- * SHM 的 `com.samsung.android.shealthmonitor.util.q.j()` 会读取 CSC 和网络国家，
- * 必须同时命中内置国家表才返回 ALL_SUPPORT。小米没有三星 CSC，直接判不支持。
- * 这里只针对 SHM 把该判断固定为 ALL_SUPPORT。
+ * SHM's `com.samsung.android.shealthmonitor.util.q.j()` reads the CSC and network country,
+ * and returns ALL_SUPPORT only when both hit the built-in country table. Xiaomi has no Samsung CSC, so it is rejected.
+ * This hook pins that check to ALL_SUPPORT for SHM only.
  *
- * 注意：ECG/血压是医疗功能，地区未批准时使用有合规与准确性风险。
+ * Note: ECG/blood pressure are medical features; using them in unapproved regions carries compliance and accuracy risks.
  */
 object ShmRegionHook {
     private const val TAG = "[WatchSleepDnd]"
@@ -25,8 +25,8 @@ object ShmRegionHook {
             val cl = lpparam.classLoader
             val onboardingUtil = XposedHelpers.findClass(ONBOARDING_UTIL, cl)
 
-            // 字段名是混淆/反混淆后的，不能硬编码；从方法返回类型取枚举，
-            // 再用 Enum.name()（字符串常量不受混淆影响）找 ALL_SUPPORT。
+            // Field names change with obfuscation, so do not hardcode them; get the enum from the method's return type,
+            // then use Enum.name() (string constants are not obfuscated) to find ALL_SUPPORT.
             val method = onboardingUtil.getDeclaredMethod("j")
             val enumClass = method.returnType
             val constants = enumClass.enumConstants ?: error("no enum constants")
@@ -45,9 +45,9 @@ object ShmRegionHook {
             )
             XposedBridge.log("$TAG SHM region hook installed")
 
-            // 手机端 ECG 初始设置状态：v8.d.e() 读加密 prefs。
-            // 直接让它返回 true，让手机告诉手表“已设置”，
-            // 否则手表 ECG 会一直显示“请在手机上设置”。
+            // Phone-side ECG initial setup state: v8.d.e() reads encrypted prefs.
+            // Force it to return true so the phone tells the watch "set up",
+            // otherwise watch ECG keeps showing "set up on your phone".
             val prefCls = XposedHelpers.findClass("v8.d", cl)
             XposedHelpers.findAndHookMethod(
                 prefCls, "e",
@@ -59,9 +59,9 @@ object ShmRegionHook {
             )
             XposedBridge.log("$TAG SHM ECG onboarding flag forced true")
 
-            // 手机端 ECG 的 TNC（条款同意）状态：d8.b.d()。
-            // 手表 NEED_TO_CHECK_TERM_AND_CONDITION 状态会一直要求“在手机上设置”，
-            // 这里让手机端报告 TNC 已完成。
+            // Phone-side ECG TNC (terms consent) state: d8.b.d().
+            // The watch's NEED_TO_CHECK_TERM_AND_CONDITION state keeps asking to "set up on the phone",
+            // so report TNC as completed on the phone side.
             val tncCls = XposedHelpers.findClass("d8.b", cl)
             XposedHelpers.findAndHookMethod(
                 tncCls, "d",
@@ -73,10 +73,10 @@ object ShmRegionHook {
             )
             XposedBridge.log("$TAG SHM ECG TNC flag forced true")
 
-            // 手机端 ECG 同步时序问题：HomeWearableHelper 的同步
-            // （jadx 里是 fb.a.h()，日志打印 "syncAll()"）在 wearable 通道打开前
-            // 就发请求，请求丢失导致“无法完成与 SM-L350 的同步”。
-            // 这里在 1.2 秒后用原方法再同步一次，让第二次请求落在通道打开之后。
+            // Phone-side ECG sync timing issue: HomeWearableHelper's sync
+            // (fb.a.h() in jadx, logs "syncAll()") sends the request before the wearable channel opens,
+            // so the request is lost and "unable to complete sync with SM-L350" appears.
+            // Re-run the original sync after 1.2 s so the second request lands after the channel opens.
             val helperCls = XposedHelpers.findClass("fb.a", cl)
             XposedHelpers.findAndHookMethod(
                 helperCls, "h",
@@ -98,10 +98,10 @@ object ShmRegionHook {
             )
             XposedBridge.log("$TAG SHM sync retry hook installed")
 
-            // 手机端启动器 Activity 在 onCreate 里检查
-            // Build.MANUFACTURER 必须包含 "samsung"，否则直接 finish()，
-            // 用户手动点图标看起来就是“闪退”。这里在它 finish 后
-            // 跳到真正的主界面 SHealthMonitorMainActivity。
+            // The phone-side launcher Activity checks in onCreate that
+            // Build.MANUFACTURER contains "samsung", otherwise it finishes immediately,
+            // which looks like a crash when the user taps the icon. After it finishes,
+            // jump to the real main screen SHealthMonitorMainActivity.
             val launcherCls = XposedHelpers.findClass(
                 "com.samsung.android.shealthmonitor.ui.activity.MainActivity", cl
             )

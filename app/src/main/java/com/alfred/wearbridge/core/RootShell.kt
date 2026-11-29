@@ -2,7 +2,7 @@ package com.alfred.wearbridge.core
 
 import java.util.concurrent.TimeUnit
 
-/** Root 命令执行。全部是阻塞调用，必须在后台线程使用。 */
+/** Root command execution. All calls block and must run on a background thread. */
 object RootShell {
 
     data class Output(val code: Int, val text: String) {
@@ -10,11 +10,12 @@ object RootShell {
     }
 
     /**
-     * 通过 stdin 把命令交给 su，stdout/stderr 合并读取，避免任一管道写满导致死锁。
-     * su 不存在、被拒绝或超时都返回非 0。
+     * Feeds commands to su via stdin and reads merged stdout/stderr, avoiding deadlock from a full pipe.
+     * Returns non-zero when su is missing, denied, or times out.
      */
     fun exec(vararg commands: String, timeoutSec: Long = 20): Output = try {
-        val process = ProcessBuilder("su").redirectErrorStream(true).start()
+        // -M: force the global mount namespace; otherwise writes from the module app to another app's data directory stay in this process's namespace and are invisible to the target app.
+        val process = ProcessBuilder("su", "-M").redirectErrorStream(true).start()
         process.outputStream.bufferedWriter().use { w ->
             commands.forEach { w.write(it); w.newLine() }
             w.write("exit"); w.newLine()
@@ -34,13 +35,13 @@ object RootShell {
         Output(-1, "无法获取 Root：${t.message}")
     }
 
-    /** 兼容旧接口：返回 "exit=N\n输出"。 */
+    /** Legacy interface: returns "exit=N\noutput". */
     fun run(command: String): Result<String> {
         val out = exec(command)
         return if (out.code < 0) Result.failure(IllegalStateException(out.text))
         else Result.success("exit=${out.code}\n${out.text}".trim())
     }
 
-    /** 检查 Root 是否可用（首次会触发 Magisk/KernelSU 授权弹窗）。 */
+    /** Checks whether Root is available (the first call triggers the Magisk/KernelSU prompt). */
     fun isGranted(): Boolean = exec("id -u", timeoutSec = 30).let { it.ok && it.text.lines().lastOrNull()?.trim() == "0" }
 }

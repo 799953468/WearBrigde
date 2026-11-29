@@ -1,39 +1,146 @@
 package com.alfred.wearbridge.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.MainViewModel
 import com.alfred.wearbridge.core.Bridge
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.data.CheckItem
+import com.alfred.wearbridge.data.CheckReport
 import com.alfred.wearbridge.data.SystemActions
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperDropdown
+
+enum class ToolSection(val title: String) {
+    PERMISSION("权限"),
+    BATTERY("防后台冻结"),
+    WATCH("手表"),
+    DEBUG("调试"),
+    ABOUT("关于"),
+}
+
+private const val REPO_URL = "https://github.com/799953468/WearBrigde"
+
+private fun permissionSummary(report: CheckReport): String = when {
+    report.results.isEmpty() -> "检查中…"
+    report[CheckItem.ROOT] != true -> "需要 Root 权限"
+    report.dndOk -> "Root、勿扰权限已就绪"
+    else -> "勿扰权限未完全授予"
+}
+
+private fun batterySummary(report: CheckReport): String {
+    if (report.results.isEmpty()) return "检查中…"
+    val items = listOf(CheckItem.BATTERY_APP, CheckItem.BATTERY_PLUGIN)
+    val ok = items.count { report[it] == true }
+    return when {
+        ok == items.size -> "已加入电池白名单"
+        report[CheckItem.ROOT] != true -> "需要 Root 权限"
+        else -> "还有 ${items.size - ok} 项未加入白名单"
+    }
+}
+
+private fun watchSummary(report: CheckReport): String =
+    report.pluginVersion?.let { "插件版本 $it" } ?: "未检测到 Galaxy Wearable 插件"
 
 @Composable
-fun ToolsPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior, onOpenChecks: () -> Unit) {
+fun ToolsPage(
+    vm: MainViewModel,
+    padding: PaddingValues,
+    scroll: ScrollBehavior,
+    section: ToolSection?,
+    onOpenChecks: () -> Unit,
+    onOpen: (ToolSection) -> Unit,
+) {
+    when (section) {
+        null -> ToolsHome(vm, padding, scroll, onOpenChecks, onOpen)
+        ToolSection.PERMISSION -> PermissionPage(vm, padding, scroll, onOpenChecks)
+        ToolSection.BATTERY -> BatteryPage(vm, padding, scroll)
+        ToolSection.WATCH -> WatchPage(vm, padding, scroll)
+        ToolSection.DEBUG -> DebugPage(vm, padding, scroll)
+        ToolSection.ABOUT -> AboutPage(vm, padding, scroll)
+    }
+}
+
+@Composable
+private fun ToolsHome(
+    vm: MainViewModel,
+    padding: PaddingValues,
+    scroll: ScrollBehavior,
+    onOpenChecks: () -> Unit,
+    onOpen: (ToolSection) -> Unit,
+) {
+    val report by vm.report.collectAsStateWithLifecycle()
+
+    Page(padding, scroll) {
+        item {
+            Card(CardModifier.padding(top = 6.dp)) {
+                SuperArrow(
+                    title = ToolSection.PERMISSION.title,
+                    summary = permissionSummary(report),
+                    onClick = { onOpen(ToolSection.PERMISSION) },
+                )
+                SuperArrow(
+                    title = ToolSection.BATTERY.title,
+                    summary = batterySummary(report),
+                    onClick = { onOpen(ToolSection.BATTERY) },
+                )
+                SuperArrow(
+                    title = ToolSection.WATCH.title,
+                    summary = watchSummary(report),
+                    onClick = { onOpen(ToolSection.WATCH) },
+                )
+                SuperArrow(
+                    title = ToolSection.DEBUG.title,
+                    summary = "模拟睡眠状态、打开 LSPosed 管理器",
+                    onClick = { onOpen(ToolSection.DEBUG) },
+                )
+                SuperArrow(
+                    title = ToolSection.ABOUT.title,
+                    summary = "WearBridge ${BuildConfig.VERSION_NAME}",
+                    onClick = { onOpen(ToolSection.ABOUT) },
+                )
+            }
+            Hint("部分操作需要 Root；手表相关操作需要安装并连接过 Galaxy Wearable。")
+            BottomSpacer()
+        }
+    }
+}
+
+@Composable
+private fun PermissionPage(
+    vm: MainViewModel,
+    padding: PaddingValues,
+    scroll: ScrollBehavior,
+    onOpenChecks: () -> Unit,
+) {
     val context = LocalContext.current
     val report by vm.report.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val theme by vm.theme.collectAsStateWithLifecycle()
     val rootOk = report[CheckItem.ROOT] == true
     val canRoot = rootOk && busy == null
     val rootHint = if (rootOk) null else "需要 Root 权限"
 
     Page(padding, scroll) {
-        item { SmallTitle("权限") }
+        item { SmallTitle("Root 与勿扰") }
         item {
             Card(CardModifier) {
-                SuperArrow(title = "权限检查", summary = "重新打开首次启动时的检查页", onClick = onOpenChecks)
+                SuperArrow(
+                    title = "权限检查",
+                    summary = "重新打开首次启动时的检查页",
+                    onClick = onOpenChecks,
+                )
                 SuperArrow(
                     title = "授予勿扰权限",
                     summary = rootHint ?: "给本应用和手表插件授予勿扰权限（Root）",
@@ -47,8 +154,24 @@ fun ToolsPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior,
                 )
             }
         }
+        item {
+            Hint("没有 Root 时，可以在系统设置里手动授予本应用勿扰权限。")
+            BottomSpacer()
+        }
+    }
+}
 
-        item { SmallTitle("防后台冻结") }
+@Composable
+private fun BatteryPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
+    val context = LocalContext.current
+    val report by vm.report.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val rootOk = report[CheckItem.ROOT] == true
+    val canRoot = rootOk && busy == null
+    val rootHint = if (rootOk) null else "需要 Root 权限"
+
+    Page(padding, scroll) {
+        item { SmallTitle("后台保活") }
         item {
             Card(CardModifier) {
                 SuperArrow(
@@ -67,11 +190,30 @@ fun ToolsPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior,
                     summary = "插件没有桌面图标，只能从这里进入",
                     onClick = { SystemActions.openBatteryConfig(context, Pkg.PLUGIN, "Galaxy Wearable 插件") },
                 )
-                SuperArrow(title = "自启动管理", onClick = { SystemActions.openAutostart(context) })
+                SuperArrow(
+                    title = "自启动管理",
+                    onClick = { SystemActions.openAutostart(context) },
+                )
             }
         }
+        item {
+            Hint("HyperOS/MIUI 可能冻结后台进程；加入电池白名单并允许自启动可以减少同步延迟。")
+            BottomSpacer()
+        }
+    }
+}
 
-        item { SmallTitle("手表") }
+@Composable
+private fun WatchPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
+    val context = LocalContext.current
+    val report by vm.report.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val rootOk = report[CheckItem.ROOT] == true
+    val canRoot = rootOk && busy == null
+    val rootHint = if (rootOk) null else "需要 Root 权限"
+
+    Page(padding, scroll) {
+        item { SmallTitle("插件与固件") }
         item {
             Card(CardModifier) {
                 SuperArrow(
@@ -92,15 +234,34 @@ fun ToolsPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior,
                         ) { SystemActions.stopPlugin() }
                     },
                 )
-                SuperArrow(title = "打开 Galaxy Wearable", onClick = {
-                    if (!SystemActions.openWearable(context)) {
-                        Toast.makeText(context, "未安装 Galaxy Wearable", Toast.LENGTH_SHORT).show()
-                    }
-                })
+                SuperArrow(
+                    title = "打开 Galaxy Wearable",
+                    onClick = {
+                        if (!SystemActions.openWearable(context)) {
+                            Toast.makeText(context, "未安装 Galaxy Wearable", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
             }
         }
+        item {
+            Hint("重启插件后需要打开一次 Galaxy Wearable，插件才会被重新拉起。")
+            BottomSpacer()
+        }
+    }
+}
 
-        item { SmallTitle("调试") }
+@Composable
+private fun DebugPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
+    val context = LocalContext.current
+    val report by vm.report.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val rootOk = report[CheckItem.ROOT] == true
+    val canRoot = rootOk && busy == null
+    val rootHint = if (rootOk) null else "需要 Root 权限"
+
+    Page(padding, scroll) {
+        item { SmallTitle("测试工具") }
         item {
             Card(CardModifier) {
                 SuperArrow(
@@ -121,23 +282,43 @@ fun ToolsPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior,
                 )
             }
         }
-
-        item { SmallTitle("外观") }
         item {
-            Card(CardModifier) {
-                SuperDropdown(
-                    title = "主题",
-                    items = ThemeLabels,
-                    selectedIndex = theme,
-                    onSelectedIndexChange = vm::setTheme,
-                )
-            }
+            Hint("模拟睡眠只走本应用备用链路，用于验证勿扰切换，不会影响手表。")
+            BottomSpacer()
         }
+    }
+}
 
-        item { SmallTitle("关于") }
+@Composable
+private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
+    val context = LocalContext.current
+    val report by vm.report.collectAsStateWithLifecycle()
+    val moduleState = when (report[CheckItem.MODULE]) {
+        true -> "已激活"
+        false -> "未激活"
+        null -> "检查中…"
+    }
+
+    Page(padding, scroll) {
+        item { SmallTitle("应用信息") }
         item {
             Card(CardModifier) {
-                BasicComponent(title = "WearBridge", summary = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
+                BasicComponent(
+                    title = "WearBridge",
+                    summary = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                )
+                BasicComponent(title = "模块状态", summary = moduleState)
+                SuperArrow(
+                    title = "GitHub 仓库",
+                    summary = REPO_URL,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)))
+                        }.onFailure {
+                            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
                 BasicComponent(
                     title = "LSPosed 作用域",
                     summary = "${Pkg.MODULE}\n${Pkg.PLUGIN}",

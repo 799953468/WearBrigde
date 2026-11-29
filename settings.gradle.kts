@@ -10,7 +10,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Xposed API (compileOnly，运行时由 LSPosed 提供)
+        // Xposed API (compileOnly; provided at runtime by LSPosed)
         maven { url = uri("https://api.xposed.info/") }
     }
 }

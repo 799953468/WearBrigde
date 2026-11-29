@@ -5,7 +5,7 @@ import com.alfred.wearbridge.core.DndController
 import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.RootShell
 
-/** 首次启动/权限检查页的检查项。 */
+/** Check items for the first-run/permission screen. */
 enum class CheckItem(val title: String, val summary: String, val required: Boolean, val needsRoot: Boolean = false) {
     ROOT("Root 权限", "用于授予权限、加入电池白名单、打开手表固件更新", true),
     MODULE("LSPosed 模块", "在 LSPosed 中启用本模块，勾选推荐作用域后重启手机", true),
@@ -24,7 +24,7 @@ data class CheckReport(
 ) {
     operator fun get(item: CheckItem): Boolean? = results[item]
 
-    /** 至少一条勿扰链路可用才算必需项满足。 */
+    /** Required items pass only when at least one DND path works. */
     val dndOk get() = results[CheckItem.DND_PLUGIN] == true || results[CheckItem.DND_APP] == true
 
     val requiredOk get() = CheckItem.entries.filter { it.required }.all { results[it] == true } && dndOk
@@ -32,7 +32,7 @@ data class CheckReport(
     val allOk get() = results.size == CheckItem.entries.size && results.values.all { it }
 
     companion object {
-        /** 阻塞，后台线程调用。 */
+        /** Blocking; call from a background thread. */
         fun collect(context: Context): CheckReport {
             val root = RootShell.isGranted()
             val version = SystemActions.pluginVersion(context)

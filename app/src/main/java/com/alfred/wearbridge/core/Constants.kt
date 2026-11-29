@@ -1,10 +1,10 @@
 package com.alfred.wearbridge.core
 
-/** 包名与跨进程通信约定。Hook 进程和模块 App 共用。 */
+/** Package names and cross-process conventions shared by Hook processes and the module app. */
 object Pkg {
     const val MODULE = "com.alfred.wearbridge"
 
-    /** Galaxy Wearable 的后台插件（没有桌面图标），Hook 主要运行在它里面。 */
+    /** Galaxy Wearable's background plugin (no launcher icon); most hooks run inside it. */
     const val PLUGIN = "com.samsung.wearable.watchuniteplugin"
     const val WEARABLE = "com.samsung.android.app.watchmanager"
     const val SHM = "com.samsung.android.shealthmonitor"
@@ -13,17 +13,17 @@ object Pkg {
 }
 
 object Actions {
-    /** 插件进程没有勿扰权限时，交给模块 App 切换勿扰。 */
+    /** When the plugin process lacks DND access, the module app toggles DND instead. */
     const val SLEEP_CHANGED = "${Pkg.MODULE}.ACTION_SLEEP_CHANGED"
 
-    /** Hook 进程上报的事件，模块 App 记录到「最近事件」。 */
+    /** Events reported by Hook processes; the module app records them as "recent events". */
     const val EVENT = "${Pkg.MODULE}.ACTION_EVENT"
 
     const val EXTRA_SLEEPING = "sleeping"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_TIME = "time"
 
-    /** 以下用于同步状态上报（[StatusKind]）。 */
+    /** Used for sync status reporting ([StatusKind]). */
     const val EXTRA_KIND = "kind"
     const val EXTRA_BEDTIME = "bedtime"
     const val EXTRA_WATCH_DND = "watch_dnd"
@@ -32,18 +32,18 @@ object Actions {
     const val EXTRA_VERSION = "version"
 }
 
-/** Hook 进程上报的同步状态类型，模块 App 据此更新首页「同步状态」。 */
+/** Sync status kinds reported by Hook processes; the module app uses them to update the home page status. */
 enum class StatusKind {
-    /** 插件进程里的 Hook 已安装。 */
+    /** Hooks installed in the plugin process. */
     HOOK_LOADED,
 
-    /** 手表睡眠/勿扰原始状态变化。 */
+    /** Raw watch sleep/DND state changed. */
     WATCH_STATE,
 
-    /** 手表 → 手机：一次勿扰切换的结果。 */
+    /** Watch → phone: result of one DND toggle. */
     WATCH_TO_PHONE,
 
-    /** 手机 → 手表：一次勿扰推送。 */
+    /** Phone → watch: one DND push. */
     PHONE_TO_WATCH,
 }
 

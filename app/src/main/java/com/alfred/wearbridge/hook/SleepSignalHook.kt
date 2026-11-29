@@ -17,11 +17,11 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 手表 → 手机：在手表插件进程内感知「睡眠模式 / 手表勿扰」状态并切换手机勿扰。
+ * Watch → phone: detects "sleep mode / watch DND" in the watch plugin process and toggles phone DND.
  *
- * 手表通过 Wearable Data Layer 把状态写入插件，
- * `SettingsWearableListenerService.processDataItem()` 是这些数据项的入口。
- * 直接在这里取原始值，不经过三星的设备判断。
+ * The watch writes state to the plugin through the Wearable Data Layer;
+ * `SettingsWearableListenerService.processDataItem()` is the entry point for these data items.
+ * Raw values are read here directly, bypassing Samsung's device checks.
  */
 internal object SleepSignalHook {
     private const val LISTENER_CLASS =
@@ -31,13 +31,13 @@ internal object SleepSignalHook {
     private const val VALUE_TYPE_CLASS =
         "com.samsung.android.companionservice.settings.dataitem.data.ValueType"
 
-    /** 手表睡眠模式 / 睡前模式。 */
+    /** Watch sleep mode / bedtime mode. */
     private const val PATH_BEDTIME = "/w_module_sec_watch_setting/bedtime/turn_on_now"
 
-    /** 手表勿扰（部分机型睡眠模式也走这个通道）。 */
+    /** Watch DND (some models also send sleep mode through this channel). */
     private const val PATH_WATCH_DND = "/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now"
 
-    /** 每个路径最近一次的原始值；开关是否参与计算在 [effectiveSleeping] 里决定。 */
+    /** Latest raw value per path; whether a switch participates is decided in [effectiveSleeping]. */
     private val rawValues = ConcurrentHashMap<String, Boolean>()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val lock = Any()
@@ -52,7 +52,7 @@ internal object SleepSignalHook {
             HookLog.i("listener class not found in ${lpparam.processName}")
             return
         }
-        // 这两项缺失说明插件版本变了，直接放弃，不要在每次回调里反复抛异常
+        // Missing fields mean the plugin version changed; give up instead of throwing on every callback
         val extClass = XposedHelpers.findClass(DATA_ITEM_EXT_CLASS, cl)
         val booleanType = XposedHelpers.getStaticObjectField(
             XposedHelpers.findClass(VALUE_TYPE_CLASS, cl), "Boolean"
@@ -90,15 +90,16 @@ internal object SleepSignalHook {
         }
 
         val config = HookConfig.current()
+        if (!config.syncEnabled) return
         dispatch(context, effectiveSleeping(config), config)
     }
 
-    /** 两个通道按各自的开关参与，任一为开即视为「睡眠中」。 */
+    /** Each channel participates according to its switch; either being on counts as "sleeping". */
     private fun effectiveSleeping(config: SyncConfig): Boolean =
         (config.sleepToDnd && rawValues[PATH_BEDTIME] == true) ||
             (config.watchDndToDnd && rawValues[PATH_WATCH_DND] == true)
 
-    /** 开启立即生效；关闭延迟 [SyncConfig.offDelayMs]，过滤手表状态抖动。 */
+    /** Turning on is immediate; turning off is delayed by [SyncConfig.offDelayMs] to filter watch state flapping. */
     private fun dispatch(context: Context, sleeping: Boolean, config: SyncConfig) = synchronized(lock) {
         if (sleeping) {
             pendingOff?.let(mainHandler::removeCallbacks)
@@ -115,8 +116,8 @@ internal object SleepSignalHook {
             synchronized(lock) {
                 pendingOff = null
                 if (effectiveSleeping(HookConfig.current())) return@Runnable
-                // 不判断 lastSent：插件进程可能在睡眠期间被重建，
-                // 是否真的关闭由 DndController 里持久化的标记决定
+                // Do not check lastSent: the plugin process may be recreated during sleep,
+                // and whether to actually turn off is decided by the persisted flag in DndController
                 wasSleeping = lastSent == true
                 lastSent = false
             }
@@ -126,9 +127,10 @@ internal object SleepSignalHook {
         mainHandler.postDelayed(runnable, config.offDelayMs)
     }
 
-    /** @param wasSleeping 本进程是否见过睡眠状态；插件刚启动时收到的「清醒」不算事件。 */
+    /** @param wasSleeping whether this process has seen a sleeping state; an "awake" event right after plugin startup does not count. */
     private fun apply(context: Context, sleeping: Boolean, wasSleeping: Boolean) {
         val config = HookConfig.current()
+        if (!config.syncEnabled) return
         val result = DndController.apply(context, sleeping, config)
         HookLog.i("sleeping=$sleeping -> $result")
         if (!sleeping && !wasSleeping && result == DndController.Result.UNCHANGED) return
@@ -138,7 +140,7 @@ internal object SleepSignalHook {
             DndController.Result.UNCHANGED ->
                 if (sleeping) "手表进入睡眠，手机勿扰已处于开启状态" else "手表退出睡眠，勿扰非本模块开启，保持不变"
             DndController.Result.NO_ACCESS -> {
-                // 插件进程没有勿扰权限，退回模块 App 的广播链路
+                // The plugin process lacks DND access; fall back to the module app's broadcast path
                 Bridge.sendSleepState(context, sleeping)
                 "手表${if (sleeping) "进入" else "退出"}睡眠，插件无勿扰权限，已转交模块 App"
             }

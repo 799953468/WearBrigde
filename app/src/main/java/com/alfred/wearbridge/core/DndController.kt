@@ -3,19 +3,22 @@ package com.alfred.wearbridge.core
 import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
+import java.io.File
 
 /**
- * 用公开 API 切换勿扰。
+ * Toggles DND through public APIs.
  *
- * 优先在 Hook 注入的手表插件进程内直接执行，不依赖模块 App 常驻，
- * HyperOS 墓碑冻结模块 App 也不影响。当前进程没有勿扰权限时返回 [Result.NO_ACCESS]，
- * 由调用方退回广播方案。
+ * Runs directly in the watch plugin process injected by the hook; it does not depend on
+ * the module app staying alive and keeps working when HyperOS freezes it. When the current
+ * process lacks DND access it returns [Result.NO_ACCESS] and the caller falls back to broadcasts.
  */
 object DndController {
-    /** 独立文件名，避免和宿主进程（手表插件）自己的 SharedPreferences 冲突。 */
+    /** Separate file name to avoid clashing with the host process's (watch plugin) own SharedPreferences. */
     private const val PREFS = "wearbridge_dnd"
     private const val KEY_MANAGED = "managed"
     private const val KEY_MANAGED_FILTER = "managed_filter"
+
+    private const val SUPPRESS_FILE = "reverse_suppress_until"
 
     enum class Result { TURNED_ON, TURNED_OFF, UNCHANGED, NO_ACCESS }
 
@@ -27,6 +30,7 @@ object DndController {
             ?: NotificationManager.INTERRUPTION_FILTER_UNKNOWN
 
     fun apply(context: Context, sleeping: Boolean, config: SyncConfig): Result {
+        if (!config.syncEnabled) return Result.UNCHANGED
         val nm = context.getSystemService(NotificationManager::class.java) ?: return Result.NO_ACCESS
         if (!nm.isNotificationPolicyAccessGranted) return Result.NO_ACCESS
 
@@ -35,11 +39,12 @@ object DndController {
         val all = NotificationManager.INTERRUPTION_FILTER_ALL
 
         if (sleeping) {
-            // 用户已经手动开着勿扰：不接管，也不在醒来时关掉它
+            // User already turned DND on manually: do not take over, and do not turn it off on wake
             if (current != all) return Result.UNCHANGED
             val target = config.dndLevel.filter
+            markPhoneChange(context, config.suppressWindowMs)
             nm.setInterruptionFilter(target)
-            // commit 同步落盘：HyperOS 可能在回调后立刻冻结/回收进程
+            // commit synchronously to disk: HyperOS may freeze/reclaim the process right after the callback
             prefs.edit().putBoolean(KEY_MANAGED, true).putInt(KEY_MANAGED_FILTER, target).commit()
             Log.i(LOG_TAG, "watch asleep -> DND on ($target) in ${context.packageName}")
             return Result.TURNED_ON
@@ -51,14 +56,31 @@ object DndController {
         if (current == all) return Result.UNCHANGED
 
         val shouldTurnOff = if (config.onlyRestoreOwn) {
-            // 睡眠期间用户改过勿扰级别，视为用户接管，保持不动
+            // User changed the DND level during sleep: treat as user takeover and leave it alone
             managed && (managedFilter == -1 || managedFilter == current)
         } else {
             true
         }
         if (!shouldTurnOff) return Result.UNCHANGED
+        markPhoneChange(context, config.suppressWindowMs)
         nm.setInterruptionFilter(all)
         Log.i(LOG_TAG, "watch awake -> DND off in ${context.packageName}")
         return Result.TURNED_OFF
+    }
+
+    private fun markPhoneChange(context: Context, windowMs: Long) {
+        val until = if (windowMs <= 0L) 0L else System.currentTimeMillis() + windowMs
+        runCatching { File(context.filesDir, SUPPRESS_FILE).writeText(until.toString()) }
+        if (context.packageName == Pkg.MODULE) {
+            SyncConfig.sharedPrefs(context).edit()
+                .putLong(SyncConfig.KEY_SUPPRESS_UNTIL, until).commit()
+        }
+    }
+
+    fun isReverseSuppressed(context: Context): Boolean {
+        val until = runCatching {
+            File(context.filesDir, SUPPRESS_FILE).readText().toLong()
+        }.getOrDefault(0L)
+        return System.currentTimeMillis() <= until
     }
 }

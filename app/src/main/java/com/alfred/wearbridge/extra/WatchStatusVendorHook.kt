@@ -6,13 +6,13 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * 把手机发给手表的 feature_exchange（能力交换）消息里的 `vender` 改成 samsung。
+ * Changes `vender` to samsung in the feature_exchange (capability exchange) message sent from phone to watch.
  *
- * 手机插件 CapabilityExchangeMessage 的数据里：
- *   "vender" -> Build.BRAND（小米 = Xiaomi）
- * 手表 WCS extension 的 StatusInfoManager 收到 feature_exchange 后，
- * 把 `vender` 映射写入 CompanionInfoProvider 的 `vendor`。
- * 手表 SHM 读这个值判断是否三星手机，Xiaomi 会导致“需要三星手机”错误。
+ * In the phone plugin's CapabilityExchangeMessage data:
+ *   "vender" -> Build.BRAND (Xiaomi = Xiaomi)
+ * After the watch WCS extension's StatusInfoManager receives feature_exchange,
+ * it maps `vender` into CompanionInfoProvider's `vendor`.
+ * Watch SHM reads it to decide whether the phone is Samsung; Xiaomi triggers the "Samsung phone required" error.
  */
 object WatchStatusVendorHook {
     private const val TAG = "[WatchSleepDnd]"
@@ -38,7 +38,7 @@ object WatchStatusVendorHook {
                 }
             )
             XposedBridge.log("$TAG capability vendor hook installed")
-            // 主动触发一次能力交换，让手表重新写入 vendor
+            // Proactively trigger a capability exchange so the watch rewrites vendor
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             handler.postDelayed({ triggerCapabilityExchange(lpparam.classLoader) }, 8000)
             handler.postDelayed({ triggerCapabilityExchange(lpparam.classLoader) }, 20000)

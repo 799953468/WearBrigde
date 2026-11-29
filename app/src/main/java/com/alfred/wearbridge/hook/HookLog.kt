@@ -7,7 +7,7 @@ internal object HookLog {
     fun e(msg: String, t: Throwable) = XposedBridge.log("[WearBridge] $msg: $t")
 }
 
-/** 单个 Hook 安装失败不能影响后面的 Hook。 */
+/** One failed hook installation must not affect later hooks. */
 internal inline fun safely(name: String, block: () -> Unit) {
     try {
         block()

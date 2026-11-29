@@ -12,29 +12,29 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 /**
- * 首页「同步状态」：由 Hook 进程上报（[StatusKind]），保存在模块 App 私有目录。
- * 时间为 0 表示还没有记录。
+ * Home page sync status: reported by Hook processes ([StatusKind]), stored in the module app's private directory.
+ * A time of 0 means no record yet.
  */
 data class SyncStatus(
-    /** 插件 Hook 最近一次加载的时间和插件版本。 */
+    /** Time the plugin hooks were last loaded, and the plugin version. */
     val hookLoadedAt: Long = 0,
     val pluginVersion: String? = null,
 
-    /** 手表原始状态：-1 未知，0 关，1 开。 */
+    /** Raw watch state: -1 unknown, 0 off, 1 on. */
     val watchBedtime: Int = -1,
     val watchDnd: Int = -1,
     val watchStateAt: Long = 0,
 
-    /** 最近一次 手表 → 手机。 */
+    /** Last watch → phone event. */
     val w2pAt: Long = 0,
     val w2pSleeping: Boolean = false,
     val w2pResult: String? = null,
     val w2pViaApp: Boolean = false,
 
-    /** 最近一次 手机 → 手表。 */
+    /** Last phone → watch event. */
     val p2wAt: Long = 0,
 
-    /** 今日次数（[countDay] 不是今天时视为 0）。 */
+    /** Today's count (treated as 0 when [countDay] is not today). */
     val countDay: Long = 0,
     val w2pToday: Int = 0,
     val p2wToday: Int = 0,
@@ -72,7 +72,7 @@ data class SyncStatus(
             )
         }
 
-        /** 根据 Hook 上报的广播更新状态。commit：receiver 返回后进程可能马上被冻结。 */
+        /** Updates status from a hook broadcast. commit: the process may be frozen right after the receiver returns. */
         @Synchronized
         fun update(context: Context, kind: StatusKind, intent: Intent) {
             val time = intent.getLongExtra(Actions.EXTRA_TIME, System.currentTimeMillis())
@@ -99,7 +99,7 @@ data class SyncStatus(
             e.commit()
         }
 
-        /** 备用链路（本应用切换勿扰）的结果覆盖插件上报的 NO_ACCESS。 */
+        /** Result from the fallback path (this app toggling DND) overrides NO_ACCESS reported by the plugin. */
         fun updateFallback(context: Context, sleeping: Boolean, result: DndController.Result) {
             prefs(context).edit()
                 .putLong("w2p_at", System.currentTimeMillis())

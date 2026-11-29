@@ -5,8 +5,8 @@ import com.alfred.wearbridge.core.SyncConfig
 import de.robv.android.xposed.XSharedPreferences
 
 /**
- * Hook 进程读取模块 App 的开关（LSPosed 的 XSharedPreferences，需要 manifest 里的
- * xposedsharedprefs）。每次读取前检查文件是否变化，App 里改开关后无需重启宿主即可生效。
+ * Hook processes read the module app's switches (LSPosed XSharedPreferences, which requires
+ * xposedsharedprefs in the manifest). The file is checked for changes before each read, so switch changes take effect without restarting the host.
  */
 internal object HookConfig {
     private val prefs by lazy { XSharedPreferences(Pkg.MODULE, SyncConfig.PREFS_NAME) }
@@ -19,4 +19,10 @@ internal object HookConfig {
             SyncConfig.from(p).also { cached = it }
         }
     }.getOrElse { cached ?: SyncConfig() }
+
+    fun suppressUntil(): Long = runCatching {
+        val p = prefs
+        p.reload()
+        p.getLong(SyncConfig.KEY_SUPPRESS_UNTIL, 0L)
+    }.getOrDefault(0L)
 }

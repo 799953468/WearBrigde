@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- LSPosed 推荐作用域。本应用自身用于检测模块是否激活 -->
+    <!-- Recommended LSPosed scope. The app itself uses it to detect whether the module is active -->
     <string-array name="xposed_scope">
         <item>com.alfred.wearbridge</item>
         <item>com.samsung.wearable.watchuniteplugin</item>

@@ -9,7 +9,6 @@ import com.alfred.wearbridge.core.SyncConfig
 import com.alfred.wearbridge.data.AppPrefs
 import com.alfred.wearbridge.data.CheckReport
 import com.alfred.wearbridge.data.EventLog
-import com.alfred.wearbridge.data.SyncStatus
 import com.alfred.wearbridge.data.SystemActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    /** 失败的 Root 操作，用对话框展示输出。 */
+    /** A failed Root operation whose output is shown in a dialog. */
     data class Failure(val title: String, val output: String)
 
     private val _report = MutableStateFlow(CheckReport())
@@ -35,7 +34,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _config = MutableStateFlow(AppPrefs.syncConfig(app))
     val config: StateFlow<SyncConfig> = _config.asStateFlow()
 
-    /** 正在执行的 Root 操作名，用于禁用按钮/显示进度。 */
+    /** Name of the running Root operation, used to disable buttons/show progress. */
     private val _busy = MutableStateFlow<String?>(null)
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
@@ -50,9 +49,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val events: StateFlow<List<EventLog.Event>> = EventLog.observe(app)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EventLog.load(app))
-
-    val syncStatus: StateFlow<SyncStatus> = SyncStatus.observe(app)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus.load(app))
 
     private val context get() = getApplication<Application>()
 
@@ -81,15 +77,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _theme.value = value
     }
 
-    /** 清空勿扰同步记录（保留插件 Hook 加载信息）。 */
-    fun clearRecords() {
-        EventLog.clear(context)
-        SyncStatus.clearRecords(context)
-    }
-
     fun dismissFailure() = _failure.update { null }
 
-    /** 后台执行 Root 操作；成功弹 Toast，失败弹对话框，结束后刷新检查结果。 */
+    /** Runs a background task returning text and shows its first line in a Toast. */
+    fun runTask(title: String, op: () -> String) {
+        if (_busy.value != null) return
+        _busy.value = title
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching(op).getOrElse { "执行失败：${it.message ?: it}" }
+            }
+            _busy.value = null
+            val summary = text.lineSequence().firstOrNull { it.isNotBlank() } ?: title
+            Toast.makeText(context, summary, Toast.LENGTH_SHORT).show()
+            refresh()
+        }
+    }
+
+    /** Runs a Root operation in the background; Toast on success, dialog on failure, then refresh checks. */
     fun runRoot(
         title: String,
         successText: String = "$title：完成",
@@ -111,7 +116,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 一键处理所有能用 Root 解决的项。 */
+    /** Fixes all Root-resolvable items in one go. */
     fun fixAllWithRoot() = runRoot("一键授权", "已授予勿扰权限并加入电池白名单") {
         val dnd = SystemActions.grantDndAccess()
         val battery = SystemActions.applyBatteryWhitelist()

@@ -38,8 +38,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
- * 首次启动的权限检查页（之后也可以从「工具」里再次打开）。
- * 必需项全部通过后才能「开始使用」，也可以确认后跳过。
+ * First-run permission screen (also reachable later from "Tools").
+ * "Get started" requires all required items to pass, or can be skipped after confirmation.
  */
 @Composable
 fun PermissionScreen(vm: MainViewModel, onDone: () -> Unit) {
@@ -50,7 +50,7 @@ fun PermissionScreen(vm: MainViewModel, onDone: () -> Unit) {
     var confirmSkip by remember { mutableStateOf(false) }
     val scroll = MiuixScrollBehavior()
 
-    // 从系统设置页/LSPosed 返回时自动重新检查
+    // Re-check automatically when returning from system settings/LSPosed
     LifecycleResumeEffect(Unit) {
         vm.refresh()
         onPauseOrDispose { }
@@ -157,7 +157,7 @@ private fun CheckCard(
 
 private fun fix(item: CheckItem, vm: MainViewModel, context: Context) {
     when (item) {
-        CheckItem.ROOT -> vm.refresh() // 重新执行 su 会再次触发授权弹窗
+        CheckItem.ROOT -> vm.refresh() // re-running su triggers the authorization prompt again
         CheckItem.MODULE -> vm.runRoot("打开 LSPosed", "请启用模块并勾选作用域，然后重启手机") {
             SystemActions.openLsposedManager()
         }

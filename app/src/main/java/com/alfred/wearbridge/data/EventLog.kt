@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 最近的同步事件（Hook 进程上报，保存在模块 App 私有目录）。 */
+/** Recent sync events (reported by Hook processes, stored in the module app's private directory). */
 object EventLog {
     private const val PREFS = "events"
     private const val KEY = "list"
@@ -21,7 +21,7 @@ object EventLog {
         list.add(0, Event(time, message))
         val json = JSONArray()
         list.take(MAX).forEach { json.put(JSONObject().put("t", it.time).put("m", it.message)) }
-        // commit：receiver 返回后进程可能马上被冻结
+        // commit: the process may be frozen immediately after the receiver returns
         prefs(context).edit().putString(KEY, json.toString()).commit()
     }
 

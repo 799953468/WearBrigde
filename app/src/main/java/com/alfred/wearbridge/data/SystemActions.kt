@@ -11,13 +11,13 @@ import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.core.RootShell
 
 /**
- * 系统设置页跳转与 Root 操作。
- * Root 相关方法都是阻塞调用，必须在后台线程执行。
+ * System settings navigation and Root operations.
+ * Root-related methods block and must run on a background thread.
  */
 object SystemActions {
     private val targets = listOf(Pkg.MODULE, Pkg.PLUGIN)
 
-    // ---------------------------------------------------------------- 检查
+    // ---------------------------------------------------------------- Checks
 
     fun pluginVersion(context: Context): String? = runCatching {
         context.packageManager.getPackageInfo(Pkg.PLUGIN, 0).versionName ?: "?"
@@ -27,23 +27,23 @@ object SystemActions {
         context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
 
-    /** 插件是否有勿扰权限（Root 读取系统设置）。 */
+    /** Whether the plugin has DND access (reads system settings as Root). */
     fun pluginHasDndAccess(): Boolean =
         RootShell.exec("settings get secure enabled_notification_policy_access_packages")
             .let { it.ok && it.text.split(':').any { p -> p.trim() == Pkg.PLUGIN } }
 
-    /** 插件是否在 Doze 白名单（Root）。 */
+    /** Whether the plugin is on the Doze allowlist (Root). */
     fun pluginInDozeWhitelist(): Boolean =
         RootShell.exec("dumpsys deviceidle whitelist")
             .let { it.ok && it.text.lines().any { line -> line.split(',').getOrNull(1) == Pkg.PLUGIN } }
 
-    // ---------------------------------------------------------------- Root 操作
+    // ---------------------------------------------------------------- Root operations
 
-    /** 给本应用和插件授予勿扰权限。 */
+    /** Grants DND access to this app and the plugin. */
     fun grantDndAccess(): RootShell.Output =
         RootShell.exec(*targets.map { "cmd notification allow_dnd $it" }.toTypedArray())
 
-    /** Doze 白名单 + 活跃待机分组 + 允许后台运行，防止 HyperOS/MIUI 墓碑冻结。 */
+    /** Doze allowlist + active standby bucket + background run permission to prevent HyperOS/MIUI freezing. */
     fun applyBatteryWhitelist(): RootShell.Output = RootShell.exec(
         *targets.flatMap {
             listOf(
@@ -55,14 +55,14 @@ object SystemActions {
     )
 
     /**
-     * 结束手表插件进程，让 Hook 在下次启动时重新安装（「手机勿扰 → 手表」开关变化后需要）。
-     * 之后再打开一次 Galaxy Wearable（[openWearable]）即可把插件拉起来。
+     * Kills the watch plugin process so hooks reinstall on next launch (needed after changing the "phone DND → watch" switch).
+     * Opening Galaxy Wearable once afterwards ([openWearable]) brings the plugin back up.
      */
     fun stopPlugin(): RootShell.Output = RootShell.exec("am force-stop ${Pkg.PLUGIN}")
 
     /**
-     * 打开手表固件更新页。该 Activity 在插件里 exported=false，普通 App 无法启动，
-     * 用 Root 的 am 命令打开，并补发插件内部的更新检查广播。
+     * Opens the watch firmware update page. That Activity is exported=false inside the plugin, so a normal app cannot start it;
+     * it is started with Root's am command, plus a re-broadcast of the plugin's internal update check.
      */
     fun openWatchSoftwareUpdate(): RootShell.Output {
         val base = "com.samsung.android.companionapps.softwareupdate"
@@ -72,13 +72,13 @@ object SystemActions {
         )
     }
 
-    /** 打开 LSPosed 管理器（Zygisk 版没有桌面图标，官方提供的入口）。 */
+    /** Opens the LSPosed manager (the Zygisk build has no launcher icon; this is the official entry point). */
     fun openLsposedManager(): RootShell.Output = RootShell.exec(
         "am start -c org.lsposed.manager.LAUNCH_MANAGER -a android.intent.action.MAIN " +
             "com.android.shell/.BugreportWarningActivity"
     )
 
-    // ---------------------------------------------------------------- 设置页跳转
+    // ---------------------------------------------------------------- Settings navigation
 
     private fun Context.launch(intent: Intent): Boolean = runCatching {
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
@@ -95,14 +95,14 @@ object SystemActions {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
     )
 
-    /** MIUI/HyperOS「省电策略」页，可直接选「无限制」；非小米系统退回应用详情。 */
+    /** MIUI/HyperOS battery saver page, where "No restrictions" can be selected; falls back to app details elsewhere. */
     fun openBatteryConfig(context: Context, packageName: String, label: String) = context.launch(
         Intent().setComponent(
             ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
         ).putExtra("package_name", packageName).putExtra("package_label", label)
     ) || openAppDetails(context, packageName)
 
-    /** MIUI/HyperOS「自启动管理」。 */
+    /** MIUI/HyperOS autostart management. */
     fun openAutostart(context: Context) = context.launch(
         Intent().setComponent(
             ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")

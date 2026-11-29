@@ -22,7 +22,7 @@ import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 检查结果图标：null = 检查中。 */
+/** Check-result icon: null = checking. */
 @Composable
 fun StatusIcon(ok: Boolean?, modifier: Modifier = Modifier) {
     when (ok) {
@@ -47,7 +47,7 @@ fun BottomSpacer() = Spacer(Modifier.height(16.dp))
 
 val CardModifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)
 
-/** Root 操作失败时的输出对话框。 */
+/** Output dialog for a failed Root operation. */
 @Composable
 fun FailureDialog(failure: MainViewModel.Failure?, onDismiss: () -> Unit) {
     SuperDialog(

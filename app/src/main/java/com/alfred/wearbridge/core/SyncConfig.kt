@@ -1,9 +1,11 @@
 package com.alfred.wearbridge.core
 
+import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.content.Context
 import android.content.SharedPreferences
 
-/** 勿扰级别：手表睡眠时手机切到哪种勿扰。 */
+/** DND level to use on the phone while the watch is asleep. */
 enum class DndLevel(val filter: Int, val label: String) {
     PRIORITY(NotificationManager.INTERRUPTION_FILTER_PRIORITY, "仅限优先打扰"),
     ALARMS(NotificationManager.INTERRUPTION_FILTER_ALARMS, "仅限闹钟"),
@@ -11,40 +13,70 @@ enum class DndLevel(val filter: Int, val label: String) {
 }
 
 /**
- * 功能开关。模块 App 写入，Hook 进程通过 XSharedPreferences 读取。
- * 文件不可读（模块未激活）时全部取默认值，行为与旧版一致。
+ * Feature switches. Written by the module app and read by Hook processes via XSharedPreferences.
+ * When the file is unreadable (module inactive), all values use defaults, matching the old behavior.
  */
 data class SyncConfig(
-    /** 手表睡眠模式 → 手机勿扰。 */
+    /** Master switch. When off, no automatic DND switching happens on either side. */
+    val syncEnabled: Boolean = true,
+    /** Watch sleep mode → phone DND. */
     val sleepToDnd: Boolean = true,
-    /** 手表手动开关勿扰 → 手机勿扰。 */
+    /** Watch manual DND toggle → phone DND. */
     val watchDndToDnd: Boolean = true,
-    /** 手机勿扰 → 手表（需要重启插件才能完全生效/失效）。 */
+    /** Phone DND → watch (fully enabling/disabling requires restarting the plugin). */
     val phoneDndToWatch: Boolean = true,
     val dndLevel: DndLevel = DndLevel.PRIORITY,
-    /** 关闭勿扰前的防抖延迟。 */
+    /** Debounce delay before turning DND off. */
     val offDelayMs: Long = 1500L,
-    /** 只关闭由本模块打开、且用户没有改动过的勿扰。 */
+    /** Only turn off DND that this module enabled and the user did not modify. */
     val onlyRestoreOwn: Boolean = true,
-    /** 把同步事件上报给模块 App 显示。 */
+    /** How long to ignore reverse sync caused by this module's own DND change. 0 disables filtering. */
+    val suppressWindowMs: Long = 10_000L,
+    /** Report sync events to the module app for display. */
     val reportEvents: Boolean = true,
+    /** Show a Toast when DND is switched automatically. */
+    val syncToast: Boolean = false,
+    /** Legacy extension: export Samsung Health data and write it to Mi Health. */
+    val miHealthSync: Boolean = true,
+    /** Legacy extension: unlock Samsung Health Monitor region restrictions. */
+    val shmRegionUnlock: Boolean = true,
+    /** Legacy extension: report the phone vendor as Samsung to the watch. */
+    val watchVendorSpoof: Boolean = true,
 ) {
     companion object {
         const val PREFS_NAME = "config"
 
+        const val KEY_SYNC_ENABLED = "sync_enabled"
         const val KEY_SLEEP_TO_DND = "sleep_to_dnd"
         const val KEY_WATCH_DND_TO_DND = "watch_dnd_to_dnd"
         const val KEY_PHONE_DND_TO_WATCH = "phone_dnd_to_watch"
         const val KEY_DND_LEVEL = "dnd_level"
         const val KEY_OFF_DELAY_MS = "off_delay_ms"
         const val KEY_ONLY_RESTORE_OWN = "only_restore_own"
+        const val KEY_SUPPRESS_WINDOW_MS = "suppress_window_ms"
         const val KEY_REPORT_EVENTS = "report_events"
+        const val KEY_SYNC_TOAST = "sync_toast"
+        const val KEY_MI_HEALTH_SYNC = "mi_health_sync"
+        const val KEY_SHM_REGION_UNLOCK = "shm_region_unlock"
+        const val KEY_WATCH_VENDOR_SPOOF = "watch_vendor_spoof"
+
+        const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
         val OFF_DELAY_CHOICES = longArrayOf(0L, 1500L, 3000L, 5000L, 10_000L)
+        val SUPPRESS_WINDOW_CHOICES = longArrayOf(0L, 3_000L, 5_000L, 10_000L, 30_000L)
 
         private val DEFAULT = SyncConfig()
 
+        @SuppressLint("WorldReadableFiles")
+        @Suppress("DEPRECATION")
+        fun sharedPrefs(context: Context): SharedPreferences = try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE)
+        } catch (_: SecurityException) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        }
+
         fun from(p: SharedPreferences) = SyncConfig(
+            syncEnabled = p.getBoolean(KEY_SYNC_ENABLED, DEFAULT.syncEnabled),
             sleepToDnd = p.getBoolean(KEY_SLEEP_TO_DND, DEFAULT.sleepToDnd),
             watchDndToDnd = p.getBoolean(KEY_WATCH_DND_TO_DND, DEFAULT.watchDndToDnd),
             phoneDndToWatch = p.getBoolean(KEY_PHONE_DND_TO_WATCH, DEFAULT.phoneDndToWatch),
@@ -53,16 +85,28 @@ data class SyncConfig(
                 ?: DEFAULT.dndLevel,
             offDelayMs = p.getLong(KEY_OFF_DELAY_MS, DEFAULT.offDelayMs).coerceIn(0L, 60_000L),
             onlyRestoreOwn = p.getBoolean(KEY_ONLY_RESTORE_OWN, DEFAULT.onlyRestoreOwn),
+            suppressWindowMs = p.getLong(KEY_SUPPRESS_WINDOW_MS, DEFAULT.suppressWindowMs)
+                .coerceIn(0L, 120_000L),
             reportEvents = p.getBoolean(KEY_REPORT_EVENTS, DEFAULT.reportEvents),
+            syncToast = p.getBoolean(KEY_SYNC_TOAST, DEFAULT.syncToast),
+            miHealthSync = p.getBoolean(KEY_MI_HEALTH_SYNC, DEFAULT.miHealthSync),
+            shmRegionUnlock = p.getBoolean(KEY_SHM_REGION_UNLOCK, DEFAULT.shmRegionUnlock),
+            watchVendorSpoof = p.getBoolean(KEY_WATCH_VENDOR_SPOOF, DEFAULT.watchVendorSpoof),
         )
     }
 
     fun writeTo(editor: SharedPreferences.Editor): SharedPreferences.Editor = editor
+        .putBoolean(KEY_SYNC_ENABLED, syncEnabled)
         .putBoolean(KEY_SLEEP_TO_DND, sleepToDnd)
         .putBoolean(KEY_WATCH_DND_TO_DND, watchDndToDnd)
         .putBoolean(KEY_PHONE_DND_TO_WATCH, phoneDndToWatch)
         .putString(KEY_DND_LEVEL, dndLevel.name)
         .putLong(KEY_OFF_DELAY_MS, offDelayMs)
         .putBoolean(KEY_ONLY_RESTORE_OWN, onlyRestoreOwn)
+        .putLong(KEY_SUPPRESS_WINDOW_MS, suppressWindowMs)
         .putBoolean(KEY_REPORT_EVENTS, reportEvents)
+        .putBoolean(KEY_SYNC_TOAST, syncToast)
+        .putBoolean(KEY_MI_HEALTH_SYNC, miHealthSync)
+        .putBoolean(KEY_SHM_REGION_UNLOCK, shmRegionUnlock)
+        .putBoolean(KEY_WATCH_VENDOR_SPOOF, watchVendorSpoof)
 }

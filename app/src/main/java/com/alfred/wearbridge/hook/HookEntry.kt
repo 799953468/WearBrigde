@@ -15,7 +15,7 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** LSPosed 入口（assets/xposed_init）。 */
+/** LSPosed entry point (assets/xposed_init). */
 class HookEntry : IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
@@ -23,13 +23,19 @@ class HookEntry : IXposedHookLoadPackage {
             Pkg.MODULE -> hookSelf(lpparam)
             Pkg.PLUGIN, Pkg.SHM ->
                 if (lpparam.isFirstApplication) afterAppCreate(lpparam) { installSamsung(lpparam, it) }
-            // 下面两个需要覆盖宿主的所有进程，所以不限制 isFirstApplication
-            Pkg.SHEALTH -> afterAppCreate(lpparam) { SHealthDumpHook.install(lpparam, it) }
-            Pkg.MI_HEALTH -> afterAppCreate(lpparam) { MiHealthSinkHook.install(lpparam, it) }
+            // The next two must cover every host process, so do not restrict to isFirstApplication
+            Pkg.SHEALTH ->
+                if (HookConfig.current().miHealthSync) {
+                    afterAppCreate(lpparam) { SHealthDumpHook.install(lpparam, it) }
+                }
+            Pkg.MI_HEALTH ->
+                if (HookConfig.current().miHealthSync) {
+                    afterAppCreate(lpparam) { MiHealthSinkHook.install(lpparam, it) }
+                }
         }
     }
 
-    /** 让模块 App 知道自己已被 LSPosed 加载。 */
+    /** Lets the module app know it has been loaded by LSPosed. */
     private fun hookSelf(lpparam: XC_LoadPackage.LoadPackageParam) = safely("hook self") {
         val cls = XposedHelpers.findClass(ModuleStatus::class.java.name, lpparam.classLoader)
         XposedHelpers.findAndHookMethod(cls, "isActive", XC_MethodReplacement.returnConstant(true))
@@ -38,7 +44,7 @@ class HookEntry : IXposedHookLoadPackage {
         )
     }
 
-    /** 等宿主 Application 创建完成、拿到 Context 再安装 Hook（只执行一次）。 */
+    /** Waits until the host Application is created and Context is available, then installs hooks (once). */
     private fun afterAppCreate(
         lpparam: XC_LoadPackage.LoadPackageParam,
         install: (Application) -> Unit,
@@ -59,14 +65,18 @@ class HookEntry : IXposedHookLoadPackage {
 
     private fun installSamsung(lpparam: XC_LoadPackage.LoadPackageParam, app: Application) {
         if (lpparam.packageName == Pkg.SHM) {
-            safely("SHM") { ShmRegionHook.install(lpparam) }
+            if (HookConfig.current().shmRegionUnlock) {
+                safely("SHM") { ShmRegionHook.install(lpparam) }
+            }
             return
         }
         safely("sleep signal") { SleepSignalHook.install(lpparam, app) }
-        // 反向同步只依赖插件主进程里的 SettingsCompanion
+        // Reverse sync only relies on SettingsCompanion in the plugin's main process
         if (lpparam.processName == lpparam.packageName) {
             safely("reverse DND") { ReverseDndHook.install(lpparam, app) }
-            safely("vendor") { WatchStatusVendorHook.install(lpparam) }
+            if (HookConfig.current().watchVendorSpoof) {
+                safely("vendor") { WatchStatusVendorHook.install(lpparam) }
+            }
         }
     }
 }

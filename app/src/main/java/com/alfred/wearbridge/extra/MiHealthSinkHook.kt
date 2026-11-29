@@ -19,15 +19,15 @@ import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 小米运动健康写入 Hook。
+ * Mi Health write hook.
  *
- * 模块 App 用 root 把队列文件放到小米运动健康的私有目录
- * `/data/data/com.mi.health/files/watchsleepdnd/queue.json`，然后发广播
- * `com.alfred.watchsleepdnd.ACTION_IMPORT_MIHEALTH`。这里在小米运动健康主进程里
- * 读取队列，反射构造它自己的数据对象，并调用 `FitnessDataRecorderImpl` 入库，
- * 这样序列化、聚合、云同步都走小米自己的逻辑。
+ * The module app uses root to place the queue file in Mi Health's private directory
+ * `/data/data/com.mi.health/files/watchsleepdnd/queue.json`, then sends the broadcast
+ * `com.alfred.watchsleepdnd.ACTION_IMPORT_MIHEALTH`. Inside Mi Health's main process, this hook
+ * reads the queue, reflectively builds its own data objects, and calls `FitnessDataRecorderImpl` to store them,
+ * so serialization, aggregation, and cloud sync all use Xiaomi's own logic.
  *
- * 结果写到 `/data/data/com.mi.health/files/watchsleepdnd/result.json`。
+ * Results are written to `/data/data/com.mi.health/files/watchsleepdnd/result.json`.
  */
 object MiHealthSinkHook {
 
@@ -56,9 +56,9 @@ object MiHealthSinkHook {
     }
 
     /**
-     * 摘要聚合的 SummaryConnector 只在写库的进程里注册（记录由 com.mi.health:device
-     * 写入），主进程里调 SummarySyncManager 只会得到 "no database to update"。
-     * 所以每个进程都注册一个广播接收器，让真正持有连接的进程去重建日报。
+     * The SummaryConnector for summary aggregation is only registered in the process that writes the database (records are written by com.mi.health:device),
+     * and calling SummarySyncManager in the main process only yields "no database to update".
+     * So every process registers a broadcast receiver, letting the process that actually holds the connection rebuild the daily summary.
      */
     private fun registerPokeReceiver(application: Application) {
         val processName = application.applicationInfo.processName
@@ -140,12 +140,12 @@ object MiHealthSinkHook {
             put("tzOffsetSec", tzOffsetSec)
         }
 
-        // 已导入过的时间点，只推送新数据：每批记录都会经 :device 进程转发给
-        // com.xiaomi.healthkit（每 50 条约 1.5 秒），全量重推会把队列堵死。
+        // Already-imported timestamps: push only new data. Each batch is forwarded via the :device process to
+        // com.xiaomi.healthkit (about 50 records every 1.5 s); pushing everything again would clog the queue.
         val state = loadState(application)
 
-        // 活动阶段算法升级时，先清掉旧算法写进去的阶段行再全量重导，
-        // 否则新旧阶段会在步数详情里重叠显示。
+        // When the active-stage algorithm changes, first delete stage rows written by the old algorithm and re-import everything,
+        // otherwise old and new stages overlap on the step details page.
         runStep(result, "purgeStages") { purgeStagesIfNeeded(application, loader, queue, state) }
 
         val sleep = filterSleep(queue.optJSONArray("sleep"), state.optLong("sleep", 0))
@@ -192,12 +192,12 @@ object MiHealthSinkHook {
         return result
     }
 
-    // ------------------------------------------------------------ 增量过滤
+    // ------------------------------------------------------------ Incremental filtering
 
     /**
-     * 活动阶段（key = "dynamic"）换算法时，先按库里的实际行时间把旧阶段删掉，
-     * 并把 state 里的时间点归零，后续过滤就会把新队列里的阶段全部重导一遍。
-     * 队列里的 stageScheme 版本号与 state 一致时什么都不做。
+     * When the active-stage algorithm (key = "dynamic") changes, delete old stages using their actual row times,
+     * reset the timestamps in state, and the filter re-imports all stages from the new queue.
+     * Does nothing when the stageScheme version in the queue matches state.
      */
     private fun purgeStagesIfNeeded(
         application: Application,
@@ -210,7 +210,7 @@ object MiHealthSinkHook {
         val dbFile = findFitnessData(application)
             ?: throw IllegalStateException("fitness_data not found")
         val times = ArrayList<Long>()
-        // WAL 模式下只读打开也需要 -shm 写权限，直接用读写打开（只做查询）
+        // In WAL mode even read-only opens need -shm write access, so open read-write (queries only)
         SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.rawQuery(
                 "SELECT time FROM step_record WHERE key='dynamic' AND sid=? AND isDeleted=0",
@@ -252,7 +252,7 @@ object MiHealthSinkHook {
         return times.size
     }
 
-    /** 找到小米运动健康里写数据用的 fitness_data（位于 databases/<userId>/cn/ 下）。 */
+    /** Finds Mi Health's fitness_data database used for writes (under databases/<userId>/cn/). */
     private fun findFitnessData(application: Application): File? {
         val root = File(application.dataDir, "databases")
         root.listFiles()?.forEach { userDir ->
@@ -274,7 +274,7 @@ object MiHealthSinkHook {
         }.onFailure { log("save import state failed: $it") }
     }
 
-    /** 只保留 time 列晚于上次导入的记录（margin 让最近的数据可以重复写入）。 */
+    /** Keeps only records whose time column is later than the last import (margin lets recent data be rewritten). */
     private fun filterRows(arr: JSONArray?, sinceSec: Long, timeIndex: Int, marginSec: Long = 0L): JSONArray? {
         if (arr == null || sinceSec <= 0L) return arr
         val threshold = sinceSec - marginSec
@@ -286,7 +286,7 @@ object MiHealthSinkHook {
         return out
     }
 
-    /** 睡眠记录还没结束前可能被重新计算，保留最近两天的。 */
+    /** Sleep records may be recomputed before they end, so keep the last two days. */
     private fun filterSleep(arr: JSONArray?, sinceWake: Long): JSONArray? {
         if (arr == null || sinceWake <= 0L) return arr
         val threshold = sinceWake - 2 * DAY
@@ -317,12 +317,12 @@ object MiHealthSinkHook {
     }
 
     /**
-     * 通知小米运动健康把新写入的记录聚合成首页/日报用的摘要表。
+     * Asks Mi Health to aggregate newly written records into the summary tables used by the home page/daily report.
      *
-     * 聚合在 com.xiaomi.healthkit 进程里跑：它只监听
-     * `recent_data_changed_broadcast`，本进程直接调 SummarySyncManager 是空转
-     * （日志 "no database to update"）。而且健康数据要经过它自己的增量同步才落库，
-     * 所以隔一段时间重复发几次广播，等数据到位后自然会重建摘要。
+     * Aggregation runs in the com.xiaomi.healthkit process: it only listens for
+     * `recent_data_changed_broadcast`; calling SummarySyncManager directly in this process does nothing
+     * (logging "no database to update"). Health data also has to go through its own incremental sync before it lands,
+     * so re-send the broadcast a few times and the summary is rebuilt once the data arrives.
      */
     private fun scheduleSummarySync(application: Application, loader: ClassLoader): String {
         val action = "recent_data_changed_broadcast"
@@ -332,7 +332,7 @@ object MiHealthSinkHook {
                     Intent(action).putExtra("reason_data_changed", "watch_import")
                 )
             }.onFailure { log("summary broadcast failed: $it") }
-            // 同时让本应用各进程里的接收器直接触发一次，负责写库的 :device 进程才真正有效
+            // Also trigger receivers in this app's processes directly; only the :device process that writes the database actually matters
             runCatching {
                 application.sendBroadcast(Intent(ACTION_SUMMARY_POKE).setPackage(MI_PKG))
             }
@@ -349,10 +349,10 @@ object MiHealthSinkHook {
     }
 
     /**
-     * 活动阶段存的是 step_record 里的 "dynamic" 键，而小米的摘要触发器只认
-     * steps/floors/gait_data，所以单写活动阶段不会让当天的日报重建。这里对这些天
-     * 重新写一条已有的步数记录（同 key+sid+time 会覆盖，数值不变），把日子标记成
-     * 待聚合，摘要重建时才会带上 activeStageList。
+     * Active stages are stored under the "dynamic" key in step_record, but Mi Health's summary trigger only recognizes
+     * steps/floors/gait_data, so writing only active stages will not rebuild that day's report. For those days,
+     * rewrite an existing step record (same key+sid+time overwrites with unchanged values) to mark the day as
+     * pending aggregation, so the rebuilt summary includes activeStageList.
      */
     private fun touchStageDays(
         loader: ClassLoader,
@@ -393,7 +393,7 @@ object MiHealthSinkHook {
         }
     }
 
-    // ------------------------------------------------------------ 睡眠
+    // ------------------------------------------------------------ Sleep
 
     private fun recordSleep(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
@@ -482,7 +482,7 @@ object MiHealthSinkHook {
         return reports.size
     }
 
-    // ------------------------------------------------------------ 每日数据
+    // ------------------------------------------------------------ Daily data
 
     private fun recordHr(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
@@ -512,7 +512,7 @@ object MiHealthSinkHook {
         }
     }
 
-    /** 活动阶段：步数详情页的阶段条；首页「活动时长」来自 MHStrengthItem。 */
+    /** Active stages: the stage bar on the step details page; the home page's active duration comes from MHStrengthItem. */
     private fun recordActiveStages(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
         val cls = Class.forName("com.xiaomi.fit.fitness.export.data.item.ActiveStageItem", false, loader)
@@ -528,7 +528,7 @@ object MiHealthSinkHook {
         }
     }
 
-    /** 中高强度活动：小米首页「活动时长」按这些分钟记录累计。 */
+    /** Moderate-to-vigorous activity: Mi Health's home active duration accumulates from these minute records. */
     private fun recordMhIntensity(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
         val cls = Class.forName("com.xiaomi.fit.fitness.export.data.item.MHStrengthItem", false, loader)
@@ -538,7 +538,7 @@ object MiHealthSinkHook {
         }
     }
 
-    /** 有效站立：小米首页「活动次数」按有活动的整点小时计数。 */
+    /** Valid standing: Mi Health's home activity count counts whole hours with activity. */
     private fun recordValidStand(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
         val cls = Class.forName("com.xiaomi.fit.fitness.export.data.item.ValidStandItem", false, loader)
@@ -548,7 +548,7 @@ object MiHealthSinkHook {
         }
     }
 
-    /** 楼层：3.61 起才有独立的 recordFloors；旧版本直接跳过。 */
+    /** Floors: a dedicated recordFloors exists from 3.61 onward; older versions are skipped. */
     private fun recordFloors(loader: ClassLoader, arr: JSONArray?, tzOffsetSec: Int): Int {
         if (arr == null || arr.length() == 0) return 0
         val cls = Class.forName("com.xiaomi.fit.fitness.export.data.item.FloorsItem", false, loader)

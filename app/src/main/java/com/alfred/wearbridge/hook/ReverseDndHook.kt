@@ -3,6 +3,7 @@ package com.alfred.wearbridge.hook
 import android.content.Context
 import android.provider.Settings
 import com.alfred.wearbridge.core.Bridge
+import com.alfred.wearbridge.core.DndController
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.core.StatusKind
 import de.robv.android.xposed.XC_MethodHook
@@ -11,14 +12,14 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * 手机 → 手表：反向同步勿扰。
+ * Phone → watch: reverse DND sync.
  *
- * 三星原生 `SettingsCompanion.registerDNDObserver()` 只在三星设备上注册 zen_mode 观察者。
- * 这里在「手机勿扰 → 手表」开关打开时：
- *  1. 放开 isSupportSyncDoNotDisturb 的设备判断；
- *  2. 非三星设备也注册 zen_mode 观察者，并把手表端「同步勿扰」写开；
- *  3. 让推送逻辑认为「同步勿扰」开关是开的。
- * 观察者注册发生在插件启动时，所以开关从关到开需要重启插件；从开到关立即生效（第 3 步不再放行）。
+ * Samsung's native `SettingsCompanion.registerDNDObserver()` only registers the zen_mode observer on Samsung devices.
+ * When the "phone DND → watch" switch is on, this hook:
+ *  1. relaxes the device check in isSupportSyncDoNotDisturb;
+ *  2. registers the zen_mode observer on non-Samsung devices too, and turns on the watch's "sync DND";
+ *  3. makes the push logic treat the "sync DND" switch as on.
+ * The observer is registered at plugin startup, so turning the switch on requires a plugin restart; turning it off is immediate (step 3 no longer allows it).
  */
 internal object ReverseDndHook {
     private const val COMPANION_CLASS =
@@ -30,13 +31,15 @@ internal object ReverseDndHook {
     private const val CONNECTION_CLASS =
         "com.samsung.android.companionservice.linker.ConnectionCompanionLinker"
 
-    private val enabled get() = HookConfig.current().phoneDndToWatch
+    private val enabled get() = HookConfig.current().let { it.syncEnabled && it.phoneDndToWatch }
 
-    /** 一次勿扰变化可能触发多次推送，事件上报做节流。 */
+    /** One DND change may trigger several pushes; throttle event reporting. */
     private const val REPORT_INTERVAL_MS = 5_000L
     @Volatile private var lastReportAt = 0L
 
-    /** 开关打开时把返回值改成 true，关闭时保持三星原逻辑。 */
+    private val suppressedCall = ThreadLocal<Boolean>()
+
+    /** Return true when the switch is on; keep Samsung's original logic when off. */
     private val forceTrueWhenEnabled = object : XC_MethodHook() {
         override fun afterHookedMethod(param: MethodHookParam) {
             if (enabled) param.result = true
@@ -63,7 +66,7 @@ internal object ReverseDndHook {
                 enableWatchSyncDnd(self, null)
             }
         })
-        // 每次手表连接后确保手表端「同步勿扰」是开的
+        // Ensure the watch's "sync DND" is on after each watch connection
         XposedBridge.hookAllMethods(companion, "onWatchConnected", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val self = param.thisObject ?: return
@@ -72,8 +75,29 @@ internal object ReverseDndHook {
             }
         })
         XposedBridge.hookAllMethods(companion, "_syncDoNotDisturb", object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                if (param.args.getOrNull(1)?.toString() != "GW") {
+                    suppressedCall.set(false)
+                    return
+                }
+                val now = System.currentTimeMillis()
+                val suppressed = DndController.isReverseSuppressed(context) || HookConfig.suppressUntil() > now
+                suppressedCall.set(suppressed)
+                if (suppressed) {
+                    HookLog.i("_syncDoNotDisturb skipped: DND change came from WearBridge")
+                    param.result = null
+                }
+            }
+
             override fun afterHookedMethod(param: MethodHookParam) {
-                HookLog.i("_syncDoNotDisturb nodeId=${param.args.getOrNull(0)} from=${param.args.getOrNull(1)}")
+                if (suppressedCall.get() == true) {
+                    suppressedCall.remove()
+                    return
+                }
+                suppressedCall.remove()
+                val from = param.args.getOrNull(1)?.toString()
+                HookLog.i("_syncDoNotDisturb nodeId=${param.args.getOrNull(0)} from=$from")
+                if (from != "GW") return
                 val now = System.currentTimeMillis()
                 if (now - lastReportAt > REPORT_INTERVAL_MS) {
                     lastReportAt = now
@@ -93,7 +117,7 @@ internal object ReverseDndHook {
         HookLog.i("phone zen_mode observers registered")
     }
 
-    /** 调用插件自己的 putSyncDNDMode(deviceId, true)，把手表端同步开关写开。 */
+    /** Calls the plugin's putSyncDNDMode(deviceId, true) to turn on the watch-side sync switch. */
     private fun enableWatchSyncDnd(self: Any, deviceId: String?) = safely("enable watch sync DND") {
         val id = deviceId?.takeIf { it.isNotEmpty() } ?: run {
             val conn = XposedHelpers.getStaticObjectField(

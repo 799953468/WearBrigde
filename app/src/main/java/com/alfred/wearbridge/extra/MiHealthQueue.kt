@@ -12,12 +12,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 把三星健康解密后的 SecureHealthData.db 转换成小米运动健康可写入的队列。
+ * Converts Samsung Health's decrypted SecureHealthData.db into a queue Mi Health can ingest.
  *
- * 时间约定（与小米内部一致）：
- *  - 睡眠 SleepSegmentReport 的 bedTime / wakeupTime / 睡眠阶段都是 **epoch 秒**（UTC）
- *  - 其它每日数据项 HrItem / Spo2Item / StepItem / StressItem / CaloriesItem 的 time 也是 **epoch 秒**
- *  - 时长字段（deep/light/rem/wake/sleep duration）单位是 **分钟**
+ * Time conventions (matching Xiaomi internals):
+ *  - Sleep SleepSegmentReport bedTime / wakeupTime / sleep stages are all **epoch seconds** (UTC)
+ *  - Other daily items HrItem / Spo2Item / StepItem / StressItem / CaloriesItem also use **epoch seconds** for time
+ *  - Duration fields (deep/light/rem/wake/sleep duration) are in **minutes**
  */
 object MiHealthQueue {
 
@@ -38,27 +38,27 @@ object MiHealthQueue {
     private const val T_FLOORS = "com_samsung_health_floors__climbed"
     private const val T_DAY = "com_samsung_shealth_activity_day__summary"
 
-    // 三星睡眠阶段
+    // Samsung sleep stages
     private const val SAMSUNG_AWAKE = 40001
     private const val SAMSUNG_LIGHT = 40002
     private const val SAMSUNG_DEEP = 40003
     private const val SAMSUNG_REM = 40004
 
-    // 小米睡眠阶段
+    // Xiaomi sleep stages
     private const val MI_TRACE = 6
     private const val MI_AWAKE = 5
     private const val MI_REM = 4
     private const val MI_LIGHT = 3
     private const val MI_DEEP = 2
 
-    /** 生成队列文件，返回统计信息（写入 queue 的各类条数）。 */
+    /** Builds the queue file and returns statistics (record counts per type written to the queue). */
     fun build(db: Any, outFile: File): JSONObject {
         val root = JSONObject()
         root.put("generatedAt", System.currentTimeMillis() / SEC)
         root.put("source", "samsung_health")
         root.put("sid", "samsung_watch")
         root.put("tzOffsetSec", tzOffsetSec())
-        // 活动阶段算法版本：写入端看到版本变大时会先清空旧阶段再全量重导
+        // Active stage algorithm version: when the writer sees a higher version it clears old stages and re-imports everything
         root.put("stageScheme", 2)
 
         val hr = buildSamples(db, T_HR, "heart_rate", "$T_HR" + "_heart__rate", "$T_HR" + "_binning__data",
@@ -105,7 +105,7 @@ object MiHealthQueue {
     private fun tzOffsetSec(): Int =
         java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
 
-    // ---------------------------------------------------------------- 睡眠
+    // ---------------------------------------------------------------- Sleep
 
     private fun buildSleep(
         db: Any,
@@ -184,7 +184,7 @@ object MiHealthQueue {
             items.add(longArrayOf(a.getLong(0), a.getLong(1), a.getInt(2).toLong()))
         }
         items.sortBy { it[0] }
-        // 补齐空隙（按 Xiaomi 迁移逻辑记作 TRACE）
+        // Fill gaps (recorded as TRACE per Xiaomi's migration logic)
         val filled = ArrayList<LongArray>()
         for ((i, item) in items.withIndex()) {
             if (i > 0) {
@@ -301,9 +301,9 @@ object MiHealthQueue {
         return if (last > 0) last else wakeSec
     }
 
-    // ---------------------------------------------------------------- 心率 / 血氧
+    // ---------------------------------------------------------------- Heart rate / SpO2
 
-    /** 通用逐点数据：优先解析 binning（gzip JSON），否则回退到行级数值列。 */
+    /** Generic per-point data: parse binning (gzip JSON) first, otherwise fall back to row-level numeric columns. */
     private fun buildSamples(
         db: Any,
         table: String,
@@ -335,7 +335,7 @@ object MiHealthQueue {
         return out
     }
 
-    // ---------------------------------------------------------------- 呼吸率 / HRV
+    // ---------------------------------------------------------------- Respiratory rate / HRV
 
     private fun buildBreathRate(db: Any): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
@@ -351,7 +351,7 @@ object MiHealthQueue {
                     if (v !in 4.0..60.0) continue
                     val start = c.getLong(0) / SEC
                     val end = if (c.isNull(1)) start else c.getLong(1) / SEC
-                    // 摊到区间内每分钟，方便按睡眠窗口取平均
+                    // Spread across each minute in the interval so sleep-window averages work
                     var t = start
                     while (t <= end) {
                         out.add(doubleArrayOf(t.toDouble(), v))
@@ -380,9 +380,9 @@ object MiHealthQueue {
         return out
     }
 
-    // ---------------------------------------------------------------- 步数 / 卡路里
+    // ---------------------------------------------------------------- Steps / calories
 
-    /** 返回 (steps, calories)：三星同一秒可能有多条，按秒合并。 */
+    /** Returns (steps, calories): Samsung may have several rows in one second, merged per second. */
     private fun buildSteps(db: Any): Pair<JSONArray, JSONArray> {
         val merged = LinkedHashMap<Long, DoubleArray>() // count, distance, calorie
         val sql = """
@@ -425,7 +425,7 @@ object MiHealthQueue {
         return steps to calories
     }
 
-    /** 三星每日汇总：本地日序号 → (活动时长毫秒, 楼层数, 本地零点秒)。 */
+    /** Samsung daily summary: local day index → (active duration ms, floor count, local midnight epoch seconds). */
     private class DaySummary(val activeMs: Long, val floors: Int, val startSec: Long)
 
     private fun buildDaySummary(db: Any): Map<Long, DaySummary> {
@@ -438,7 +438,7 @@ object MiHealthQueue {
         runCatching {
             rawQuery(db, sql).use { c ->
                 while (c.moveToNext()) {
-                    // day__time 是 UTC 零点，按本地时区换成「本地日」序号
+                    // day__time is UTC midnight; convert to a local day index using the local time zone
                     val index = (c.getLong(0) / SEC + tz) / DAY_SEC
                     val activeMs = if (c.isNull(1)) 0L else c.getLong(1)
                     val floors = if (c.isNull(2)) 0 else c.getInt(2)
@@ -450,8 +450,8 @@ object MiHealthQueue {
     }
 
     /**
-     * 楼层：3.61 起用独立的 FloorsItem（StepItem 已没有 floors 字段）。
-     * 三星只有每日汇总，所以每天记一条，时间用当天本地零点。
+     * Floors: starting with 3.61 these come from the separate FloorsItem (StepItem no longer has a floors field).
+     * Samsung only provides a daily summary, so record one per day at local midnight.
      */
     private fun buildFloors(db: Any): JSONArray {
         val out = JSONArray()
@@ -464,9 +464,9 @@ object MiHealthQueue {
     }
 
     /**
-     * 活动阶段（ActiveStageItem）。用于小米步数详情页的活动阶段条，
-     * 首页卡片上的「活动时长」另有来源（MHStrengthItem，见 [buildMhIntensity]）。
-     * 只保留步频达标的分钟，再把相邻的分钟合并成阶段。
+     * Active stages (ActiveStageItem). Used for the active stage bar on Mi Health's step details page;
+     * the home card's active duration comes from a different source (MHStrengthItem, see [buildMhIntensity]).
+     * Keep only minutes that meet the cadence threshold, then merge adjacent minutes into stages.
      */
     private fun buildActiveStages(db: Any): JSONArray {
         val days = buildDaySummary(db)
@@ -477,9 +477,9 @@ object MiHealthQueue {
         for ((day, bins) in binsByDay) {
             val activeMs = days[day]?.activeMs ?: 0L
             if (activeMs <= 0L) continue
-            // 阶段只保留步频 >100 步/分的分钟，和 [buildMhIntensity] 用同一套判定，
-            // 这样步数详情里的阶段和首页「活动时长」对得上；三星 active__time 的
-            // 阈值更低，只用来判断当天有没有活动。
+            // Keep only minutes with cadence >100 steps/min, using the same rule as [buildMhIntensity],
+            // so the stage bar on step details matches the home page's active duration; Samsung's active__time
+            // uses a lower threshold and is only used to decide whether there was any activity that day.
             val cells = ArrayList<DoubleArray>() // start, durMs, steps, distance, calorie
             for (b in bins) {
                 val full = (b[1] - b[0]).coerceAtLeast(MIN.toDouble())
@@ -489,7 +489,7 @@ object MiHealthQueue {
             }
             if (cells.isEmpty()) continue
             cells.sortBy { it[0] }
-            // 相邻（间隔不超过 2 分钟）的活动分钟合并成一个阶段
+            // Merge adjacent active minutes (gap of at most 2 minutes) into one stage
             var curStart = cells[0][0]
             var curDur = cells[0][1]
             var curSteps = cells[0][2]
@@ -531,7 +531,7 @@ object MiHealthQueue {
         return out
     }
 
-    /** 三星步数分箱，按本地日分组：每行 start, end, steps, distance(米), calorie(kcal)，均为毫秒。 */
+    /** Samsung step bins grouped by local day: each row has start, end, steps, distance (m), calorie (kcal), all in milliseconds. */
     private fun activityBins(db: Any): LinkedHashMap<Long, MutableList<DoubleArray>> {
         val binsByDay = LinkedHashMap<Long, MutableList<DoubleArray>>()
         val sql = """
@@ -559,10 +559,10 @@ object MiHealthQueue {
     }
 
     /**
-     * 中高强度活动（MHStrengthItem）：小米首页卡片的「活动时长」就是它按分钟累计出来的。
-     * 小米自己的判定是「步频 >100 步/分或心率超过最大心率的 64%」，
-     * 这里用三星每分钟步数分箱中步频达标的分钟，每分钟记一条。
-     * 心率条件需要用户最大心率，暂不参与判定。
+     * Moderate-to-vigorous activity (MHStrengthItem): Mi Health's home active duration is accumulated from it per minute.
+     * Xiaomi's own rule is "cadence >100 steps/min or heart rate above 64% of max",
+     * so here we use Samsung's per-minute step bins that meet the cadence threshold, one record per minute.
+     * The heart-rate condition needs the user's max heart rate, so it is not applied.
      */
     private fun buildMhIntensity(db: Any): JSONArray {
         val out = JSONArray()
@@ -571,7 +571,7 @@ object MiHealthQueue {
                 val full = (b[1] - b[0]).coerceAtLeast(MIN.toDouble())
                 val spm = b[2] * MIN / full
                 if (spm < 100.0) continue
-                // 小米按「分钟」累计，一个分箱可能覆盖多分钟，按分钟逐点记录
+                // Xiaomi accumulates per minute; one bin may cover several minutes, so emit one record per minute
                 val minutes = (full / MIN).roundToInt().coerceIn(1, 60)
                 val startSec = b[0].toLong() / SEC
                 for (m in 0 until minutes) {
@@ -583,9 +583,9 @@ object MiHealthQueue {
     }
 
     /**
-     * 有效站立（ValidStandItem）：小米的「活动次数」是「有起身活动的小时数」，
-     * 判定规则是这一小时里活动量足够（大约 20 步）。用三星步数分箱按本地小时汇总，
-     * 达到 20 步的小时记一条 [小时起点秒, 小时终点秒]。
+     * Valid standing (ValidStandItem): Mi Health's activity count is the number of hours with standing activity,
+     * defined as hours with enough activity (about 20 steps). Aggregate Samsung step bins by local hour,
+     * and record [hour start seconds, hour end seconds] for each hour reaching 20 steps.
      */
     private fun buildValidStand(db: Any): JSONArray {
         val tz = tzOffsetSec().toLong()
@@ -614,13 +614,13 @@ object MiHealthQueue {
         return out
     }
 
-    /** 本地日序号（把时区整体平移后再整除一天）。 */
+    /** Local day index (shift the whole timestamp by the time zone, then divide by one day). */
     private fun dayIndex(ms: Long): Long {
         val tz = tzOffsetSec().toLong()
         return (ms / SEC + tz) / DAY_SEC
     }
 
-    // ---------------------------------------------------------------- 压力
+    // ---------------------------------------------------------------- Stress
 
     private fun buildStress(db: Any): JSONArray {
         val out = JSONArray()
@@ -640,7 +640,7 @@ object MiHealthQueue {
         return out
     }
 
-    // ---------------------------------------------------------------- 工具
+    // ---------------------------------------------------------------- Utilities
 
     private fun toJson(data: List<DoubleArray>): JSONArray {
         val out = JSONArray()
@@ -650,7 +650,7 @@ object MiHealthQueue {
         return out
     }
 
-    /** 读取 binning 列：通常是 BLOB（gzip），兼容 TEXT（base64 后的 gzip）。 */
+    /** Reads a binning column: usually BLOB (gzip), also supports TEXT (base64-encoded gzip). */
     private fun readBinning(c: Cursor, index: Int): ByteArray? {
         if (c.isNull(index)) return null
         return when (c.getType(index)) {
@@ -663,10 +663,10 @@ object MiHealthQueue {
     }
 
     /**
-     * 三星把逐点数据存成 gzip(JSON)，元素形如
+     * Samsung stores per-point data as gzip(JSON) with elements like
      * `{"heart_rate":117.0,"start_time":1795938180000}` /
      * `{"spo2":94,"start_time":1795885150996}`。
-     * 返回 [startMs, value] 列表。
+     * Returns a list of [startMs, value].
      */
     private fun decodeBinning(gz: ByteArray?, valueKey: String, fallbackStart: Long): List<LongArray> {
         if (gz == null || gz.isEmpty()) return emptyList()

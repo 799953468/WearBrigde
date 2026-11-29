@@ -24,19 +24,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 三星健康数据导出 Hook。
+ * Samsung Health data export hook.
  *
- * 三星把腕上数据放在 `SecureHealthData.db`，通过自带的
- * `com.samsung.android.database.sqlite.SQLiteDatabase`（libsecsqlite）加密打开。
- * 这里在它打开数据库之后拿到已解密的 SQLiteDatabase 对象，把所有表导出成
- * JSONL 放在三星健康的私有目录里，再由模块 App 以 root 读取。
+ * Samsung stores watch data in `SecureHealthData.db`, opened encrypted through its own
+ * `com.samsung.android.database.sqlite.SQLiteDatabase` (libsecsqlite).
+ * After it opens the database, this hook grabs the decrypted SQLiteDatabase object and exports all tables as
+ * JSONL into Samsung Health's private directory, which the module app then reads as root.
  *
- * 输出目录：`/data/data/com.sec.android.app.shealth/files/watchsleepdnd/dump/`
- *  - meta.json            导出时间、数据库路径
- *  - schema.sql           所有表的建表语句
- *  - tables.txt           表名 + 行数
- *  - rows/<table>.jsonl   每行一条 JSON
- *  - errors.txt           导出失败的说明
+ * Output directory: `/data/data/com.sec.android.app.shealth/files/watchsleepdnd/dump/`
+ *  - meta.json            export time, database path
+ *  - schema.sql           CREATE statements for all tables
+ *  - tables.txt           table names + row counts
+ *  - rows/<table>.jsonl   one JSON object per line
+ *  - errors.txt           export failure details
  */
 object SHealthDumpHook {
 
@@ -53,11 +53,11 @@ object SHealthDumpHook {
     @Volatile private var app: Application? = null
     @Volatile private var dbClass: Class<*>? = null
 
-    /** 三星健康自己打开 SecureHealthData.db 时记录的路径与解密密码。 */
+    /** Path and decryption key captured when Samsung Health opens SecureHealthData.db itself. */
     @Volatile private var securePath: String? = null
     @Volatile private var secureKey: ByteArray? = null
 
-    /** 标记「当前线程正在用捕获到的密码自己开库」，避免我方的 open 再次触发 Hook。 */
+    /** Marks that the current thread is opening the database with the captured key, so our own open does not re-trigger the hook. */
     private val openingSelf = ThreadLocal<Boolean>()
 
     fun install(lpparam: XC_LoadPackage.LoadPackageParam, application: Application) {
@@ -95,7 +95,7 @@ object SHealthDumpHook {
         log("Samsung Health dump hook installed in ${lpparam.processName}")
     }
 
-    /** 在三星健康开库之前复制路径和密码（它可能在打开后清零 byte[]）。 */
+    /** Copies the path and key before Samsung Health opens the database (it may zero the byte[] afterwards). */
     private fun rememberSecureOpen(param: XC_MethodHook.MethodHookParam) {
         if (openingSelf.get() == true) return
         val path = when (val first = param.args.firstOrNull()) {
@@ -120,11 +120,11 @@ object SHealthDumpHook {
         }
         if (!path.endsWith(SECURE_DB)) return
         log("secure database opened: $path")
-        // 不再引用三星自己的句柄：它可能被立刻关闭。用捕获的密码自己开一个。
+        // Do not reuse Samsung's own handle: it may be closed immediately. Open our own with the captured key.
         triggerDump("open")
     }
 
-    /** 用捕获到的密码打开一个只有模块自己持有的句柄。 */
+    /** Opens a handle held only by this module, using the captured key. */
     private fun openOwnDatabase(): Any? {
         val clazz = dbClass ?: return null
         val path = securePath ?: run {
@@ -269,7 +269,21 @@ object SHealthDumpHook {
             log("build mi health queue failed: $it")
         }
         File(outDir, "done").writeText(isoNow(), Charsets.UTF_8)
+        publishQueue(context, outDir)
         log("dump finished: ${outDir.absolutePath}")
+    }
+
+    /** Copies to external storage: root commands from the module app cannot read the app's private directory, so the queue is taken from here. */
+    private fun publishQueue(context: Application, outDir: File) {
+        runCatching {
+            val pubDir = context.getExternalFilesDir("watchsleepdnd") ?: return@runCatching
+            pubDir.mkdirs()
+            for (name in arrayOf("mihealth_queue.json", "queue_stats.json", "done")) {
+                val src = File(outDir, name)
+                if (src.exists()) src.copyTo(File(pubDir, name), overwrite = true)
+            }
+            log("queue published: ${pubDir.absolutePath}")
+        }.onFailure { log("publish queue failed: $it") }
     }
 
     private fun exportTable(db: Any, rowsDir: File, table: String) {
