@@ -2,7 +2,7 @@
 
 # WearBridge
 
-**Two-way Do Not Disturb sync between Galaxy Watch and non-Samsung Android phones.**
+**Galaxy Watch features on any non-Samsung Android phone: two-way Do Not Disturb & Sleep-mode sync, Samsung Health data export, Health Monitor region unlock and watch vendor spoof.**
 
 An LSPosed module + companion app with a [miuix](https://github.com/compose-miuix-ui/miuix) UI.
 
@@ -31,7 +31,11 @@ WearBridge hooks into the Galaxy Wearable plugin with LSPosed and restores the s
 | ⌚ → 📱 | The watch wakes up → phone DND is turned off again (only if WearBridge turned it on) |
 | 📱 → ⌚ | You toggle DND on the phone → the watch follows |
 
+DND is the core of the module, but not all of it: WearBridge also brings back **Samsung Health data export**, **Samsung Health Monitor region unlock** and **watch vendor spoof**, so ECG and blood-pressure onboarding work and your watch data is no longer trapped on a Samsung phone.
+
 ## Features
+
+### DND & sleep-mode sync
 
 - **Two-way DND sync** with separate switches for each direction, plus a master switch
 - **Configurable DND level**: priority only, alarms only, or total silence
@@ -40,10 +44,20 @@ WearBridge hooks into the Galaxy Wearable plugin with LSPosed and restores the s
 - **Echo filter**: a configurable window (off to 30 s) stops a phone DND change caused by WearBridge from being pushed back to the watch
 - **Survives aggressive battery managers**: DND is switched inside the plugin process, so it still works when HyperOS/MIUI freezes the companion app
 - **Live settings**: changes in the app reach the hooked process right away, no reboot needed
+
+### Extensions
+
+Each extension has its own switch under **Features → Legacy extensions**:
+
+- **Samsung Health data export**: grabs the decrypted database from Samsung Health and writes every table to JSONL
+- **Samsung Health Monitor region unlock**: lifts the CSC / network-country check so ECG and blood-pressure onboarding works outside Samsung's approved regions
+- **Watch vendor spoof**: makes the watch see the phone as a Samsung device, which is what Health Monitor on the watch checks
+
+### App
+
 - **First-run permission check** with one-tap fixes over root
 - **Sync dashboard**: module status, an app log of recent syncs, and a 7-day trend chart
 - **Optional sync toasts** when the module changes DND
-- **Legacy extensions**: Samsung Health data export, Samsung Health Monitor region unlock and watch vendor spoof, each with its own switch
 - **Extra tools**: battery whitelisting, opening the watch firmware update screen, restarting the plugin, simulating sleep for testing
 - Light, dark and Monet themes, under **Features → Appearance**
 
@@ -121,6 +135,17 @@ Most settings take effect on the next sync. Turning **Phone DND → watch** from
 - **Settings.** The app stores its switches with `MODE_WORLD_READABLE`, and the hook reads them with `XSharedPreferences` (`xposedsharedprefs`), reloading when the file changes.
 - **Status reporting.** The hook sends explicit broadcasts to the app with the plugin's load state, the watch state and each sync result. The app keeps these for the dashboard.
 
+### Extensions
+
+The three optional hooks live in `extra/` and each can be switched off on its own:
+
+- **Samsung Health data export.** `SHealthDumpHook` hooks the encrypted database open in `com.sec.android.app.shealth` and exports every table to JSONL in Samsung Health's private directory, which the app reads as root.
+- **Health Monitor region unlock.** `ShmRegionHook` pins `com.samsung.android.shealthmonitor.util.q.j()` to `ALL_SUPPORT`, bypassing the CSC / network-country table check.
+- **Watch vendor spoof.** `WatchStatusVendorHook` rewrites the `vender` field of the capability-exchange message in the watch plugin to `samsung`, so the watch's Health Monitor treats the phone as a Galaxy device.
+
+> [!WARNING]
+> ECG and blood pressure are medical features. Using them in regions where Samsung has not approved them carries compliance and measurement-accuracy risks.
+
 ## Building
 
 Requirements: JDK 17, Android SDK 36.
@@ -149,7 +174,7 @@ app/src/main/java/com/alfred/wearbridge/
 ├── hook/    LSPosed entry point and DND hooks: HookEntry, SleepSignalHook, ReverseDndHook, HookConfig
 ├── data/    App side: permission checks, preferences, sync status, sync history, system/root actions
 ├── ui/      miuix screens: permission check, Home, Features, Tools
-└── extra/   Legacy hooks carried over from WatchSleepDnd; unmaintained and not covered by this README
+└── extra/   Optional extension hooks: Samsung Health export, Health Monitor region unlock, watch vendor spoof
 ```
 
 ## Troubleshooting
@@ -218,6 +243,13 @@ See [LICENSE](LICENSE) for the full text.
 
 ## 中文简介
 
-WearBridge 是一个 LSPosed 模块，让 **Galaxy Watch 在非三星手机上与勿扰模式双向同步**：手表进入睡眠时手机自动勿扰，手机勿扰也会同步到手表。
+WearBridge 是一个 LSPosed 模块，把三星手机专属的 Galaxy Watch 功能带到任意非三星安卓手机上：
+
+- **双向勿扰 / 睡眠模式同步**：手表进入睡眠时手机自动勿扰，手机勿扰也会同步到手表
+- **三星健康数据导出**：把三星健康里的手表数据导出为 JSONL
+- **Samsung Health Monitor 区域解锁**：解除地区限制，ECG、血压等功能的引导流程在未支持地区也能使用
+- **手表厂商伪装**：向手表报告手机厂商为三星，让手表的 Health Monitor 接受非三星手机
+
+勿扰同步支持两个方向分别开关、总开关、勿扰级别、醒来防抖和回传过滤，也不会关闭你自己手动开启的勿扰。扩展功能各自有开关，位于 **功能 → 旧版扩展**。
 
 使用要求：Root（Magisk / KernelSU）+ LSPosed（API 93+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.alfred.wearbridge` 和 `com.samsung.wearable.watchuniteplugin`，重启手机，然后打开 App 完成权限检查即可。
