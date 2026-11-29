@@ -1,0 +1,18 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // Xposed API (compileOnly，运行时由 LSPosed 提供)
+        maven { url = uri("https://api.xposed.info/") }
+    }
+}
+rootProject.name = "WearBridge"
+include(":app")

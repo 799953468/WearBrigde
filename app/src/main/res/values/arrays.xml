@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 推荐作用域。本应用自身用于检测模块是否激活 -->
+    <string-array name="xposed_scope">
+        <item>com.alfred.wearbridge</item>
+        <item>com.samsung.wearable.watchuniteplugin</item>
+        <item>com.samsung.android.shealthmonitor</item>
+        <item>com.sec.android.app.shealth</item>
+        <item>com.mi.health</item>
+    </string-array>
+</resources>
