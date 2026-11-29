@@ -15,14 +15,28 @@ android {
         versionName = "0.3.0"
     }
 
+    // Optional release signing, read from environment variables (used by GitHub Actions).
+    // When unset, release builds fall back to the debug key so they still install.
+    val releaseStoreFile = System.getenv("SIGNING_STORE_FILE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Hook 入口与 ModuleStatus 的 keep 规则见 proguard-rules.pro
+            // See proguard-rules.pro for keep rules for the hook entry and ModuleStatus
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // 没有配置发布签名时先用 debug 签名，方便直接安装
-            signingConfig = signingConfigs.getByName("debug")
+            // Fall back to the debug signing config when no release signing is configured, for easy installation
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures {
@@ -40,6 +54,8 @@ android {
 
 dependencies {
     compileOnly("de.robv.android.xposed:api:82")
+
+    testImplementation("junit:junit:4.13.2")
 
     implementation("top.yukonga.miuix.kmp:miuix:0.8.8")
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.8.8")
