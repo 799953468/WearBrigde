@@ -51,11 +51,13 @@ private fun notifySummary(config: SyncConfig): String {
 }
 
 private fun unlockSummary(config: SyncConfig): String {
-    val on = listOf(config.shmRegionUnlock, config.watchVendorSpoof).count { it }
+    val on = listOf(
+        config.shmRegionUnlock, config.shealthRegionUnlock, config.watchVendorSpoof
+    ).count { it }
     return when (on) {
         0 -> "已全部关闭"
-        2 -> "地区解锁、厂商伪装已开启"
-        else -> "已开启 $on/2 项"
+        3 -> "地区解锁、厂商伪装已开启"
+        else -> "已开启 $on/3 项"
     }
 }
 
@@ -217,6 +219,14 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                     summary = "绕过地区检查，让 ECG/血压设置可用；重新打开 SHM 后生效",
                     checked = config.shmRegionUnlock,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(shmRegionUnlock = v) } },
+                )
+                SuperSwitch(
+                    title = "三星健康地区解锁",
+                    summary = "忽略中国区三星账号限制，隐藏功能受限提示；重新打开三星健康后生效",
+                    checked = config.shealthRegionUnlock,
+                    onCheckedChange = { v ->
+                        vm.updateConfig { it.copy(shealthRegionUnlock = v) }
+                    },
                 )
                 SuperSwitch(
                     title = "手表端厂商伪装",

@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.extra.MiHealthSinkHook
 import com.alfred.wearbridge.extra.SHealthDumpHook
+import com.alfred.wearbridge.extra.SHealthRegionHook
 import com.alfred.wearbridge.extra.ShmRegionHook
 import com.alfred.wearbridge.extra.WatchStatusVendorHook
 import io.github.libxposed.api.XposedModule
@@ -28,8 +29,14 @@ class HookEntry : XposedModule() {
                 if (param.isFirstPackage) afterAppCreate(target) { installSamsung(target, it) }
             // The next two must cover every host process, so do not restrict to isFirstPackage
             Pkg.SHEALTH ->
-                if (HookConfig.current().miHealthSync) {
-                    afterAppCreate(target) { SHealthDumpHook.install(target, it) }
+                afterAppCreate(target) { app ->
+                    val config = HookConfig.current()
+                    if (config.miHealthSync) {
+                        safely("SHealth dump") { SHealthDumpHook.install(target, app) }
+                    }
+                    if (config.shealthRegionUnlock) {
+                        safely("SHealth region") { SHealthRegionHook.install(target) }
+                    }
                 }
             Pkg.MI_HEALTH ->
                 if (HookConfig.current().miHealthSync) {

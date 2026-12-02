@@ -39,6 +39,8 @@ data class SyncConfig(
     val miHealthSync: Boolean = true,
     /** Legacy extension: unlock Samsung Health Monitor region restrictions. */
     val shmRegionUnlock: Boolean = true,
+    /** Legacy extension: bypass the China-account restrictions in Samsung Health. */
+    val shealthRegionUnlock: Boolean = true,
     /** Legacy extension: report the phone vendor as Samsung to the watch. */
     val watchVendorSpoof: Boolean = true,
 ) {
@@ -57,6 +59,7 @@ data class SyncConfig(
         const val KEY_SYNC_TOAST = "sync_toast"
         const val KEY_MI_HEALTH_SYNC = "mi_health_sync"
         const val KEY_SHM_REGION_UNLOCK = "shm_region_unlock"
+        const val KEY_SHEALTH_REGION_UNLOCK = "shealth_region_unlock"
         const val KEY_WATCH_VENDOR_SPOOF = "watch_vendor_spoof"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
@@ -85,6 +88,9 @@ data class SyncConfig(
             syncToast = p.getBoolean(KEY_SYNC_TOAST, DEFAULT.syncToast),
             miHealthSync = p.getBoolean(KEY_MI_HEALTH_SYNC, DEFAULT.miHealthSync),
             shmRegionUnlock = p.getBoolean(KEY_SHM_REGION_UNLOCK, DEFAULT.shmRegionUnlock),
+            shealthRegionUnlock = p.getBoolean(
+                KEY_SHEALTH_REGION_UNLOCK, DEFAULT.shealthRegionUnlock
+            ),
             watchVendorSpoof = p.getBoolean(KEY_WATCH_VENDOR_SPOOF, DEFAULT.watchVendorSpoof),
         )
     }
@@ -102,5 +108,6 @@ data class SyncConfig(
         .putBoolean(KEY_SYNC_TOAST, syncToast)
         .putBoolean(KEY_MI_HEALTH_SYNC, miHealthSync)
         .putBoolean(KEY_SHM_REGION_UNLOCK, shmRegionUnlock)
+        .putBoolean(KEY_SHEALTH_REGION_UNLOCK, shealthRegionUnlock)
         .putBoolean(KEY_WATCH_VENDOR_SPOOF, watchVendorSpoof)
 }
