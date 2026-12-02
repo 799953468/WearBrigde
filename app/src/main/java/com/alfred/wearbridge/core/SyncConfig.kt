@@ -43,6 +43,10 @@ data class SyncConfig(
     val shealthRegionUnlock: Boolean = true,
     /** Legacy extension: report the phone vendor as Samsung to the watch. */
     val watchVendorSpoof: Boolean = true,
+    /** Legacy extension: report the phone as a Samsung device to Galaxy Wearable. */
+    val wearableDeviceUnlock: Boolean = true,
+    /** Legacy extension: make Galaxy Wearable treat the phone as a non-China model. */
+    val wearableRegionUnlock: Boolean = true,
 ) {
     companion object {
         const val PREFS_NAME = "config"
@@ -61,6 +65,8 @@ data class SyncConfig(
         const val KEY_SHM_REGION_UNLOCK = "shm_region_unlock"
         const val KEY_SHEALTH_REGION_UNLOCK = "shealth_region_unlock"
         const val KEY_WATCH_VENDOR_SPOOF = "watch_vendor_spoof"
+        const val KEY_WEARABLE_DEVICE_UNLOCK = "wearable_device_unlock"
+        const val KEY_WEARABLE_REGION_UNLOCK = "wearable_region_unlock"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -92,6 +98,12 @@ data class SyncConfig(
                 KEY_SHEALTH_REGION_UNLOCK, DEFAULT.shealthRegionUnlock
             ),
             watchVendorSpoof = p.getBoolean(KEY_WATCH_VENDOR_SPOOF, DEFAULT.watchVendorSpoof),
+            wearableDeviceUnlock = p.getBoolean(
+                KEY_WEARABLE_DEVICE_UNLOCK, DEFAULT.wearableDeviceUnlock
+            ),
+            wearableRegionUnlock = p.getBoolean(
+                KEY_WEARABLE_REGION_UNLOCK, DEFAULT.wearableRegionUnlock
+            ),
         )
     }
 
@@ -110,4 +122,6 @@ data class SyncConfig(
         .putBoolean(KEY_SHM_REGION_UNLOCK, shmRegionUnlock)
         .putBoolean(KEY_SHEALTH_REGION_UNLOCK, shealthRegionUnlock)
         .putBoolean(KEY_WATCH_VENDOR_SPOOF, watchVendorSpoof)
+        .putBoolean(KEY_WEARABLE_DEVICE_UNLOCK, wearableDeviceUnlock)
+        .putBoolean(KEY_WEARABLE_REGION_UNLOCK, wearableRegionUnlock)
 }

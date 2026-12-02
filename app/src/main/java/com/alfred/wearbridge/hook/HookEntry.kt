@@ -8,6 +8,7 @@ import com.alfred.wearbridge.extra.SHealthDumpHook
 import com.alfred.wearbridge.extra.SHealthRegionHook
 import com.alfred.wearbridge.extra.ShmRegionHook
 import com.alfred.wearbridge.extra.WatchStatusVendorHook
+import com.alfred.wearbridge.extra.WearableUnlockHook
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -28,6 +29,10 @@ class HookEntry : XposedModule() {
             Pkg.PLUGIN, Pkg.SHM ->
                 if (param.isFirstPackage) afterAppCreate(target) { installSamsung(target, it) }
             // The next two must cover every host process, so do not restrict to isFirstPackage
+            Pkg.SPAY_GEAR ->
+                if (HookConfig.current().wearableDeviceUnlock) {
+                    afterAppCreate(target) { WearableUnlockHook.installPayGear(target) }
+                }
             Pkg.SHEALTH ->
                 afterAppCreate(target) { app ->
                     val config = HookConfig.current()
@@ -78,6 +83,12 @@ class HookEntry : XposedModule() {
             return
         }
         safely("sleep signal") { SleepSignalHook.install(target, app) }
+        if (config.wearableDeviceUnlock) {
+            safely("wearable device") { WearableUnlockHook.installDevice(target) }
+        }
+        if (config.wearableRegionUnlock) {
+            safely("wearable region") { WearableUnlockHook.installRegion(target) }
+        }
         // Reverse sync only relies on SettingsCompanion in the plugin's main process
         if (target.processName == target.packageName) {
             safely("reverse DND") { ReverseDndHook.install(target, app) }

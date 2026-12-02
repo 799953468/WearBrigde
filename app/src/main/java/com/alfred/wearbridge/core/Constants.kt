@@ -9,6 +9,7 @@ object Pkg {
     const val WEARABLE = "com.samsung.android.app.watchmanager"
     const val SHM = "com.samsung.android.shealthmonitor"
     const val SHEALTH = "com.sec.android.app.shealth"
+    const val SPAY_GEAR = "com.samsung.android.samsungpay.gear"
     const val MI_HEALTH = "com.mi.health"
 }
 

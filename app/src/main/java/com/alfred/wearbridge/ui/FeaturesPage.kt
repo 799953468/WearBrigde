@@ -52,12 +52,13 @@ private fun notifySummary(config: SyncConfig): String {
 
 private fun unlockSummary(config: SyncConfig): String {
     val on = listOf(
-        config.shmRegionUnlock, config.shealthRegionUnlock, config.watchVendorSpoof
+        config.shmRegionUnlock, config.shealthRegionUnlock, config.watchVendorSpoof,
+        config.wearableDeviceUnlock, config.wearableRegionUnlock,
     ).count { it }
     return when (on) {
         0 -> "已全部关闭"
-        3 -> "地区解锁、厂商伪装已开启"
-        else -> "已开启 $on/3 项"
+        5 -> "地区解锁、厂商伪装已开启"
+        else -> "已开启 $on/5 项"
     }
 }
 
@@ -233,6 +234,22 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                     summary = "向手表报告为三星手机，避免手表端提示需要三星手机",
                     checked = config.watchVendorSpoof,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(watchVendorSpoof = v) } },
+                )
+                SuperSwitch(
+                    title = "三星智能穿戴设备解锁",
+                    summary = "让三星智能穿戴按三星手机运行，并解锁手表端钱包/智能卡；重新打开应用后生效",
+                    checked = config.wearableDeviceUnlock,
+                    onCheckedChange = { v ->
+                        vm.updateConfig { it.copy(wearableDeviceUnlock = v) }
+                    },
+                )
+                SuperSwitch(
+                    title = "三星智能穿戴地区解锁",
+                    summary = "按非中国机型处理，表盘/应用商店等走全球内容；重新打开应用后生效",
+                    checked = config.wearableRegionUnlock,
+                    onCheckedChange = { v ->
+                        vm.updateConfig { it.copy(wearableRegionUnlock = v) }
+                    },
                 )
                 SuperArrow(
                     title = "重启手表插件",
