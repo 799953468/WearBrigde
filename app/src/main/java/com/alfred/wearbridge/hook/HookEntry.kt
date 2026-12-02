@@ -30,8 +30,16 @@ class HookEntry : XposedModule() {
                 if (param.isFirstPackage) afterAppCreate(target) { installSamsung(target, it) }
             // The next two must cover every host process, so do not restrict to isFirstPackage
             Pkg.SPAY_GEAR ->
-                if (HookConfig.current().wearableDeviceUnlock) {
-                    afterAppCreate(target) { WearableUnlockHook.installPayGear(target) }
+                afterAppCreate(target) {
+                    val config = HookConfig.current()
+                    if (config.wearableDeviceUnlock) {
+                        safely("pay gear device") { WearableUnlockHook.installPayGear(target) }
+                    }
+                    if (config.spayUpdateCheckDisabled) {
+                        safely("pay gear update") {
+                            WearableUnlockHook.installPayGearUpdateCheck(target)
+                        }
+                    }
                 }
             Pkg.SHEALTH ->
                 afterAppCreate(target) { app ->

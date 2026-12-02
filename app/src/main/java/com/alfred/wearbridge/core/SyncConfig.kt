@@ -47,6 +47,8 @@ data class SyncConfig(
     val wearableDeviceUnlock: Boolean = true,
     /** Legacy extension: make Galaxy Wearable treat the phone as a non-China model. */
     val wearableRegionUnlock: Boolean = true,
+    /** Legacy extension: skip the Samsung Pay gear update checks. */
+    val spayUpdateCheckDisabled: Boolean = true,
 ) {
     companion object {
         const val PREFS_NAME = "config"
@@ -67,6 +69,7 @@ data class SyncConfig(
         const val KEY_WATCH_VENDOR_SPOOF = "watch_vendor_spoof"
         const val KEY_WEARABLE_DEVICE_UNLOCK = "wearable_device_unlock"
         const val KEY_WEARABLE_REGION_UNLOCK = "wearable_region_unlock"
+        const val KEY_SPAY_UPDATE_CHECK_DISABLED = "spay_update_check_disabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -104,6 +107,9 @@ data class SyncConfig(
             wearableRegionUnlock = p.getBoolean(
                 KEY_WEARABLE_REGION_UNLOCK, DEFAULT.wearableRegionUnlock
             ),
+            spayUpdateCheckDisabled = p.getBoolean(
+                KEY_SPAY_UPDATE_CHECK_DISABLED, DEFAULT.spayUpdateCheckDisabled
+            ),
         )
     }
 
@@ -124,4 +130,5 @@ data class SyncConfig(
         .putBoolean(KEY_WATCH_VENDOR_SPOOF, watchVendorSpoof)
         .putBoolean(KEY_WEARABLE_DEVICE_UNLOCK, wearableDeviceUnlock)
         .putBoolean(KEY_WEARABLE_REGION_UNLOCK, wearableRegionUnlock)
+        .putBoolean(KEY_SPAY_UPDATE_CHECK_DISABLED, spayUpdateCheckDisabled)
 }

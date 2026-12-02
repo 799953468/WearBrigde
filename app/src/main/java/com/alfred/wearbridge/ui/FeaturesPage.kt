@@ -54,11 +54,12 @@ private fun unlockSummary(config: SyncConfig): String {
     val on = listOf(
         config.shmRegionUnlock, config.shealthRegionUnlock, config.watchVendorSpoof,
         config.wearableDeviceUnlock, config.wearableRegionUnlock,
+        config.spayUpdateCheckDisabled,
     ).count { it }
     return when (on) {
         0 -> "已全部关闭"
-        5 -> "地区解锁、厂商伪装已开启"
-        else -> "已开启 $on/5 项"
+        6 -> "地区解锁、厂商伪装已开启"
+        else -> "已开启 $on/6 项"
     }
 }
 
@@ -249,6 +250,14 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                     checked = config.wearableRegionUnlock,
                     onCheckedChange = { v ->
                         vm.updateConfig { it.copy(wearableRegionUnlock = v) }
+                    },
+                )
+                SuperSwitch(
+                    title = "去除三星智能卡更新检测",
+                    summary = "跳过去启动/开通时的版本检查，避免旧版被强制更新或卡在网络错误；重新打开应用后生效",
+                    checked = config.spayUpdateCheckDisabled,
+                    onCheckedChange = { v ->
+                        vm.updateConfig { it.copy(spayUpdateCheckDisabled = v) }
                     },
                 )
                 SuperArrow(

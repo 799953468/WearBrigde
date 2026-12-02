@@ -184,11 +184,13 @@ object WearableUnlockHook {
             val cls = Reflect.loadClass(
                 "com.samsung.android.samsungpay.gear.common.SpayCommonUtils", cl
             )
-            val method = cls.declaredMethods.firstOrNull {
-                it.name == "s" && Modifier.isStatic(it.modifiers) &&
+            // 8.0.x has s(); 5.x has u() (the cached Build.MANUFACTURER check).
+            val methods = cls.declaredMethods.filter {
+                it.name in setOf("s", "u") && Modifier.isStatic(it.modifiers) &&
                     it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType
-            } ?: error("SpayCommonUtils.s() not found")
-            HookRuntime.hook(method).intercept { true }
+            }
+            if (methods.isEmpty()) error("SpayCommonUtils device check not found")
+            methods.forEach { HookRuntime.hook(it).intercept { true } }
             installed++
         }
         safely("pay gear validity") {
@@ -200,6 +202,50 @@ object WearableUnlockHook {
             installed++
         }
         HookLog.raw("$TAG Samsung Pay gear device checks unlocked ($installed/2)")
+    }
+
+    /**
+     * Stops the Samsung Pay gear app from querying the Galaxy Store version table.
+     *
+     * Every update path funnels through `SpayUpdateManager.getAvailableUpdates(AppType[],
+     * ResultsListener)`. Answer the listener immediately with "no update", so the startup and
+     * provisioning checks neither contact the server nor block on the old version's mandatory
+     * update.
+     */
+    fun installPayGearUpdateCheck(target: HookTarget) {
+        if (target.packageName != SPAY_GEAR) return
+        val cl = target.classLoader
+        val manager = Reflect.loadClass(
+            "com.samsung.android.samsungpay.gear.common.update.SpayUpdateManager", cl
+        )
+        val method = manager.declaredMethods.firstOrNull {
+            it.name == "getAvailableUpdates" && Modifier.isStatic(it.modifiers) &&
+                it.parameterCount == 2
+        } ?: error("SpayUpdateManager.getAvailableUpdates not found")
+        val listenerCls = Reflect.loadClass(
+            "com.samsung.android.samsungpay.gear.common.update.SpayUpdateManager\$ResultsListener",
+            cl
+        )
+        val onSuccess = listenerCls.methods.firstOrNull {
+            it.name == "onSuccess" && it.parameterCount == 3
+        }?.apply { isAccessible = true } ?: error("ResultsListener.onSuccess not found")
+        val baseNoticeCls = Reflect.loadClass(
+            "com.samsung.android.samsungpay.gear.common.update.AppVersionTableFetcher\$Notice", cl
+        )
+        val noticeCls = Reflect.loadClass(
+            "com.samsung.android.samsungpay.gear.common.update.SpayUpdateManager\$Notice", cl
+        )
+        val baseNoticeCtor = baseNoticeCls.getDeclaredConstructor().apply { isAccessible = true }
+        val noticeCtor = noticeCls.getDeclaredConstructor(baseNoticeCls).apply { isAccessible = true }
+
+        HookRuntime.hook(method).intercept { chain ->
+            runCatching {
+                val notice = noticeCtor.newInstance(baseNoticeCtor.newInstance())
+                // Same answer the original code gives when no update is found.
+                onSuccess.invoke(chain.args[1], false, null, notice)
+            }.onFailure { HookLog.raw("$TAG pay gear update bypass failed: $it") }
+        }
+        HookLog.raw("$TAG Samsung Pay gear update check disabled")
     }
 
     private fun hookStaticBool(
