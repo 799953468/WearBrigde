@@ -177,6 +177,9 @@ object SystemActions {
     fun openWearable(context: Context): Boolean =
         context.packageManager.getLaunchIntentForPackage(Pkg.WEARABLE)?.let { context.launch(it) } ?: false
 
+    fun openUrl(context: Context, url: String): Boolean =
+        context.launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
     fun openStore(context: Context, packageName: String) =
         context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))) ||
             context.launch(

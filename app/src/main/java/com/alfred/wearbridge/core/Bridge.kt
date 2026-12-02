@@ -6,7 +6,7 @@ import android.content.Intent
 
 /** Explicit broadcasts from any process to the module app. */
 object Bridge {
-    private val receiver = ComponentName(Pkg.MODULE, "${Pkg.MODULE}.BridgeReceiver")
+    private val receiver = ComponentName(Pkg.MODULE, "${Pkg.MODULE_CLASS}.BridgeReceiver")
 
     private fun send(context: Context, action: String, fill: Intent.() -> Unit) {
         runCatching {

@@ -8,11 +8,13 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.alfred.wearbridge"
+        // Reverse DNS of nameidi.com.cn (verified for the official LSPosed module repo).
+        // The Java package (namespace) intentionally stays com.alfred.wearbridge.
+        applicationId = "cn.com.nameidi.wearbridge"
         minSdk = 28
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.0"
+        versionCode = 7
+        versionName = "0.5.0"
     }
 
     // Optional release signing, read from environment variables (used by GitHub Actions).

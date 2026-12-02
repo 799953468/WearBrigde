@@ -10,6 +10,7 @@ import com.alfred.wearbridge.data.AppPrefs
 import com.alfred.wearbridge.data.CheckReport
 import com.alfred.wearbridge.data.EventLog
 import com.alfred.wearbridge.data.SystemActions
+import com.alfred.wearbridge.data.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,10 +48,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _theme = MutableStateFlow(AppPrefs.theme(app))
     val theme: StateFlow<Int> = _theme.asStateFlow()
 
+    private val _update = MutableStateFlow<UpdateChecker.UpdateInfo?>(null)
+    val update: StateFlow<UpdateChecker.UpdateInfo?> = _update.asStateFlow()
+
+    private val _updateChecking = MutableStateFlow(false)
+    val updateChecking: StateFlow<Boolean> = _updateChecking.asStateFlow()
+
+    private val _updateStatus = MutableStateFlow<String?>(null)
+    val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
+
     val events: StateFlow<List<EventLog.Event>> = EventLog.observe(app)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EventLog.load(app))
 
     private val context get() = getApplication<Application>()
+
+    init {
+        maybeCheckUpdate()
+    }
+
+    /** Auto-check at most twice a day; failures stay silent until the user asks manually. */
+    private fun maybeCheckUpdate() {
+        if (System.currentTimeMillis() - AppPrefs.lastUpdateCheck(context) < AUTO_CHECK_INTERVAL_MS) {
+            return
+        }
+        checkUpdate(manual = false)
+    }
+
+    fun checkUpdate(manual: Boolean = false) {
+        if (_updateChecking.value) return
+        _updateChecking.value = true
+        if (manual) _updateStatus.value = "正在检查…"
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
+            _updateChecking.value = false
+            AppPrefs.setLastUpdateCheck(context, System.currentTimeMillis())
+            when (result) {
+                is UpdateChecker.Result.Available -> {
+                    _update.value = result.info
+                    _updateStatus.value = null
+                    if (manual) {
+                        Toast.makeText(context, "发现新版本 ${result.info.tag}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                UpdateChecker.Result.UpToDate -> {
+                    _updateStatus.value = "已是最新版本"
+                    if (manual) {
+                        Toast.makeText(
+                            context, "已是最新版本 ${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                is UpdateChecker.Result.Failed -> {
+                    _updateStatus.value = "检查失败：${result.message}"
+                    if (manual) {
+                        Toast.makeText(context, _updateStatus.value, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _update.value = null
+    }
 
     fun refresh() {
         if (_checking.value) return
@@ -121,5 +183,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dnd = SystemActions.grantDndAccess()
         val battery = SystemActions.applyBatteryWhitelist()
         RootShell.Output(if (dnd.ok && battery.ok) 0 else 1, listOf(dnd.text, battery.text).joinToString("\n").trim())
+    }
+
+    private companion object {
+        const val AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L
     }
 }

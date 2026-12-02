@@ -51,22 +51,10 @@ fun MainScreen(vm: MainViewModel, onOpenChecks: () -> Unit) {
     val featureSection = if (current == Tab.FEATURES) FeatureSection.entries.getOrNull(featureTab) else null
     val toolSection = if (current == Tab.TOOLS) ToolSection.entries.getOrNull(toolTab) else null
     val sectionTitle = featureSection?.title ?: toolSection?.title
-    // Per-page collapsed-title state; orders match FeatureSection / ToolSection
-    val behaviors = listOf(MiuixScrollBehavior(), MiuixScrollBehavior(), MiuixScrollBehavior())
-    val featureBehaviors = listOf(
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-    )
-    val toolBehaviors = listOf(
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-        MiuixScrollBehavior(),
-    )
+    // Per-page collapsed-title state; one entry per tab/section, kept in sync with the enums.
+    val behaviors = List(Tab.entries.size) { MiuixScrollBehavior() }
+    val featureBehaviors = List(FeatureSection.entries.size) { MiuixScrollBehavior() }
+    val toolBehaviors = List(ToolSection.entries.size) { MiuixScrollBehavior() }
     val scroll = featureSection?.let { featureBehaviors[it.ordinal] }
         ?: toolSection?.let { toolBehaviors[it.ordinal] }
         ?: behaviors[tab]

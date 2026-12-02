@@ -333,6 +333,9 @@ private fun DebugPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
 private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
     val context = LocalContext.current
     val report by vm.report.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
+    val updateChecking by vm.updateChecking.collectAsStateWithLifecycle()
+    val updateStatus by vm.updateStatus.collectAsStateWithLifecycle()
     val moduleState = when (report[CheckItem.MODULE]) {
         true -> "已激活"
         false -> "未激活"
@@ -346,6 +349,24 @@ private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                 BasicComponent(
                     title = "WearBridge",
                     summary = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                )
+                SuperArrow(
+                    title = "检查更新",
+                    summary = when {
+                        updateChecking -> "正在检查…"
+                        update != null -> "发现新版本 ${update!!.tag}，点按前往 GitHub 下载"
+                        else -> updateStatus ?: "当前 ${BuildConfig.VERSION_NAME}"
+                    },
+                    onClick = {
+                        val info = update
+                        if (info != null) {
+                            if (!SystemActions.openUrl(context, info.releaseUrl)) {
+                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            vm.checkUpdate(manual = true)
+                        }
+                    },
                 )
                 BasicComponent(title = "模块状态", summary = moduleState)
                 SuperArrow(
@@ -362,7 +383,7 @@ private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                 BasicComponent(
                     title = "LSPosed 作用域",
                     summary = "${Pkg.PLUGIN}（必需）\n" +
-                        "${Pkg.SHEALTH} · ${Pkg.SHM} · ${Pkg.MI_HEALTH}（扩展）",
+                        "${Pkg.SHEALTH} · ${Pkg.SHM} · ${Pkg.SPAY_GEAR} · ${Pkg.MI_HEALTH}（扩展）",
                 )
             }
             BottomSpacer()

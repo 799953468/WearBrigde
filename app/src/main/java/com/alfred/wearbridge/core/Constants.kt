@@ -2,7 +2,11 @@ package com.alfred.wearbridge.core
 
 /** Package names and cross-process conventions shared by Hook processes and the module app. */
 object Pkg {
-    const val MODULE = "com.alfred.wearbridge"
+    /** This module's applicationId (see app/build.gradle.kts). */
+    const val MODULE = "cn.com.nameidi.wearbridge"
+
+    /** Java package of this app's own classes; the source tree keeps the original namespace. */
+    const val MODULE_CLASS = "com.alfred.wearbridge"
 
     /** Galaxy Wearable's background plugin (no launcher icon); most hooks run inside it. */
     const val PLUGIN = "com.samsung.wearable.watchuniteplugin"

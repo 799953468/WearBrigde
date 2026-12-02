@@ -3,6 +3,7 @@ package com.alfred.wearbridge.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,16 +30,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.MainViewModel
 import com.alfred.wearbridge.data.CheckItem
 import com.alfred.wearbridge.data.CheckReport
 import com.alfred.wearbridge.data.EventLog
+import com.alfred.wearbridge.data.SystemActions
+import com.alfred.wearbridge.data.UpdateChecker
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -47,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Ok
@@ -66,12 +72,30 @@ private val weekdayNames = arrayOf("周日", "周一", "周二", "周三", "周�
 
 @Composable
 fun HomePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior, onOpenChecks: () -> Unit) {
+    val context = LocalContext.current
     val report by vm.report.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
 
     Page(padding, scroll) {
         item { HeroCard(report, onOpenChecks) }
+
+        update?.let { info ->
+            item {
+                Card(CardModifier) {
+                    SuperArrow(
+                        title = "发现新版本 ${info.tag}",
+                        summary = "当前 ${BuildConfig.VERSION_NAME} · 点按前往 GitHub 下载",
+                        onClick = {
+                            if (!SystemActions.openUrl(context, info.releaseUrl)) {
+                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
+            }
+        }
 
         item { SmallTitle("同步趋势") }
         item { TrendCard(events) }
