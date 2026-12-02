@@ -52,7 +52,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Ok
@@ -84,7 +84,7 @@ fun HomePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior, 
         update?.let { info ->
             item {
                 Card(CardModifier) {
-                    SuperArrow(
+                    ArrowPreference(
                         title = "发现新版本 ${info.tag}",
                         summary = "当前 ${BuildConfig.VERSION_NAME} · 点按前往 GitHub 下载",
                         onClick = {

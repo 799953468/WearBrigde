@@ -21,7 +21,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 enum class ToolSection(val title: String) {
     PERMISSION("权限"),
@@ -88,32 +88,32 @@ private fun ToolsHome(
     Page(padding, scroll) {
         item {
             Card(CardModifier.padding(top = 6.dp)) {
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.PERMISSION.title,
                     summary = permissionSummary(report),
                     onClick = { onOpen(ToolSection.PERMISSION) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.BATTERY.title,
                     summary = batterySummary(report),
                     onClick = { onOpen(ToolSection.BATTERY) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.WATCH.title,
                     summary = watchSummary(report),
                     onClick = { onOpen(ToolSection.WATCH) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.SPAY.title,
                     summary = "初始化数据库、修复旧版启动闪退",
                     onClick = { onOpen(ToolSection.SPAY) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.DEBUG.title,
                     summary = "模拟睡眠状态、打开 LSPosed 管理器",
                     onClick = { onOpen(ToolSection.DEBUG) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = ToolSection.ABOUT.title,
                     summary = "WearBridge ${BuildConfig.VERSION_NAME}",
                     onClick = { onOpen(ToolSection.ABOUT) },
@@ -143,18 +143,18 @@ private fun PermissionPage(
         item { SmallTitle("Root 与勿扰") }
         item {
             Card(CardModifier) {
-                SuperArrow(
+                ArrowPreference(
                     title = "权限检查",
                     summary = "重新打开首次启动时的检查页",
                     onClick = onOpenChecks,
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "授予勿扰权限",
                     summary = rootHint ?: "给本应用和手表插件授予勿扰权限（Root）",
                     enabled = canRoot,
                     onClick = { vm.runRoot("授予勿扰权限") { SystemActions.grantDndAccess() } },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "系统勿扰权限设置",
                     summary = "手动授予本应用勿扰权限",
                     onClick = { SystemActions.openDndAccessSettings(context) },
@@ -181,23 +181,23 @@ private fun BatteryPage(vm: MainViewModel, padding: PaddingValues, scroll: Scrol
         item { SmallTitle("后台保活") }
         item {
             Card(CardModifier) {
-                SuperArrow(
+                ArrowPreference(
                     title = "一键加入电池白名单",
                     summary = rootHint ?: "Doze 白名单 + 活跃待机分组 + 允许后台运行（Root）",
                     enabled = canRoot,
                     onClick = { vm.runRoot("加入电池白名单") { SystemActions.applyBatteryWhitelist() } },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "本应用省电策略",
                     summary = "在 HyperOS/MIUI 中选择「无限制」",
                     onClick = { SystemActions.openBatteryConfig(context, Pkg.MODULE, "WearBridge") },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "手表插件省电策略",
                     summary = "插件没有桌面图标，只能从这里进入",
                     onClick = { SystemActions.openBatteryConfig(context, Pkg.PLUGIN, "Galaxy Wearable 插件") },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "自启动管理",
                     onClick = { SystemActions.openAutostart(context) },
                 )
@@ -223,13 +223,13 @@ private fun WatchPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
         item { SmallTitle("插件与固件") }
         item {
             Card(CardModifier) {
-                SuperArrow(
+                ArrowPreference(
                     title = "检查手表固件更新",
                     summary = rootHint ?: "打开插件内置的固件更新页（Root）",
                     enabled = canRoot,
                     onClick = { vm.runRoot("打开固件更新", "已打开固件更新页") { SystemActions.openWatchSoftwareUpdate() } },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "重启手表插件",
                     summary = rootHint ?: "结束插件进程并重新拉起，让 Hook 重新安装（Root）",
                     enabled = canRoot,
@@ -241,7 +241,7 @@ private fun WatchPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                         ) { SystemActions.stopPlugin() }
                     },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "打开 Galaxy Wearable",
                     onClick = {
                         if (!SystemActions.openWearable(context)) {
@@ -271,7 +271,7 @@ private fun SpayPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
         item { SmallTitle("数据库") }
         item {
             Card(CardModifier) {
-                SuperArrow(
+                ArrowPreference(
                     title = "初始化三星智能卡数据库",
                     summary = rootHint ?: "补建 inbox_message 表并保留原有数据；会先停止三星智能卡（Root）",
                     enabled = canRoot,
@@ -304,17 +304,17 @@ private fun DebugPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
         item { SmallTitle("测试工具") }
         item {
             Card(CardModifier) {
-                SuperArrow(
+                ArrowPreference(
                     title = "模拟手表进入睡眠",
                     summary = "走备用链路，由本应用开启勿扰",
                     onClick = { Bridge.sendSleepState(context, true) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "模拟手表退出睡眠",
                     summary = "走备用链路，由本应用关闭勿扰",
                     onClick = { Bridge.sendSleepState(context, false) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "打开 LSPosed 管理器",
                     summary = rootHint ?: "查看模块作用域和日志（Root）",
                     enabled = canRoot,
@@ -350,7 +350,7 @@ private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                     title = "WearBridge",
                     summary = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "检查更新",
                     summary = when {
                         updateChecking -> "正在检查…"
@@ -369,7 +369,7 @@ private fun AboutPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
                     },
                 )
                 BasicComponent(title = "模块状态", summary = moduleState)
-                SuperArrow(
+                ArrowPreference(
                     title = "GitHub 仓库",
                     summary = REPO_URL,
                     onClick = {

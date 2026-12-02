@@ -20,9 +20,9 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperDropdown
-import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Secondary pages of the Features tab, in the same order as the home entries. */
@@ -121,27 +121,27 @@ private fun FeaturesHome(
 
         item {
             Card(CardModifier.padding(top = 6.dp)) {
-                SuperArrow(
+                ArrowPreference(
                     title = FeatureSection.APPEARANCE.title,
                     summary = ThemeLabels.getOrElse(theme) { ThemeLabels.first() },
                     onClick = { onOpen(FeatureSection.APPEARANCE) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = FeatureSection.NOTIFY.title,
                     summary = notifySummary(config),
                     onClick = { onOpen(FeatureSection.NOTIFY) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = FeatureSection.UNLOCK.title,
                     summary = unlockSummary(config),
                     onClick = { onOpen(FeatureSection.UNLOCK) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = FeatureSection.HEALTH.title,
                     summary = healthSummary(config),
                     onClick = { onOpen(FeatureSection.HEALTH) },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = FeatureSection.MODE.title,
                     summary = modeSummary(config),
                     onClick = { onOpen(FeatureSection.MODE) },
@@ -161,7 +161,7 @@ private fun AppearancePage(vm: MainViewModel, padding: PaddingValues, scroll: Sc
         item { SmallTitle("主题") }
         item {
             Card(CardModifier) {
-                SuperDropdown(
+                OverlayDropdownPreference(
                     title = "外观",
                     summary = "深色模式或跟随系统壁纸取色",
                     items = ThemeLabels,
@@ -182,13 +182,13 @@ private fun NotifyPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
         item { SmallTitle("通知") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "记录同步事件",
                     summary = "在首页显示最近的同步记录",
                     checked = config.reportEvents,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(reportEvents = v) } },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "同步时弹出提示",
                     summary = "自动切换勿扰时在手机上弹出 Toast",
                     checked = config.syncToast,
@@ -216,13 +216,13 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
         item { SmallTitle("手表功能") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "三星健康监测器地区解锁",
                     summary = "绕过地区检查，让 ECG/血压设置可用；重新打开 SHM 后生效",
                     checked = config.shmRegionUnlock,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(shmRegionUnlock = v) } },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "三星健康地区解锁",
                     summary = "忽略中国区三星账号限制，隐藏功能受限提示；重新打开三星健康后生效",
                     checked = config.shealthRegionUnlock,
@@ -230,13 +230,13 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                         vm.updateConfig { it.copy(shealthRegionUnlock = v) }
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "手表端厂商伪装",
                     summary = "向手表报告为三星手机，避免手表端提示需要三星手机",
                     checked = config.watchVendorSpoof,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(watchVendorSpoof = v) } },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "三星智能穿戴设备解锁",
                     summary = "让三星智能穿戴按三星手机运行，并解锁手表端钱包/智能卡；重新打开应用后生效",
                     checked = config.wearableDeviceUnlock,
@@ -244,7 +244,7 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                         vm.updateConfig { it.copy(wearableDeviceUnlock = v) }
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "三星智能穿戴地区解锁",
                     summary = "按非中国机型处理，表盘/应用商店等走全球内容；重新打开应用后生效",
                     checked = config.wearableRegionUnlock,
@@ -252,7 +252,7 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                         vm.updateConfig { it.copy(wearableRegionUnlock = v) }
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "去除三星智能卡更新检测",
                     summary = "跳过去启动/开通时的版本检查，避免旧版被强制更新或卡在网络错误；重新打开应用后生效",
                     checked = config.spayUpdateCheckDisabled,
@@ -260,7 +260,7 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                         vm.updateConfig { it.copy(spayUpdateCheckDisabled = v) }
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "跳过三星智能卡账号验证",
                     summary = "旧版在已缓存账号时不会回调，会一直转圈；开启后直接进入下一步；重新打开应用后生效",
                     checked = config.spaySkipAccountCheck,
@@ -268,7 +268,7 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                         vm.updateConfig { it.copy(spaySkipAccountCheck = v) }
                     },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "重启手表插件",
                     summary = if (rootOk) "让地区解锁和厂商伪装重新安装（Root）" else "需要 Root 权限",
                     enabled = canRoot,
@@ -302,13 +302,13 @@ private fun HealthDataPage(vm: MainViewModel, padding: PaddingValues, scroll: Sc
         item { SmallTitle("三星健康") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "启用三星健康数据导出",
                     summary = "三星健康打开数据库时导出手表数据，供同步到小米运动健康",
                     checked = config.miHealthSync,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(miHealthSync = v) } },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "导出手表健康数据",
                     summary = rootHint ?: if (!config.miHealthSync) {
                         "先打开上方开关"
@@ -318,7 +318,7 @@ private fun HealthDataPage(vm: MainViewModel, padding: PaddingValues, scroll: Sc
                     enabled = canRoot && config.miHealthSync,
                     onClick = { vm.runTask("导出手表健康数据") { SHealthData.requestDump() } },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "写入小米运动健康",
                     summary = rootHint ?: if (!config.miHealthSync) {
                         "先打开上方开关"
@@ -351,7 +351,7 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
         item { SmallTitle("同步") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "启用勿扰同步",
                     summary = if (config.syncEnabled) {
                         "手表与手机的勿扰状态会自动同步"
@@ -367,13 +367,13 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
         item { SmallTitle("手表 → 手机") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "睡眠模式同步勿扰",
                     summary = "手表进入睡眠模式时，手机自动开启勿扰",
                     checked = config.sleepToDnd,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(sleepToDnd = v) } },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "手表勿扰同步到手机",
                     summary = "在手表上手动开关勿扰时，手机跟随",
                     checked = config.watchDndToDnd,
@@ -385,13 +385,13 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
         item { SmallTitle("手机 → 手表") }
         item {
             Card(CardModifier) {
-                SuperSwitch(
+                SwitchPreference(
                     title = "手机勿扰同步到手表",
                     summary = "手机开关勿扰时，手表跟随（会自动打开手表端的「同步勿扰」）",
                     checked = config.phoneDndToWatch,
                     onCheckedChange = { v -> vm.updateConfig { it.copy(phoneDndToWatch = v) } },
                 )
-                SuperDropdown(
+                OverlayDropdownPreference(
                     title = "回写过滤时长",
                     summary = if (config.suppressWindowMs <= 0L) {
                         "不忽略回写，可能把本模块引起的勿扰变化再推回手表"
@@ -405,7 +405,7 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
                         vm.updateConfig { it.copy(suppressWindowMs = SyncConfig.SUPPRESS_WINDOW_CHOICES[i]) }
                     },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "重启手表插件",
                     summary = "从关到开需要重启插件才会注册监听（Root）",
                     enabled = busy == null,
@@ -423,7 +423,7 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
         item { SmallTitle("勿扰行为") }
         item {
             Card(CardModifier) {
-                SuperDropdown(
+                OverlayDropdownPreference(
                     title = "勿扰级别",
                     summary = "同步开启时手机使用的勿扰模式",
                     items = DndLevel.entries.map { it.label },
@@ -433,7 +433,7 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
                         vm.updateConfig { it.copy(dndLevel = DndLevel.entries[i]) }
                     },
                 )
-                SuperDropdown(
+                OverlayDropdownPreference(
                     title = "退出延迟",
                     summary = "手表退出睡眠后等待一会再关勿扰，避免状态抖动造成闪断",
                     items = delayLabels,
@@ -443,7 +443,7 @@ private fun ModePage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBe
                         vm.updateConfig { it.copy(offDelayMs = SyncConfig.OFF_DELAY_CHOICES[i]) }
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "只关闭自己开启的勿扰",
                     summary = if (config.onlyRestoreOwn) {
                         "睡眠前已手动开启、或睡眠中被改动过的勿扰保持不变"

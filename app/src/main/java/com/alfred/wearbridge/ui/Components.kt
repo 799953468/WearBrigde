@@ -16,10 +16,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Check-result icon: null = checking. */
@@ -50,7 +50,7 @@ val CardModifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)
 /** Output dialog for a failed Root operation. */
 @Composable
 fun FailureDialog(failure: MainViewModel.Failure?, onDismiss: () -> Unit) {
-    SuperDialog(
+    OverlayDialog(
         show = failure != null,
         title = failure?.title?.let { "$it 失败" },
         onDismissRequest = onDismiss,
@@ -74,7 +74,7 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    SuperDialog(show = show, title = title, summary = summary, onDismissRequest = onDismiss) {
+    OverlayDialog(show = show, title = title, summary = summary, onDismissRequest = onDismiss) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
             TextButton(

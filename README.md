@@ -6,9 +6,9 @@
 
 An LSPosed module + companion app with a [miuix](https://github.com/compose-miuix-ui/miuix) UI.
 
-![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
+![Android](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
 ![libxposed](https://img.shields.io/badge/libxposed-API%20102%2B-blue)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-miuix-4285F4)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/799953468/WearBrigde?include_prereleases)](https://github.com/799953468/WearBrigde/releases)
@@ -65,7 +65,7 @@ Each extension has its own switch under **Features → Legacy extensions**:
 
 | | |
 |---|---|
-| Phone | Android 9+ (API 28), any brand other than Samsung |
+| Phone | Android 14+ (API 34), any brand other than Samsung |
 | Root | Magisk or KernelSU |
 | Framework | [LSPosed](https://github.com/LSPosed/LSPosed) (Vector / Zygisk) with libxposed API 102+ |
 | Watch | Galaxy Watch paired through **Galaxy Wearable** (`com.samsung.wearable.watchuniteplugin` installed) |
@@ -164,10 +164,10 @@ Release builds use R8. If no release signing config is set, they are signed with
 
 | Component | Version |
 |---|---|
-| Gradle | 9.4.1 |
-| Android Gradle Plugin | 9.2.1 (built-in Kotlin) |
-| Kotlin / Compose compiler | 2.4.20 |
-| miuix | 0.8.8 |
+| Gradle | 9.9.3 |
+| Android Gradle Plugin | 9.5.3 (built-in Kotlin) |
+| Kotlin / Compose compiler | 2.5.0 |
+| miuix | 0.9.4 |
 | libxposed API | 102.0.0 (`compileOnly`) |
 
 ### Project layout
@@ -256,4 +256,4 @@ WearBridge 是一个 LSPosed 模块，把三星手机专属的 Galaxy Watch 功�
 
 勿扰同步支持两个方向分别开关、总开关、勿扰级别、醒来防抖和回传过滤，也不会关闭你自己手动开启的勿扰。扩展功能各自有开关，位于 **功能 → 旧版扩展**。
 
-使用要求：Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。
+使用要求：Android 14+，Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。
