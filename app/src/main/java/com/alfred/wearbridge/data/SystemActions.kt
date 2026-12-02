@@ -4,11 +4,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import com.alfred.wearbridge.core.Pkg
 import com.alfred.wearbridge.core.RootShell
+import java.io.File
 
 /**
  * System settings navigation and Root operations.
@@ -77,6 +79,69 @@ object SystemActions {
         "am start -c org.lsposed.manager.LAUNCH_MANAGER -a android.intent.action.MAIN " +
             "com.android.shell/.BugreportWarningActivity"
     )
+
+    /**
+     * Creates the `inbox_message` table in the Samsung Smart Card (Pay gear) database.
+     *
+     * Upgrading to 8.x and then downgrading to the 5.x smart-card build leaves a spay.db created
+     * by the newer schema, which lacks this table; the old build then crashes on startup with
+     * `SQLiteException: no such table: inbox_message`. The database is copied into this app's
+     * cache, opened with SQLiteDatabase, repaired, and written back with the gear UID and SELinux
+     * label restored. Existing cards and preferences are preserved.
+     */
+    fun initGearDatabase(context: Context): RootShell.Output {
+        val packageName = Pkg.SPAY_GEAR
+        val gearInfo = runCatching { context.packageManager.getApplicationInfo(packageName, 0) }
+            .getOrElse { return RootShell.Output(1, "未安装三星智能卡（$packageName）") }
+        val appUid = context.applicationInfo.uid
+        val dbDir = "/data/data/$packageName/databases"
+        val dbPath = "$dbDir/spay.db"
+        val cacheFile = File(context.cacheDir, "spay_init.db")
+        runCatching {
+            cacheFile.delete()
+            cacheFile.createNewFile()
+        }.onFailure { return RootShell.Output(1, "无法创建临时文件：${it.message}") }
+
+        val copyIn = RootShell.exec(
+            "am force-stop $packageName",
+            "cp $dbPath ${cacheFile.absolutePath}",
+            "chown $appUid:$appUid ${cacheFile.absolutePath}",
+            "chmod 600 ${cacheFile.absolutePath}",
+        )
+        if (!copyIn.ok) {
+            cacheFile.delete()
+            return RootShell.Output(copyIn.code, "复制数据库失败：${copyIn.text}")
+        }
+
+        try {
+            SQLiteDatabase.openDatabase(
+                cacheFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE
+            ).use { db ->
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS inbox_message (" +
+                        "_id INTEGER PRIMARY KEY, rcv_via_push INTEGER, rcv_via_inbox INTEGER, " +
+                        "st_delete INTEGER, utms INTEGER)"
+                )
+            }
+        } catch (t: Throwable) {
+            cacheFile.delete()
+            return RootShell.Output(1, "初始化数据库失败：${t.message}")
+        }
+
+        val copyBack = RootShell.exec(
+            "rm -f $dbDir/spay.db-journal $dbDir/spay.db-wal $dbDir/spay.db-shm",
+            "cp ${cacheFile.absolutePath} $dbPath",
+            "chown ${gearInfo.uid}:${gearInfo.uid} $dbPath",
+            "chmod 660 $dbPath",
+            "restorecon $dbPath",
+        )
+        cacheFile.delete()
+        return if (copyBack.ok) {
+            RootShell.Output(0, "已初始化三星智能卡数据库（inbox_message）")
+        } else {
+            RootShell.Output(copyBack.code, "写回数据库失败：${copyBack.text}")
+        }
+    }
 
     // ---------------------------------------------------------------- Settings navigation
 

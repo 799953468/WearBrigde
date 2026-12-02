@@ -27,6 +27,7 @@ enum class ToolSection(val title: String) {
     PERMISSION("权限"),
     BATTERY("防后台冻结"),
     WATCH("手表"),
+    SPAY("三星智能卡"),
     DEBUG("调试"),
     ABOUT("关于"),
 }
@@ -68,6 +69,7 @@ fun ToolsPage(
         ToolSection.PERMISSION -> PermissionPage(vm, padding, scroll, onOpenChecks)
         ToolSection.BATTERY -> BatteryPage(vm, padding, scroll)
         ToolSection.WATCH -> WatchPage(vm, padding, scroll)
+        ToolSection.SPAY -> SpayPage(vm, padding, scroll)
         ToolSection.DEBUG -> DebugPage(vm, padding, scroll)
         ToolSection.ABOUT -> AboutPage(vm, padding, scroll)
     }
@@ -100,6 +102,11 @@ private fun ToolsHome(
                     title = ToolSection.WATCH.title,
                     summary = watchSummary(report),
                     onClick = { onOpen(ToolSection.WATCH) },
+                )
+                SuperArrow(
+                    title = ToolSection.SPAY.title,
+                    summary = "初始化数据库、修复旧版启动闪退",
+                    onClick = { onOpen(ToolSection.SPAY) },
                 )
                 SuperArrow(
                     title = ToolSection.DEBUG.title,
@@ -246,6 +253,39 @@ private fun WatchPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollB
         }
         item {
             Hint("重启插件后需要打开一次 Galaxy Wearable，插件才会被重新拉起。")
+            BottomSpacer()
+        }
+    }
+}
+
+@Composable
+private fun SpayPage(vm: MainViewModel, padding: PaddingValues, scroll: ScrollBehavior) {
+    val context = LocalContext.current
+    val report by vm.report.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val rootOk = report[CheckItem.ROOT] == true
+    val canRoot = rootOk && busy == null
+    val rootHint = if (rootOk) null else "需要 Root 权限"
+
+    Page(padding, scroll) {
+        item { SmallTitle("数据库") }
+        item {
+            Card(CardModifier) {
+                SuperArrow(
+                    title = "初始化三星智能卡数据库",
+                    summary = rootHint ?: "补建 inbox_message 表并保留原有数据；会先停止三星智能卡（Root）",
+                    enabled = canRoot,
+                    onClick = {
+                        vm.runRoot(
+                            "初始化三星智能卡数据库",
+                            "已初始化，重新打开三星智能卡即可",
+                        ) { SystemActions.initGearDatabase(context) }
+                    },
+                )
+            }
+        }
+        item {
+            Hint("旧版（5.x）覆盖安装或从 8.x 降级后，数据库缺少 inbox_message 表会导致启动闪退；此操作不会清除卡片和账号数据。")
             BottomSpacer()
         }
     }
