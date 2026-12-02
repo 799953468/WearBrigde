@@ -49,6 +49,8 @@ data class SyncConfig(
     val wearableRegionUnlock: Boolean = true,
     /** Legacy extension: skip the Samsung Pay gear update checks. */
     val spayUpdateCheckDisabled: Boolean = true,
+    /** Legacy extension: skip the Samsung Pay gear account-token step during provisioning. */
+    val spaySkipAccountCheck: Boolean = true,
 ) {
     companion object {
         const val PREFS_NAME = "config"
@@ -70,6 +72,7 @@ data class SyncConfig(
         const val KEY_WEARABLE_DEVICE_UNLOCK = "wearable_device_unlock"
         const val KEY_WEARABLE_REGION_UNLOCK = "wearable_region_unlock"
         const val KEY_SPAY_UPDATE_CHECK_DISABLED = "spay_update_check_disabled"
+        const val KEY_SPAY_SKIP_ACCOUNT_CHECK = "spay_skip_account_check"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -110,6 +113,9 @@ data class SyncConfig(
             spayUpdateCheckDisabled = p.getBoolean(
                 KEY_SPAY_UPDATE_CHECK_DISABLED, DEFAULT.spayUpdateCheckDisabled
             ),
+            spaySkipAccountCheck = p.getBoolean(
+                KEY_SPAY_SKIP_ACCOUNT_CHECK, DEFAULT.spaySkipAccountCheck
+            ),
         )
     }
 
@@ -131,4 +137,5 @@ data class SyncConfig(
         .putBoolean(KEY_WEARABLE_DEVICE_UNLOCK, wearableDeviceUnlock)
         .putBoolean(KEY_WEARABLE_REGION_UNLOCK, wearableRegionUnlock)
         .putBoolean(KEY_SPAY_UPDATE_CHECK_DISABLED, spayUpdateCheckDisabled)
+        .putBoolean(KEY_SPAY_SKIP_ACCOUNT_CHECK, spaySkipAccountCheck)
 }

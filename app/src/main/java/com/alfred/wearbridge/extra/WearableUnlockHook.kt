@@ -248,6 +248,39 @@ object WearableUnlockHook {
         HookLog.raw("$TAG Samsung Pay gear update check disabled")
     }
 
+    /**
+     * Skips the provisioning account-token state.
+     *
+     * On this phone `SamsungAccountManagerNonSec.j()` returns without invoking its callback when
+     * a login id is already cached, so `ProvisioningStateSamsungAccountSignIn.getAccessToken()`
+     * shows a progress dialog that never closes. Advance the state machine directly.
+     */
+    fun installPayGearAccountSkip(target: HookTarget) {
+        if (target.packageName != SPAY_GEAR) return
+        val cl = target.classLoader
+        val stateCls = Reflect.loadClass(
+            "com.samsung.android.samsungpay.gear.ui.provisioning.state.ProvisioningStateSamsungAccountSignIn",
+            cl
+        )
+        val getAccessToken = Reflect.findMethodExact(stateCls, "getAccessToken")
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        HookRuntime.hook(getAccessToken).intercept { chain ->
+            val state = chain.thisObject
+            main.post {
+                runCatching {
+                    Reflect.callMethod(state, "dismissCircleProgress\$SamsungPayForGear_release")
+                }
+                runCatching {
+                    Reflect.callMethod(state, "runToNextState")
+                    HookLog.raw("$TAG Samsung Pay gear account check skipped")
+                }.onFailure {
+                    HookLog.raw("$TAG pay gear account skip failed: $it")
+                }
+            }
+        }
+        HookLog.raw("$TAG Samsung Pay gear account check bypass installed")
+    }
+
     private fun hookStaticBool(
         cl: ClassLoader,
         className: String,

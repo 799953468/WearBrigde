@@ -40,6 +40,11 @@ class HookEntry : XposedModule() {
                             WearableUnlockHook.installPayGearUpdateCheck(target)
                         }
                     }
+                    if (config.spaySkipAccountCheck) {
+                        safely("pay gear account") {
+                            WearableUnlockHook.installPayGearAccountSkip(target)
+                        }
+                    }
                 }
             Pkg.SHEALTH ->
                 afterAppCreate(target) { app ->

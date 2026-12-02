@@ -54,12 +54,12 @@ private fun unlockSummary(config: SyncConfig): String {
     val on = listOf(
         config.shmRegionUnlock, config.shealthRegionUnlock, config.watchVendorSpoof,
         config.wearableDeviceUnlock, config.wearableRegionUnlock,
-        config.spayUpdateCheckDisabled,
+        config.spayUpdateCheckDisabled, config.spaySkipAccountCheck,
     ).count { it }
     return when (on) {
         0 -> "已全部关闭"
-        6 -> "地区解锁、厂商伪装已开启"
-        else -> "已开启 $on/6 项"
+        7 -> "地区解锁、厂商伪装已开启"
+        else -> "已开启 $on/7 项"
     }
 }
 
@@ -258,6 +258,14 @@ private fun UnlockPage(vm: MainViewModel, padding: PaddingValues, scroll: Scroll
                     checked = config.spayUpdateCheckDisabled,
                     onCheckedChange = { v ->
                         vm.updateConfig { it.copy(spayUpdateCheckDisabled = v) }
+                    },
+                )
+                SuperSwitch(
+                    title = "跳过三星智能卡账号验证",
+                    summary = "旧版在已缓存账号时不会回调，会一直转圈；开启后直接进入下一步；重新打开应用后生效",
+                    checked = config.spaySkipAccountCheck,
+                    onCheckedChange = { v ->
+                        vm.updateConfig { it.copy(spaySkipAccountCheck = v) }
                     },
                 )
                 SuperArrow(
