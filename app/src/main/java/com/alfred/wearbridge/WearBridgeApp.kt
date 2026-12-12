@@ -15,6 +15,7 @@ class WearBridgeApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         RemoteConfigPublisher.start(this)
+        container.healthSyncScheduler.syncPeriodicSchedule(container.configRepository.syncConfig.value)
     }
 
     companion object {

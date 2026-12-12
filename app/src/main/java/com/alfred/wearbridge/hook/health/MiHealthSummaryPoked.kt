@@ -12,31 +12,32 @@ import com.alfred.wearbridge.hook.runtime.safely
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Triggers Mi Health's summary aggregation across processes (`com.mi.health`, `com.mi.health:device`,
- * `com.xiaomi.healthkit`) using a single cancellable scheduler so repeated imports never stack
- * overlapping 5-minute sleep threads.
+ * Triggers Mi Health's summary aggregation and HealthKit refresh directly in `com.mi.health:device`.
+ *
+ * Running inside `:device` (the process owning `FitnessDatabase`'s `SummarySyncCallback` and
+ * `SummarySyncReceiver`) lets us invoke `SummarySyncManager.doSummarySync` and
+ * `HealthKitDataController.triggerAggregation` directly in-process with a single 3-second safety
+ * retry, eliminating the legacy 5-minute 20-pulse background polling loop.
  */
 internal object MiHealthSummaryPoked {
     private const val SUMMARY_SYNC_MANAGER_CLASS =
         "com.xiaomi.fitness.aggregation.summary.SummarySyncManager"
+    private const val HEALTH_KIT_CONTROLLER_CLASS =
+        "com.xiaomi.fit.fitness.persist.db.utils.HealthKitDataController"
     private const val RECENT_DATA_CHANGED_ACTION = "recent_data_changed_broadcast"
-    private const val POKE_INTERVAL_SEC = 15L
-    private const val TOTAL_POKES = 20
+    private const val REASON_WATCH_IMPORT = "watch_import"
+    private const val SAFETY_PULSE_DELAY_SEC = 3L
 
     private val lock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "WearBridge-SummaryPoke").apply { isDaemon = true }
     }
-    private var activeTask: ScheduledFuture<*>? = null
+    private var pendingSafetyPulse: ScheduledFuture<*>? = null
     private var activeGeneration: Long = 0L
 
-    /**
-     * Registers the cross-process summary poke receiver. Only the process holding the active
-     * SummaryConnector (`com.mi.health:device`) actually updates the database.
-     */
+    /** Registers the manual summary poke receiver in `com.mi.health:device`. */
     fun registerReceiver(application: Application) {
         val processName = application.applicationInfo.processName
         HookDsl.registerExportedReceiver(
@@ -45,55 +46,68 @@ internal object MiHealthSummaryPoked {
             logLabel = "summary poke",
         ) { _, _ ->
             safely("summary poke in $processName") {
-                triggerSummarySync(application.classLoader)
+                triggerNow(application)
             }
         }
     }
 
-    /** Cancels any previous poke sequence and starts a fresh 20-pulse sequence every 15 seconds. */
+    /** Fires an immediate in-process summary sync plus one cancellable 3-second safety pulse. */
     fun schedulePokes(application: Application): String {
-        val remaining = AtomicInteger(TOTAL_POKES)
+        val directOk = triggerNow(application)
         synchronized(lock) {
-            activeTask?.cancel(false)
+            pendingSafetyPulse?.cancel(false)
             val generation = ++activeGeneration
-            activeTask = scheduler.scheduleWithFixedDelay(
+            pendingSafetyPulse = scheduler.schedule(
                 {
-                    pokeOnce(application)
-                    if (remaining.decrementAndGet() <= 0) {
-                        HookLog.i("summary sync broadcast poked $TOTAL_POKES times")
-                        synchronized(lock) {
-                            if (activeGeneration == generation) {
-                                activeTask?.cancel(false)
-                                activeTask = null
-                            }
+                    triggerNow(application)
+                    synchronized(lock) {
+                        if (activeGeneration == generation) {
+                            pendingSafetyPulse = null
                         }
                     }
+                    HookLog.i("summary sync safety pulse completed")
                 },
-                0L,
-                POKE_INTERVAL_SEC,
+                SAFETY_PULSE_DELAY_SEC,
                 TimeUnit.SECONDS,
             )
         }
-        return "broadcast"
+        return if (directOk) "in_process" else "broadcast"
     }
 
-    private fun pokeOnce(application: Application) {
-        safely("summary broadcast") {
-            application.sendBroadcast(
-                Intent(RECENT_DATA_CHANGED_ACTION).putExtra("reason_data_changed", "watch_import"),
-            )
+    /** Invokes `SummarySyncManager`, `HealthKitDataController`, and internal broadcast once. */
+    fun triggerNow(application: Application): Boolean {
+        val loader = application.classLoader
+        var summaryTriggered = false
+        safely("SummarySyncManager.doSummarySync") {
+            triggerSummarySync(loader)
+            summaryTriggered = true
+        }
+        ignoreErrors {
+            triggerHealthKitAggregation(loader)
         }
         ignoreErrors {
             application.sendBroadcast(
-                Intent(HealthBridgeContract.ACTION_SUMMARY_POKE).setPackage(PackageNames.MI_HEALTH),
+                Intent(RECENT_DATA_CHANGED_ACTION)
+                    .setPackage(PackageNames.MI_HEALTH)
+                    .putExtra("reason_data_changed", REASON_WATCH_IMPORT),
             )
         }
+        return summaryTriggered
     }
 
     private fun triggerSummarySync(loader: ClassLoader) {
         val cls = Reflect.loadClass(SUMMARY_SYNC_MANAGER_CLASS, loader)
-        val instance = Reflect.getStaticObjectField(cls, "instance")
+        val instance = runCatching { Reflect.getStaticObjectField(cls, "instance") }.getOrNull()
+            ?: Reflect.getStaticObjectField(cls, "INSTANCE")?.let { companion ->
+                Reflect.callMethod(companion, "getInstance")
+            }
             ?: throw IllegalStateException("SummarySyncManager instance null")
-        Reflect.callMethod(instance, "doSummarySync", RECENT_DATA_CHANGED_ACTION, "watch_import")
+        Reflect.callMethod(instance, "doSummarySync", RECENT_DATA_CHANGED_ACTION, REASON_WATCH_IMPORT)
+    }
+
+    private fun triggerHealthKitAggregation(loader: ClassLoader) {
+        val cls = Reflect.loadClassOrNull(HEALTH_KIT_CONTROLLER_CLASS, loader) ?: return
+        val instance = Reflect.getStaticObjectField(cls, "INSTANCE") ?: return
+        Reflect.callMethod(instance, "triggerAggregation", RECENT_DATA_CHANGED_ACTION, REASON_WATCH_IMPORT)
     }
 }

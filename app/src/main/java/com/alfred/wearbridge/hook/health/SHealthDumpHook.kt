@@ -1,11 +1,16 @@
 package com.alfred.wearbridge.hook.health
 
 import android.app.Application
+import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteDatabaseLockedException
 import android.os.Build
+import android.os.Bundle
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.HealthQueueCodec
+import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -21,30 +26,54 @@ import java.io.OutputStreamWriter
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Samsung Health (`com.sec.android.app.shealth`) encrypted database exporter.
+ * Samsung Health (`com.sec.android.app.shealth:remote`) encrypted database exporter.
  *
- * Captures the decryption key when Samsung Health opens `SecureHealthData.db`, opens an
- * independent handle, exports tables and builds `mihealth_queue.json` into a staging directory
- * before atomically swapping it into `watchsleepdnd/dump`, and publishes the queue files to
- * external storage for the companion app's root sync bridge.
+ * Scoped exclusively to `:remote` (the persistent process that owns `SecureHealthData.db`):
+ * - Captures the decryption key when Samsung Health opens `SecureHealthData.db`, with cold-wake
+ *   fallback via Samsung Health's own `KeyManager` (no foreground UI needed unless PIN-locked).
+ * - Hooks `GenericDatabaseManager` and `DataChangeBroadcastManager` to detect watch/cloud sync
+ *   writes for tracked health types and trigger trailing-edge debounced queue-only auto-exports.
+ * - Hooks `SleepDataProvider.call` (`__wearbridge_dump__`) for headless root wake + synchronous
+ *   status return, while preserving `ACTION_DUMP` broadcast as a fallback.
+ * - Emits `ACTION_HEALTH_DUMP_READY` via [BridgeEmitter] after every successful export.
  */
 internal object SHealthDumpHook {
     private const val SAMSUNG_SQLITE_CLASS = "com.samsung.android.database.sqlite.SQLiteDatabase"
+    private const val GENERIC_DB_MANAGER_CLASS =
+        "com.samsung.android.service.health.data.GenericDatabaseManager"
+    private const val DATA_CHANGE_MANAGER_CLASS =
+        "com.samsung.android.service.health.data.DataChangeBroadcastManager"
+    private const val KEY_MANAGER_CLASS = "com.samsung.android.service.health.security.KeyManager"
+    private const val SLEEP_DATA_PROVIDER_CLASS =
+        "com.samsung.android.app.shealth.tracker.sleep.provider.SleepDataProvider"
+
     private const val CREATE_IF_NECESSARY = 16
     private const val ROW_LIMIT = 200_000
     private const val BLOB_INLINE_LIMIT = 4096
-    private const val DEBOUNCE_MS = 15_000L
+    private const val PROVIDER_WAIT_TIMEOUT_MS = 15_000L
+    private const val APP_READY_TIMEOUT_MS = 10_000L
+    private const val KEY_INIT_ATTEMPTS = 3
+    private const val KEY_INIT_RETRY_MS = 300L
+    private const val DB_LOCK_MAX_RETRIES = 3
+    private const val DB_LOCK_BASE_DELAY_MS = 200L
 
+    private val earlyInstalled = AtomicBoolean(false)
+    private val appReady = CountDownLatch(1)
     private val dumping = AtomicBoolean(false)
-    private val lastTriggerAt = AtomicLong(0L)
     private val openingSelf = ThreadLocal<Boolean>()
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "WearBridge-SHealthDump").apply { isDaemon = true }
+    }
+    private val debounceExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "WearBridge-SHealthDebounce").apply { isDaemon = true }
     }
 
     @Volatile
@@ -59,17 +88,97 @@ internal object SHealthDumpHook {
     @Volatile
     private var secureKey: ByteArray? = null
 
-    fun install(target: HookTarget, application: Application) {
+    private val autoDumpScheduler = AutoDumpScheduler(
+        schedule = { delayMs, task ->
+            val future = debounceExecutor.schedule(task, delayMs, TimeUnit.MILLISECONDS)
+            val cancel: () -> Unit = { future.cancel(false) }
+            cancel
+        },
+        onFire = { onAutoDumpTimerFired() },
+    )
+
+    private sealed interface KeyResolution {
+        data class Ready(val path: String, val key: ByteArray) : KeyResolution
+        data object Locked : KeyResolution
+        data class Unavailable(val reason: String) : KeyResolution
+    }
+
+    private sealed interface DumpOutcome {
+        data class Success(
+            val dumpedAt: String,
+            val queueBytes: Long,
+            val recordCount: Int,
+            val mode: String,
+        ) : DumpOutcome
+
+        data class KeyLocked(val reason: String) : DumpOutcome
+        data class Error(val message: String) : DumpOutcome
+    }
+
+    /**
+     * Installs ContentProvider and SQLite open hooks during `onPackageReady` (before
+     * `Application.onCreate()` and `publishContentProviders()`), preventing the cold-start race
+     * where a `content call` binder thread invokes `SleepDataProvider.call` before `afterAppCreate`.
+     */
+    fun installEarly(target: HookTarget) {
         if (target.packageName != PackageNames.SHEALTH) return
-        app = application
+        if (target.processName != HealthBridgeContract.SHEALTH_REMOTE_PROCESS) return
+        if (!earlyInstalled.compareAndSet(false, true)) return
 
         val clazz = Reflect.loadClassOrNull(SAMSUNG_SQLITE_CLASS, target.classLoader)
-        if (clazz == null) {
-            HookLog.i("Samsung SQLiteDatabase not found, dump hook skipped")
+        if (clazz != null) {
+            dbClass = clazz
+            installDatabaseOpenHooks(clazz)
+        } else {
+            HookLog.i("Samsung SQLiteDatabase not found during early install")
+        }
+        installSleepProviderHook(target.classLoader)
+        HookLog.i("Samsung Health early hooks installed in ${target.processName}")
+    }
+
+    fun install(target: HookTarget, application: Application) {
+        if (target.packageName != PackageNames.SHEALTH) return
+        if (target.processName != HealthBridgeContract.SHEALTH_REMOTE_PROCESS) {
+            HookLog.i("SHealth dump hook skipped in ${target.processName} (remote only)")
             return
         }
-        dbClass = clazz
+        app = application
+        try {
+            if (dbClass == null) {
+                val clazz = Reflect.loadClassOrNull(SAMSUNG_SQLITE_CLASS, target.classLoader)
+                if (clazz == null) {
+                    HookLog.i("Samsung SQLiteDatabase not found, dump hook skipped")
+                    return
+                }
+                dbClass = clazz
+                installDatabaseOpenHooks(clazz)
+            }
 
+            if (earlyInstalled.compareAndSet(false, true)) {
+                installSleepProviderHook(target.classLoader)
+            }
+            installDataChangeHooks(target.classLoader)
+
+            HookDsl.registerExportedReceiver(
+                context = application,
+                action = HealthBridgeContract.ACTION_DUMP,
+                logLabel = "SHealth dump",
+            ) { _, intent ->
+                if (!HookConfig.current().miHealthSync) {
+                    HookLog.i("dump broadcast ignored (miHealthSync disabled)")
+                    return@registerExportedReceiver
+                }
+                val mode = normalizeMode(intent?.getStringExtra(HealthBridgeContract.EXTRA_DUMP_MODE))
+                HookLog.i("dump requested by broadcast (mode=$mode)")
+                submitDump(application, mode = mode, auto = false)
+            }
+            HookLog.i("Samsung Health dump hook installed in ${target.processName}")
+        } finally {
+            appReady.countDown()
+        }
+    }
+
+    private fun installDatabaseOpenHooks(clazz: Class<*>) {
         for (methodName in listOf("openSecureDatabase", "openDatabase", "openOrCreateDatabase")) {
             for (method in Reflect.findMethods(clazz, methodName)) {
                 safely("hook $methodName") {
@@ -84,16 +193,197 @@ internal object SHealthDumpHook {
                 }
             }
         }
+    }
 
-        HookDsl.registerExportedReceiver(
-            context = application,
-            action = HealthBridgeContract.ACTION_DUMP,
-            logLabel = "SHealth dump",
-        ) { _, _ ->
-            HookLog.i("dump requested by broadcast")
-            triggerDump(isBroadcast = true)
+    private fun installDataChangeHooks(loader: ClassLoader) {
+        val dbMgrCls = Reflect.loadClassOrNull(GENERIC_DB_MANAGER_CLASS, loader)
+        if (dbMgrCls != null) {
+            val insertedMethod = Reflect.findMatchingMethod(dbMgrCls) {
+                it.name == "notifyDataInserted" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == String::class.java
+            }
+            if (insertedMethod != null) {
+                safely("hook GenericDatabaseManager.notifyDataInserted") {
+                    HookRuntime.hook(insertedMethod).intercept { chain ->
+                        val result = chain.proceed()
+                        safely("onNotifyDataInserted") {
+                            onTrackedDataChanged(chain.args.getOrNull(0) as? String)
+                        }
+                        result
+                    }
+                }
+            }
+
+            val changedMethod = Reflect.findMatchingMethod(dbMgrCls) {
+                it.name == "notifyDataChanged" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[1] == String::class.java
+            }
+            if (changedMethod != null) {
+                safely("hook GenericDatabaseManager.notifyDataChanged") {
+                    HookRuntime.hook(changedMethod).intercept { chain ->
+                        val result = chain.proceed()
+                        safely("onNotifyDataChanged") {
+                            onTrackedDataChanged(chain.args.getOrNull(1) as? String)
+                        }
+                        result
+                    }
+                }
+            }
+            HookLog.i(
+                "GenericDatabaseManager change hooks: " +
+                    "insert=${insertedMethod != null}, change=${changedMethod != null}",
+            )
         }
-        HookLog.i("Samsung Health dump hook installed in ${target.processName}")
+
+        val broadcastMgrCls = Reflect.loadClassOrNull(DATA_CHANGE_MANAGER_CLASS, loader)
+        if (broadcastMgrCls != null) {
+            val insertEvent = Reflect.findMatchingMethod(broadcastMgrCls) {
+                it.name == "broadcastInsertEvent" && it.parameterCount == 2
+            }
+            if (insertEvent != null) {
+                safely("hook DataChangeBroadcastManager.broadcastInsertEvent") {
+                    HookRuntime.hook(insertEvent).intercept { chain ->
+                        val result = chain.proceed()
+                        safely("onBroadcastInsertEvent") {
+                            onTrackedDataChanged(extractManifestDataType(chain.args.getOrNull(0)))
+                        }
+                        result
+                    }
+                }
+            }
+
+            val updateEvent = Reflect.findMatchingMethod(broadcastMgrCls) {
+                it.name == "broadcastUpdateEvent" && it.parameterCount == 1
+            }
+            if (updateEvent != null) {
+                safely("hook DataChangeBroadcastManager.broadcastUpdateEvent") {
+                    HookRuntime.hook(updateEvent).intercept { chain ->
+                        val result = chain.proceed()
+                        safely("onBroadcastUpdateEvent") {
+                            onTrackedDataChanged(extractManifestDataType(chain.args.getOrNull(0)))
+                        }
+                        result
+                    }
+                }
+            }
+            HookLog.i(
+                "DataChangeBroadcastManager hooks: " +
+                    "insert=${insertEvent != null}, update=${updateEvent != null}",
+            )
+        }
+    }
+
+    private fun installSleepProviderHook(loader: ClassLoader) {
+        val providerCls = Reflect.loadClassOrNull(SLEEP_DATA_PROVIDER_CLASS, loader) ?: run {
+            HookLog.i("SleepDataProvider not found, headless provider hook skipped")
+            return
+        }
+        val callMethod = runOrNull {
+            Reflect.findMethodExact(
+                providerCls,
+                "call",
+                String::class.java,
+                String::class.java,
+                Bundle::class.java,
+            )
+        } ?: run {
+            HookLog.i("SleepDataProvider.call(String,String,Bundle) not found")
+            return
+        }
+        safely("hook SleepDataProvider.call") {
+            HookRuntime.hook(callMethod).intercept { chain ->
+                val method = chain.args.getOrNull(0) as? String
+                if (method != HealthBridgeContract.METHOD_DUMP) {
+                    chain.proceed()
+                } else {
+                    val mode = normalizeMode(chain.args.getOrNull(1) as? String)
+                    HookLog.i("headless dump requested via SleepDataProvider (mode=$mode)")
+                    handleProviderDump(mode)
+                }
+            }
+            HookLog.i("SleepDataProvider headless dump hook installed")
+        }
+    }
+
+    private fun handleProviderDump(mode: String): Bundle {
+        val ready = try {
+            appReady.await(APP_READY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        val application = app
+        if (!ready || application == null) {
+            return makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = "Samsung Health remote application not ready",
+            )
+        }
+        if (!HookConfig.current().miHealthSync) {
+            return makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = "miHealthSync disabled",
+            )
+        }
+        val future = submitDump(application, mode = mode, auto = false)
+            ?: return makeBundle(ok = false, status = HealthBridgeContract.STATUS_BUSY)
+
+        return try {
+            val outcome: DumpOutcome = future.get(PROVIDER_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                ?: DumpOutcome.Error("dump task returned null")
+            when (outcome) {
+                is DumpOutcome.Success -> makeBundle(
+                    ok = true,
+                    status = HealthBridgeContract.STATUS_OK,
+                    dumpedAt = outcome.dumpedAt,
+                    queueBytes = outcome.queueBytes,
+                    recordCount = outcome.recordCount,
+                )
+                is DumpOutcome.KeyLocked -> makeBundle(
+                    ok = false,
+                    status = HealthBridgeContract.STATUS_KEY_LOCKED,
+                    error = outcome.reason,
+                )
+                is DumpOutcome.Error -> makeBundle(
+                    ok = false,
+                    status = HealthBridgeContract.STATUS_ERROR,
+                    error = outcome.message,
+                )
+            }
+        } catch (_: TimeoutException) {
+            HookLog.i("headless dump still running after ${PROVIDER_WAIT_TIMEOUT_MS}ms; returning started")
+            makeBundle(ok = true, status = HealthBridgeContract.STATUS_STARTED)
+        } catch (t: Throwable) {
+            HookLog.e("headless dump wait failed", t)
+            makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = t.message ?: t.toString(),
+            )
+        }
+    }
+
+    private fun onTrackedDataChanged(dataType: String?) {
+        val config = HookConfig.current()
+        if (!config.miHealthSync || !config.healthAutoSync) return
+        if (autoDumpScheduler.onDataChanged(dataType)) {
+            HookLog.i("tracked SHealth change ($dataType) -> auto-dump scheduled")
+        }
+    }
+
+    private fun onAutoDumpTimerFired() {
+        val context = app ?: return
+        val config = HookConfig.current()
+        if (!config.miHealthSync || !config.healthAutoSync) {
+            HookLog.i("auto-dump skipped (config disabled)")
+            return
+        }
+        HookLog.i("debounced auto-dump firing (mode=${HealthBridgeContract.DUMP_MODE_QUEUE})")
+        submitDump(context, mode = HealthBridgeContract.DUMP_MODE_QUEUE, auto = true)
     }
 
     /** Copies the path and key before Samsung Health opens the DB (it may zero the array after). */
@@ -113,7 +403,17 @@ internal object SHealthDumpHook {
         val path = extractPath(args) ?: return
         if (!path.endsWith(HealthBridgeContract.SHEALTH_SECURE_DB)) return
         HookLog.i("secure database opened: $path")
-        triggerDump(isBroadcast = false)
+        val config = HookConfig.current()
+        if (config.miHealthSync && config.healthAutoSync) {
+            autoDumpScheduler.scheduleRawTrigger()
+        }
+    }
+
+    private fun extractManifestDataType(manifest: Any?): String? {
+        if (manifest == null) return null
+        val rootId = runOrNull { Reflect.callMethod(manifest, "getImportRootId") as? String }
+        if (!rootId.isNullOrBlank()) return rootId
+        return runOrNull { Reflect.getObjectField(manifest, "id") as? String }
     }
 
     private fun extractPath(args: List<Any?>): String? = when (val first = args.firstOrNull()) {
@@ -122,16 +422,154 @@ internal object SHealthDumpHook {
         else -> null
     }
 
-    private fun openOwnDatabase(): Any? {
+    private fun normalizeMode(raw: String?): String =
+        if (raw == HealthBridgeContract.DUMP_MODE_FULL) {
+            HealthBridgeContract.DUMP_MODE_FULL
+        } else {
+            HealthBridgeContract.DUMP_MODE_QUEUE
+        }
+
+    private fun submitDump(
+        context: Application,
+        mode: String,
+        auto: Boolean,
+    ): Future<DumpOutcome>? {
+        if (!dumping.compareAndSet(false, true)) {
+            HookLog.i("dump already running")
+            return null
+        }
+        return executor.submit<DumpOutcome> {
+            try {
+                val outcome = executeDump(context, mode = mode)
+                if (outcome is DumpOutcome.Success) {
+                    if (!auto) {
+                        autoDumpScheduler.recordExternalDump()
+                    }
+                    BridgeEmitter.sendHealthDumpReady(
+                        ctx = context,
+                        dumpedAt = outcome.dumpedAt,
+                        queueBytes = outcome.queueBytes,
+                        recordCount = outcome.recordCount,
+                        auto = auto,
+                        mode = outcome.mode,
+                    )
+                }
+                outcome
+            } catch (t: Throwable) {
+                HookLog.e("dump failed", t)
+                DumpOutcome.Error(t.message ?: t.toString())
+            } finally {
+                dumping.set(false)
+            }
+        }
+    }
+
+    private fun executeDump(context: Application, mode: String): DumpOutcome {
+        val resolution = resolveSecureKey(context)
+        val (path, key) = when (resolution) {
+            is KeyResolution.Ready -> resolution.path to resolution.key
+            is KeyResolution.Locked -> {
+                HookLog.i("secure key requires user password/PIN unlock")
+                return DumpOutcome.KeyLocked("Samsung Health PIN/password unlock required")
+            }
+            is KeyResolution.Unavailable -> {
+                HookLog.i("secure key unavailable: ${resolution.reason}")
+                return DumpOutcome.Error(resolution.reason)
+            }
+        }
+
+        return retryOnDbLocked("dump($mode)") {
+            val db = openOwnDatabase(path, key)
+                ?: throw IllegalStateException("failed to open own secure database handle")
+            try {
+                if (mode == HealthBridgeContract.DUMP_MODE_FULL) {
+                    dumpFullFrom(context, db)
+                } else {
+                    dumpQueueOnlyFrom(context, db)
+                }
+            } finally {
+                safely("close own secure handle") { Reflect.callMethod(db, "close") }
+            }
+        }
+    }
+
+    /**
+     * Returns the cached decryption key or retrieves it headlessly from Samsung Health's
+     * `KeyManager` (Android Keystore / FileKeyRetriever) on a cold `:remote` wake.
+     */
+    private fun resolveSecureKey(context: Application): KeyResolution {
+        val cachedKey = secureKey
+        if (cachedKey != null && cachedKey.isNotEmpty()) {
+            val path = securePath ?: context.getDatabasePath(HealthBridgeContract.SHEALTH_SECURE_DB).path
+            return KeyResolution.Ready(path, cachedKey.copyOf())
+        }
+
+        val dbFile = context.getDatabasePath(HealthBridgeContract.SHEALTH_SECURE_DB)
+        if (!dbFile.exists()) {
+            return KeyResolution.Unavailable("SecureHealthData.db not found")
+        }
+
+        val keyMgrCls = Reflect.loadClassOrNull(KEY_MANAGER_CLASS, context.classLoader)
+            ?: return KeyResolution.Unavailable("KeyManager class not found")
+
+        val keyMgr = runOrNull { Reflect.callStaticMethod(keyMgrCls, "getInstance") }
+            ?: runOrNull {
+                Reflect.findPublicConstructor(keyMgrCls, Context::class.java).newInstance(context)
+            }
+            ?: return KeyResolution.Unavailable("KeyManager instance unavailable")
+
+        val passwordNeeded = runOrNull {
+            Reflect.callMethod(keyMgr, "isUserPasswordNeeded") as? Boolean
+        } == true
+        if (passwordNeeded) {
+            return KeyResolution.Locked
+        }
+
+        var available = runOrNull { Reflect.callMethod(keyMgr, "isKeyAvailable") as? Boolean } == true
+        if (!available) {
+            for (attempt in 1..KEY_INIT_ATTEMPTS) {
+                safely("KeyManager.initialize attempt $attempt") {
+                    Reflect.callMethod(keyMgr, "initialize")
+                }
+                available = runOrNull {
+                    Reflect.callMethod(keyMgr, "isKeyAvailable") as? Boolean
+                } == true
+                if (available) break
+                if (attempt < KEY_INIT_ATTEMPTS) {
+                    try {
+                        Thread.sleep(KEY_INIT_RETRY_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+        }
+
+        if (!available) {
+            val lockedAfterInit = runOrNull {
+                Reflect.callMethod(keyMgr, "isUserPasswordNeeded") as? Boolean
+            } == true
+            return if (lockedAfterInit) {
+                KeyResolution.Locked
+            } else {
+                KeyResolution.Unavailable("KeyManager key not available (device may still be locked)")
+            }
+        }
+
+        val key = runOrNull { Reflect.callMethod(keyMgr, "getDbKey") as? ByteArray }
+        if (key == null || key.isEmpty()) {
+            return KeyResolution.Unavailable("KeyManager.getDbKey returned empty")
+        }
+
+        securePath = dbFile.path
+        secureKey = key.copyOf()
+        HookLog.i("acquired secure key headlessly via KeyManager (${key.size} bytes)")
+        return KeyResolution.Ready(dbFile.path, key)
+    }
+
+    private fun openOwnDatabase(path: String, key: ByteArray): Any? {
         val clazz = dbClass ?: return null
-        val path = securePath ?: run {
-            HookLog.i("no secure db path captured yet")
-            return null
-        }
-        val key = secureKey ?: run {
-            HookLog.i("no secure db key captured yet")
-            return null
-        }
         openingSelf.set(true)
         return try {
             val handle = Reflect.callStaticMethod(
@@ -145,76 +583,64 @@ internal object SHealthDumpHook {
             )
             HookLog.i("opened own secure database handle: $path")
             handle
-        } catch (t: Throwable) {
-            HookLog.e("open own secure database failed", t)
-            null
         } finally {
             openingSelf.set(false)
         }
     }
 
-    private fun triggerDump(isBroadcast: Boolean) {
-        val now = System.currentTimeMillis()
-        if (!isBroadcast && !tryClaimDebounceWindow(now)) {
-            HookLog.i("dump skipped (debounce)")
-            return
+    /** Fast background export: queries only the 9 Mi Health tables and atomically updates queue files. */
+    private fun dumpQueueOnlyFrom(context: Application, db: Any): DumpOutcome.Success {
+        val stagingDir = File(context.filesDir, HealthBridgeContract.DUMP_STAGING_SUBDIR)
+        if (stagingDir.exists()) stagingDir.deleteRecursively()
+        stagingDir.mkdirs()
+
+        val dumpedAt = isoNow()
+        val meta = buildMetaJson(context, db, dumpedAt, HealthBridgeContract.DUMP_MODE_QUEUE)
+        File(stagingDir, HealthBridgeContract.META_FILE_NAME)
+            .writeText(meta.toString(2), Charsets.UTF_8)
+
+        val queueData = SHealthDbReader.buildQueueData(db)
+        val queueFile = File(stagingDir, HealthBridgeContract.QUEUE_FILE_NAME)
+        queueFile.writeText(HealthQueueCodec.encodeQueue(queueData).toString(), Charsets.UTF_8)
+        val stats = queueData.stats(bytes = queueFile.length())
+        val statsJson = HealthQueueCodec.encodeStats(stats)
+        File(stagingDir, HealthBridgeContract.QUEUE_STATS_FILE_NAME)
+            .writeText(statsJson.toString(2), Charsets.UTF_8)
+        File(stagingDir, HealthBridgeContract.DONE_FILE_NAME).writeText(dumpedAt, Charsets.UTF_8)
+        HookLog.i("mi health queue built (fast): $statsJson")
+
+        val finalDir = File(context.filesDir, HealthBridgeContract.DUMP_SUBDIR).apply { mkdirs() }
+        val updatedFiles = arrayOf(
+            HealthBridgeContract.META_FILE_NAME,
+            HealthBridgeContract.QUEUE_FILE_NAME,
+            HealthBridgeContract.QUEUE_STATS_FILE_NAME,
+            HealthBridgeContract.DONE_FILE_NAME,
+        )
+        for (name in updatedFiles) {
+            moveFileAtomically(File(stagingDir, name), File(finalDir, name))
         }
-        if (isBroadcast) {
-            lastTriggerAt.set(now)
-        }
-        if (!dumping.compareAndSet(false, true)) {
-            HookLog.i("dump already running")
-            return
-        }
-        val context = app ?: run {
-            dumping.set(false)
-            return
-        }
-        executor.execute {
-            try {
-                dumpAll(context)
-            } catch (t: Throwable) {
-                HookLog.e("dump failed", t)
-            } finally {
-                dumping.set(false)
-            }
-        }
+        stagingDir.deleteRecursively()
+
+        publishQueue(context, finalDir)
+        HookLog.i("fast queue dump finished: ${finalDir.absolutePath}")
+        return DumpOutcome.Success(
+            dumpedAt = dumpedAt,
+            queueBytes = stats.bytes,
+            recordCount = stats.totalRecords,
+            mode = HealthBridgeContract.DUMP_MODE_QUEUE,
+        )
     }
 
-    /** Atomically verifies and advances [lastTriggerAt] for automatic DB-open triggers. */
-    private fun tryClaimDebounceWindow(nowMs: Long): Boolean {
-        while (true) {
-            val prev = lastTriggerAt.get()
-            if (nowMs - prev < DEBOUNCE_MS) return false
-            if (lastTriggerAt.compareAndSet(prev, nowMs)) return true
-        }
-    }
-
-    private fun dumpAll(context: Application) {
-        val db = openOwnDatabase() ?: run {
-            HookLog.i("no usable secure database handle, dump aborted")
-            return
-        }
-        try {
-            dumpAllFrom(context, db)
-        } finally {
-            safely("close own secure handle") { Reflect.callMethod(db, "close") }
-        }
-    }
-
-    private fun dumpAllFrom(context: Application, db: Any) {
+    /** Full diagnostic export: exports all tables to JSONL files under `rows/` plus `mihealth_queue.json`. */
+    private fun dumpFullFrom(context: Application, db: Any): DumpOutcome.Success {
         val stagingDir = File(context.filesDir, HealthBridgeContract.DUMP_STAGING_SUBDIR)
         if (stagingDir.exists()) stagingDir.deleteRecursively()
         val rowsDir = File(stagingDir, "rows").apply { mkdirs() }
 
-        val meta = JSONObject().apply {
-            put("dumpedAt", isoNow())
-            put("package", context.packageName)
-            put("dbPath", runOrNull { Reflect.callMethod(db, "getPath") })
-            put("sdkInt", Build.VERSION.SDK_INT)
-            put("model", Build.MODEL)
-        }
-        File(stagingDir, HealthBridgeContract.META_FILE_NAME).writeText(meta.toString(2), Charsets.UTF_8)
+        val dumpedAt = isoNow()
+        val meta = buildMetaJson(context, db, dumpedAt, HealthBridgeContract.DUMP_MODE_FULL)
+        File(stagingDir, HealthBridgeContract.META_FILE_NAME)
+            .writeText(meta.toString(2), Charsets.UTF_8)
 
         val errors = StringBuilder()
         val tables = ArrayList<Pair<String, String>>()
@@ -256,15 +682,19 @@ internal object SHealthDumpHook {
                 }
             }
 
+        var queueBytes = 0L
+        var recordCount = 0
         try {
             val queueData = SHealthDbReader.buildQueueData(db)
             val queueFile = File(stagingDir, HealthBridgeContract.QUEUE_FILE_NAME)
             queueFile.writeText(HealthQueueCodec.encodeQueue(queueData).toString(), Charsets.UTF_8)
             val stats = queueData.stats(bytes = queueFile.length())
+            queueBytes = stats.bytes
+            recordCount = stats.totalRecords
             val statsJson = HealthQueueCodec.encodeStats(stats)
             File(stagingDir, HealthBridgeContract.QUEUE_STATS_FILE_NAME)
                 .writeText(statsJson.toString(2), Charsets.UTF_8)
-            HookLog.i("mi health queue built: $statsJson")
+            HookLog.i("mi health queue built (full): $statsJson")
         } catch (t: Throwable) {
             errors.append("queue: $t\n")
             HookLog.e("build mi health queue failed", t)
@@ -274,12 +704,32 @@ internal object SHealthDumpHook {
             File(stagingDir, HealthBridgeContract.ERRORS_FILE_NAME)
                 .writeText(errors.toString(), Charsets.UTF_8)
         }
-        File(stagingDir, HealthBridgeContract.DONE_FILE_NAME).writeText(isoNow(), Charsets.UTF_8)
+        File(stagingDir, HealthBridgeContract.DONE_FILE_NAME).writeText(dumpedAt, Charsets.UTF_8)
 
         val finalDir = File(context.filesDir, HealthBridgeContract.DUMP_SUBDIR)
         swapStagingIntoFinal(stagingDir, finalDir)
         publishQueue(context, finalDir)
-        HookLog.i("dump finished: ${finalDir.absolutePath}")
+        HookLog.i("full dump finished: ${finalDir.absolutePath}")
+        return DumpOutcome.Success(
+            dumpedAt = dumpedAt,
+            queueBytes = queueBytes,
+            recordCount = recordCount,
+            mode = HealthBridgeContract.DUMP_MODE_FULL,
+        )
+    }
+
+    private fun buildMetaJson(
+        context: Application,
+        db: Any,
+        dumpedAt: String,
+        mode: String,
+    ): JSONObject = JSONObject().apply {
+        put("dumpedAt", dumpedAt)
+        put("mode", mode)
+        put("package", context.packageName)
+        put("dbPath", runOrNull { Reflect.callMethod(db, "getPath") })
+        put("sdkInt", Build.VERSION.SDK_INT)
+        put("model", Build.MODEL)
     }
 
     private fun swapStagingIntoFinal(stagingDir: File, finalDir: File) {
@@ -292,16 +742,24 @@ internal object SHealthDumpHook {
         if (stagingDir.renameTo(finalDir)) {
             if (backupDir.exists()) backupDir.deleteRecursively()
         } else {
-            // Fallback if rename across mounts/states fails: copy files then clean up.
             stagingDir.copyRecursively(finalDir, overwrite = true)
             stagingDir.deleteRecursively()
             if (backupDir.exists()) backupDir.deleteRecursively()
         }
     }
 
+    private fun moveFileAtomically(src: File, dst: File) {
+        if (!src.exists()) return
+        dst.parentFile?.mkdirs()
+        if (src.renameTo(dst)) return
+        src.copyTo(dst, overwrite = true)
+        src.delete()
+    }
+
     private fun publishQueue(context: Application, outDir: File) = safely("publish queue") {
         val pubDir = context.getExternalFilesDir(HealthBridgeContract.DIR_NAME) ?: return@safely
         pubDir.mkdirs()
+        // Publish queue & stats before `done` so readers observing `done` always see complete data.
         val files = arrayOf(
             HealthBridgeContract.QUEUE_FILE_NAME,
             HealthBridgeContract.QUEUE_STATS_FILE_NAME,
@@ -309,7 +767,14 @@ internal object SHealthDumpHook {
         )
         for (name in files) {
             val src = File(outDir, name)
-            if (src.exists()) src.copyTo(File(pubDir, name), overwrite = true)
+            if (!src.exists()) continue
+            val dst = File(pubDir, name)
+            val tmp = File(pubDir, "$name.tmp")
+            src.copyTo(tmp, overwrite = true)
+            if (!tmp.renameTo(dst)) {
+                tmp.copyTo(dst, overwrite = true)
+                tmp.delete()
+            }
         }
         HookLog.i("queue published: ${pubDir.absolutePath}")
     }
@@ -351,6 +816,51 @@ internal object SHealthDumpHook {
             }
         }
         else -> null
+    }
+
+    private fun <T> retryOnDbLocked(label: String, block: () -> T): T {
+        var lastError: Throwable? = null
+        for (attempt in 1..DB_LOCK_MAX_RETRIES) {
+            try {
+                return block()
+            } catch (t: Throwable) {
+                if (!isDbLockedError(t) || attempt == DB_LOCK_MAX_RETRIES) {
+                    throw t
+                }
+                lastError = t
+                val delayMs = DB_LOCK_BASE_DELAY_MS shl (attempt - 1)
+                HookLog.i("$label hit DB lock (attempt $attempt/$DB_LOCK_MAX_RETRIES), retrying in ${delayMs}ms")
+                try {
+                    Thread.sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw t
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("$label failed")
+    }
+
+    private fun isDbLockedError(t: Throwable): Boolean =
+        generateSequence(t) { it.cause?.takeIf { c -> c !== it } }.take(8).any { cause ->
+            cause is SQLiteDatabaseLockedException ||
+                cause.javaClass.simpleName.contains("DatabaseLocked", ignoreCase = true)
+        }
+
+    private fun makeBundle(
+        ok: Boolean,
+        status: String,
+        dumpedAt: String? = null,
+        queueBytes: Long? = null,
+        recordCount: Int? = null,
+        error: String? = null,
+    ): Bundle = Bundle().apply {
+        putBoolean(HealthBridgeContract.BUNDLE_OK, ok)
+        putString(HealthBridgeContract.BUNDLE_STATUS, status)
+        if (dumpedAt != null) putString(HealthBridgeContract.BUNDLE_DUMPED_AT, dumpedAt)
+        if (queueBytes != null) putLong(HealthBridgeContract.BUNDLE_QUEUE_BYTES, queueBytes)
+        if (recordCount != null) putInt(HealthBridgeContract.BUNDLE_RECORD_COUNT, recordCount)
+        if (error != null) putString(HealthBridgeContract.BUNDLE_ERROR, error)
     }
 
     private fun queryLong(db: Any, sql: String): Long? =

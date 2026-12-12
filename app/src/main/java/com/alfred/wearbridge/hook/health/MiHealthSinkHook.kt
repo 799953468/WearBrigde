@@ -1,72 +1,213 @@
 package com.alfred.wearbridge.hook.health
 
 import android.app.Application
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.os.Bundle
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.HealthCategory
 import com.alfred.wearbridge.core.health.HealthQueueCodec
 import com.alfred.wearbridge.core.health.ImportWatermarks
 import com.alfred.wearbridge.core.health.IncrementalFilter
+import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
+import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
+import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
+import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Mi Health (`com.mi.health`) import hook.
+ * Mi Health (`com.mi.health:device`) headless import hook.
  *
- * Reads `watchsleepdnd/queue.json`, runs optional `stageScheme` purging, filters incrementally via
- * [IncrementalFilter], writes each category through [MiHealthRecorderClient], and advances
- * `state.json` watermarks ONLY for categories that succeeded.
+ * Runs exclusively in `com.mi.health:device` — the native owner of `FitnessDatabase`,
+ * `SummarySyncCallback`, `SummarySyncReceiver`, and `DataContentProvider`:
+ * - Hooks `DataContentProvider.call` (`__wearbridge_import__`) so WearBridge can wake/unfreeze
+ *   `:device` and trigger an import headlessly with zero UI Activity launch.
+ * - Preserves `ACTION_IMPORT` broadcast as a fallback trigger.
+ * - Writes incremental records directly in-process via [MiHealthRecorderClient], retries transient
+ *   `SQLiteDatabaseLockedException` with short backoff, advances `state.json` watermarks ONLY for
+ *   categories that succeeded, and refreshes summaries in-process via [MiHealthSummaryPoked].
  */
 internal object MiHealthSinkHook {
+    private const val DATA_CONTENT_PROVIDER_CLASS =
+        "com.xiaomi.fitness.dataprovider.DataContentProvider"
+    private const val PROVIDER_WAIT_TIMEOUT_MS = 15_000L
+    private const val APP_READY_TIMEOUT_MS = 10_000L
+    private const val DB_LOCK_MAX_RETRIES = 3
+    private const val DB_LOCK_BASE_DELAY_MS = 200L
+
+    private val earlyInstalled = AtomicBoolean(false)
+    private val appReady = CountDownLatch(1)
     private val importing = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "WearBridge-MiHealthImport").apply { isDaemon = true }
     }
 
-    fun install(target: HookTarget, application: Application) {
+    @Volatile
+    private var app: Application? = null
+
+    private data class ImportOutcome(
+        val ok: Boolean,
+        val error: String? = null,
+    )
+
+    /**
+     * Installs the `DataContentProvider.call` hook during `onPackageReady` (before
+     * `Application.onCreate()` and `publishContentProviders()`), so a cold-start `content call`
+     * binder thread is intercepted immediately and awaits [appReady] before importing.
+     */
+    fun installEarly(target: HookTarget) {
         if (target.packageName != PackageNames.MI_HEALTH) return
+        if (target.processName != HealthBridgeContract.MI_DEVICE_PROCESS) return
+        if (!earlyInstalled.compareAndSet(false, true)) return
 
-        MiHealthSummaryPoked.registerReceiver(application)
-        if (target.processName != PackageNames.MI_HEALTH) {
-            HookLog.i("Mi Health sink hook installed in ${target.processName} (summary poke only)")
-            return
-        }
-
-        HookDsl.registerExportedReceiver(
-            context = application,
-            action = HealthBridgeContract.ACTION_IMPORT,
-            logLabel = "Mi Health import",
-        ) { _, _ ->
-            HookLog.i("import requested by broadcast")
-            triggerImport(application)
-        }
-        HookLog.i("Mi Health sink hook installed in ${target.processName}")
+        installDataProviderHook(target.classLoader)
+        HookLog.i("Mi Health early provider hook installed in ${target.processName}")
     }
 
-    private fun triggerImport(application: Application) {
-        if (!importing.compareAndSet(false, true)) {
-            HookLog.i("import already running")
+    fun install(target: HookTarget, application: Application) {
+        if (target.packageName != PackageNames.MI_HEALTH) return
+        if (target.processName != HealthBridgeContract.MI_DEVICE_PROCESS) {
+            HookLog.i("Mi Health sink hook skipped in ${target.processName} (device process only)")
             return
         }
-        executor.execute {
+        app = application
+        try {
+            MiHealthSummaryPoked.registerReceiver(application)
+            if (earlyInstalled.compareAndSet(false, true)) {
+                installDataProviderHook(target.classLoader)
+            }
+
+            HookDsl.registerExportedReceiver(
+                context = application,
+                action = HealthBridgeContract.ACTION_IMPORT,
+                logLabel = "Mi Health import",
+            ) { _, _ ->
+                if (!HookConfig.current().miHealthSync) {
+                    HookLog.i("import broadcast ignored (miHealthSync disabled)")
+                    return@registerExportedReceiver
+                }
+                HookLog.i("import requested by broadcast")
+                submitImport(application)
+            }
+            HookLog.i("Mi Health sink hook installed in ${target.processName}")
+        } finally {
+            appReady.countDown()
+        }
+    }
+
+    private fun installDataProviderHook(loader: ClassLoader) {
+        val providerCls = Reflect.loadClassOrNull(DATA_CONTENT_PROVIDER_CLASS, loader) ?: run {
+            HookLog.i("DataContentProvider not found, headless provider hook skipped")
+            return
+        }
+        val callMethod = runOrNull {
+            Reflect.findMethodExact(
+                providerCls,
+                "call",
+                String::class.java,
+                String::class.java,
+                Bundle::class.java,
+            )
+        } ?: run {
+            HookLog.i("DataContentProvider.call(String,String,Bundle) not found")
+            return
+        }
+        safely("hook DataContentProvider.call") {
+            HookRuntime.hook(callMethod).intercept { chain ->
+                val method = chain.args.getOrNull(0) as? String
+                if (method != HealthBridgeContract.METHOD_IMPORT) {
+                    chain.proceed()
+                } else {
+                    HookLog.i("headless import requested via DataContentProvider")
+                    handleProviderImport()
+                }
+            }
+            HookLog.i("DataContentProvider headless import hook installed")
+        }
+    }
+
+    private fun handleProviderImport(): Bundle {
+        val ready = try {
+            appReady.await(APP_READY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        val application = app
+        if (!ready || application == null) {
+            return makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = "Mi Health device application not ready",
+            )
+        }
+        if (!HookConfig.current().miHealthSync) {
+            return makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = "miHealthSync disabled",
+            )
+        }
+        val future = submitImport(application)
+            ?: return makeBundle(ok = false, status = HealthBridgeContract.STATUS_BUSY)
+
+        return try {
+            val outcome: ImportOutcome = future.get(PROVIDER_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                ?: ImportOutcome(ok = false, error = "import task returned null")
+            if (outcome.ok) {
+                makeBundle(ok = true, status = HealthBridgeContract.STATUS_OK)
+            } else {
+                makeBundle(
+                    ok = false,
+                    status = HealthBridgeContract.STATUS_ERROR,
+                    error = outcome.error ?: "import reported failure",
+                )
+            }
+        } catch (_: TimeoutException) {
+            HookLog.i("headless import still running after ${PROVIDER_WAIT_TIMEOUT_MS}ms; returning started")
+            makeBundle(ok = true, status = HealthBridgeContract.STATUS_STARTED)
+        } catch (t: Throwable) {
+            HookLog.e("headless import wait failed", t)
+            makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = t.message ?: t.toString(),
+            )
+        }
+    }
+
+    private fun submitImport(application: Application): Future<ImportOutcome>? {
+        if (!importing.compareAndSet(false, true)) {
+            HookLog.i("import already running")
+            return null
+        }
+        return executor.submit<ImportOutcome> {
             try {
                 val result = importAll(application)
                 writeResult(application, result)
                 HookLog.i("import finished: $result")
+                evaluateOutcome(result)
             } catch (t: Throwable) {
                 HookLog.e("import failed", t)
+                val msg = t.message ?: t.toString()
                 ignoreErrors {
-                    writeResult(application, JSONObject().put("error", t.toString()))
+                    writeResult(application, JSONObject().put("error", msg))
                 }
+                ImportOutcome(ok = false, error = msg)
             } finally {
                 importing.set(false)
             }
@@ -88,8 +229,9 @@ internal object MiHealthSinkHook {
         }
 
         var watermarks = loadWatermarks(application)
+        var writtenOrPurgedCount = 0
 
-        runStep(result, "purgeStages") {
+        writtenOrPurgedCount += runStepCount(result, "purgeStages") {
             val purge = MiHealthStagePurger.purgeIfNeeded(
                 application = application,
                 recorder = recorder,
@@ -106,37 +248,37 @@ internal object MiHealthSinkHook {
         val batch = IncrementalFilter.filter(queue, watermarks, tzOffsetSec)
         val succeeded = LinkedHashSet<HealthCategory>()
 
-        runCategory(result, HealthCategory.SLEEP, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.SLEEP, succeeded) {
             recorder.recordSleep(batch.sleep, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.HR, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.HR, succeeded) {
             recorder.recordHr(batch.hr, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.SPO2, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.SPO2, succeeded) {
             recorder.recordSpo2(batch.spo2, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.STEPS, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.STEPS, succeeded) {
             recorder.recordSteps(batch.steps, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.ACTIVE_STAGES, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.ACTIVE_STAGES, succeeded) {
             recorder.recordActiveStages(batch.activeStages, tzOffsetSec)
         }
-        runStep(result, "stageDays") {
+        writtenOrPurgedCount += runStepCount(result, "stageDays") {
             recorder.recordSteps(batch.stageTouchSteps, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.MH_INTENSITY, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.MH_INTENSITY, succeeded) {
             recorder.recordMhIntensity(batch.mhIntensity, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.VALID_STAND, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.VALID_STAND, succeeded) {
             recorder.recordValidStand(batch.validStand, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.FLOORS, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.FLOORS, succeeded) {
             recorder.recordFloors(batch.floors, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.CALORIES, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.CALORIES, succeeded) {
             recorder.recordCalories(batch.calories, tzOffsetSec)
         }
-        runCategory(result, HealthCategory.STRESS, succeeded) {
+        writtenOrPurgedCount += runCategory(result, HealthCategory.STRESS, succeeded) {
             recorder.recordStress(batch.stress, tzOffsetSec)
         }
 
@@ -148,10 +290,14 @@ internal object MiHealthSinkHook {
         )
         saveWatermarks(application, updatedWatermarks)
 
-        try {
-            result.put("summarySync", MiHealthSummaryPoked.schedulePokes(application))
-        } catch (t: Throwable) {
-            result.put("summarySync", "failed: $t")
+        if (writtenOrPurgedCount > 0 && succeeded.isNotEmpty()) {
+            try {
+                result.put("summarySync", MiHealthSummaryPoked.schedulePokes(application))
+            } catch (t: Throwable) {
+                result.put("summarySync", "failed: $t")
+            }
+        } else {
+            result.put("summarySync", "skipped_no_writes")
         }
 
         result.put("finishedAt", System.currentTimeMillis())
@@ -164,24 +310,84 @@ internal object MiHealthSinkHook {
         category: HealthCategory,
         succeeded: MutableSet<HealthCategory>,
         block: () -> Int,
-    ) {
-        if (runStep(result, category.key, block)) {
+    ): Int {
+        val count = runStep(result, category.key, block)
+        if (count >= 0) {
             succeeded.add(category)
+            return count
+        }
+        return 0
+    }
+
+    private inline fun runStepCount(result: JSONObject, name: String, block: () -> Int): Int =
+        runStep(result, name, block).coerceAtLeast(0)
+
+    /** Executes one import step; returns imported/purged count (>= 0) on success or -1 on failure. */
+    private inline fun runStep(result: JSONObject, name: String, block: () -> Int): Int {
+        var attempt = 1
+        while (true) {
+            try {
+                val count = block()
+                result.put(name, JSONObject().put("ok", true).put("count", count))
+                HookLog.i("$name imported: $count")
+                return count
+            } catch (t: Throwable) {
+                val cause = (t as? InvocationTargetException)?.targetException ?: t
+                if (isDbLockedError(cause) && attempt < DB_LOCK_MAX_RETRIES) {
+                    val delayMs = DB_LOCK_BASE_DELAY_MS shl (attempt - 1)
+                    HookLog.i("$name hit DB lock (attempt $attempt/$DB_LOCK_MAX_RETRIES), retrying in ${delayMs}ms")
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        result.put(name, JSONObject().put("ok", false).put("error", cause.toString()))
+                        return -1
+                    }
+                    attempt++
+                    continue
+                }
+                result.put(name, JSONObject().put("ok", false).put("error", cause.toString()))
+                HookLog.e("$name import failed", cause)
+                return -1
+            }
         }
     }
 
-    private inline fun runStep(result: JSONObject, name: String, block: () -> Int): Boolean =
-        try {
-            val count = block()
-            result.put(name, JSONObject().put("ok", true).put("count", count))
-            HookLog.i("$name imported: $count")
-            true
-        } catch (t: Throwable) {
-            val cause = (t as? InvocationTargetException)?.targetException ?: t
-            result.put(name, JSONObject().put("ok", false).put("error", cause.toString()))
-            HookLog.e("$name import failed", cause)
-            false
+    private fun isDbLockedError(t: Throwable): Boolean =
+        generateSequence(t) { it.cause?.takeIf { c -> c !== it } }.take(8).any { cause ->
+            cause is SQLiteDatabaseLockedException ||
+                cause.javaClass.simpleName.contains("DatabaseLocked", ignoreCase = true)
         }
+
+    private fun evaluateOutcome(result: JSONObject): ImportOutcome {
+        if (result.has("error")) {
+            return ImportOutcome(ok = false, error = result.optString("error"))
+        }
+        val errors = ArrayList<String>()
+        val keys = result.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val step = result.optJSONObject(key)
+            if (step != null && step.has("ok") && !step.optBoolean("ok", true)) {
+                errors.add("$key: ${step.optString("error")}")
+            }
+        }
+        return if (errors.isEmpty()) {
+            ImportOutcome(ok = true)
+        } else {
+            ImportOutcome(ok = false, error = errors.joinToString("; "))
+        }
+    }
+
+    private fun makeBundle(
+        ok: Boolean,
+        status: String,
+        error: String? = null,
+    ): Bundle = Bundle().apply {
+        putBoolean(HealthBridgeContract.BUNDLE_OK, ok)
+        putString(HealthBridgeContract.BUNDLE_STATUS, status)
+        if (error != null) putString(HealthBridgeContract.BUNDLE_ERROR, error)
+    }
 
     private fun loadWatermarks(application: Application): ImportWatermarks {
         val file = File(application.filesDir, HealthBridgeContract.MI_STATE_REL_PATH)

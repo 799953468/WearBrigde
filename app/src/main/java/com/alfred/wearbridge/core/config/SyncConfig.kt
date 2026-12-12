@@ -21,7 +21,7 @@ enum class DndLevel(val filter: Int, val label: String) {
  * Feature switches shared between the companion app and hooked processes via libxposed remote
  * preferences (`PREFS_NAME = "config"`).
  *
- * All 18 preference keys are preserved verbatim for seamless upgrade compatibility.
+ * All 18 legacy preference keys are preserved verbatim for seamless upgrade compatibility.
  */
 data class SyncConfig(
     /** Master switch. When off, no automatic DND switching happens on either side. */
@@ -59,6 +59,10 @@ data class SyncConfig(
     val spayUpdateCheckDisabled: Boolean = true,
     /** Skip Samsung Pay Gear account-token step during provisioning. */
     val spaySkipAccountCheck: Boolean = true,
+    /** Automatically push Samsung Health dumps to Mi Health in the background. */
+    val healthAutoSync: Boolean = true,
+    /** Periodic fallback health sync interval in minutes (0 = event-driven only). */
+    val healthSyncIntervalMin: Int = 60,
 ) {
     /** True when at least one watch -> phone channel is enabled. */
     val anyWatchToPhone: Boolean
@@ -98,6 +102,11 @@ data class SyncConfig(
         .putBoolean(KEY_WEARABLE_REGION_UNLOCK, wearableRegionUnlock)
         .putBoolean(KEY_SPAY_UPDATE_CHECK_DISABLED, spayUpdateCheckDisabled)
         .putBoolean(KEY_SPAY_SKIP_ACCOUNT_CHECK, spaySkipAccountCheck)
+        .putBoolean(KEY_HEALTH_AUTO_SYNC, healthAutoSync)
+        .putInt(
+            KEY_HEALTH_SYNC_INTERVAL_MIN,
+            healthSyncIntervalMin.coerceIn(MIN_HEALTH_SYNC_INTERVAL_MIN, MAX_HEALTH_SYNC_INTERVAL_MIN),
+        )
 
     companion object {
         const val PREFS_NAME = "config"
@@ -120,6 +129,8 @@ data class SyncConfig(
         const val KEY_WEARABLE_REGION_UNLOCK = "wearable_region_unlock"
         const val KEY_SPAY_UPDATE_CHECK_DISABLED = "spay_update_check_disabled"
         const val KEY_SPAY_SKIP_ACCOUNT_CHECK = "spay_skip_account_check"
+        const val KEY_HEALTH_AUTO_SYNC = "health_auto_sync"
+        const val KEY_HEALTH_SYNC_INTERVAL_MIN = "health_sync_interval_min"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -127,11 +138,20 @@ data class SyncConfig(
         const val MAX_OFF_DELAY_MS = 60_000L
         const val MIN_SUPPRESS_WINDOW_MS = 0L
         const val MAX_SUPPRESS_WINDOW_MS = 120_000L
+        const val MIN_HEALTH_SYNC_INTERVAL_MIN = 0
+        const val MAX_HEALTH_SYNC_INTERVAL_MIN = 720
 
         const val TOTAL_UNLOCK_SWITCHES = 7
 
         val OFF_DELAY_CHOICES = longArrayOf(0L, 1500L, 3000L, 5000L, 10_000L)
         val SUPPRESS_WINDOW_CHOICES = longArrayOf(0L, 3_000L, 5_000L, 10_000L, 30_000L)
+        val HEALTH_SYNC_INTERVAL_CHOICES: List<Pair<Int, String>> = listOf(
+            0 to "仅事件触发",
+            30 to "30 分钟",
+            60 to "1 小时",
+            120 to "2 小时",
+            360 to "6 小时",
+        )
 
         private val DEFAULT = SyncConfig()
 
@@ -174,6 +194,11 @@ data class SyncConfig(
                 KEY_SPAY_SKIP_ACCOUNT_CHECK,
                 DEFAULT.spaySkipAccountCheck,
             ),
+            healthAutoSync = prefs.getBoolean(KEY_HEALTH_AUTO_SYNC, DEFAULT.healthAutoSync),
+            healthSyncIntervalMin = prefs.getInt(
+                KEY_HEALTH_SYNC_INTERVAL_MIN,
+                DEFAULT.healthSyncIntervalMin,
+            ).coerceIn(MIN_HEALTH_SYNC_INTERVAL_MIN, MAX_HEALTH_SYNC_INTERVAL_MIN),
         )
     }
 }

@@ -41,4 +41,52 @@ object HealthBridgeContract {
 
     /** Active stage algorithm version; bumping triggers Mi Health to purge and re-import stages. */
     const val STAGE_SCHEME = 2
+
+    // --- Headless background auto-sync ---
+
+    const val SHEALTH_REMOTE_PROCESS = "${PackageNames.SHEALTH}:remote"
+    const val MI_DEVICE_PROCESS = "${PackageNames.MI_HEALTH}:device"
+
+    const val SHEALTH_SLEEP_PROVIDER_URI = "content://com.sec.android.app.shealth.sleepprovider"
+    const val METHOD_DUMP = "__wearbridge_dump__"
+    const val DUMP_MODE_QUEUE = "queue"
+    const val DUMP_MODE_FULL = "full"
+
+    const val MI_MAIN_PROVIDER_URI = "content://com.mi.health.provider.main"
+    const val METHOD_IMPORT = "__wearbridge_import__"
+
+    const val BUNDLE_OK = "ok"
+    const val BUNDLE_STATUS = "status"
+    const val BUNDLE_DUMPED_AT = "dumped_at"
+    const val BUNDLE_QUEUE_BYTES = "queue_bytes"
+    const val BUNDLE_RECORD_COUNT = "record_count"
+    const val BUNDLE_ERROR = "error"
+
+    const val STATUS_OK = "ok"
+    const val STATUS_STARTED = "started"
+    const val STATUS_BUSY = "busy"
+    const val STATUS_KEY_LOCKED = "key_locked_needs_ui"
+    const val STATUS_ERROR = "error"
+
+    const val ACTION_HEALTH_DUMP_READY = "${PackageNames.MODULE}.ACTION_HEALTH_DUMP_READY"
+    const val EXTRA_DUMPED_AT = "dumped_at"
+    const val EXTRA_QUEUE_BYTES = "queue_bytes"
+    const val EXTRA_RECORD_COUNT = "record_count"
+    const val EXTRA_AUTO = "auto"
+    const val EXTRA_DUMP_MODE = "dump_mode"
+
+    val TRACKED_SHEALTH_TYPES: Set<String> = setOf(
+        "com.samsung.health.sleep",
+        "com.samsung.health.sleep_stage",
+        "com.samsung.health.heart_rate",
+        "com.samsung.health.oxygen_saturation",
+        "com.samsung.health.step_count",
+        "com.samsung.health.respiratory_rate",
+        "com.samsung.health.hrv",
+        "com.samsung.shealth.stress",
+        "com.samsung.shealth.activity.day_summary",
+    )
+
+    const val AUTO_DUMP_DEBOUNCE_MS = 45_000L
+    const val AUTO_DUMP_COOLDOWN_MS = 120_000L
 }

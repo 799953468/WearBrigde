@@ -4,6 +4,7 @@ import android.content.Context
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
+import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.SystemGateway
@@ -27,15 +28,22 @@ class AppContainer(
     val configRepository: ConfigRepository = ConfigRepository(appContext)
     val eventLogStore: EventLogStore = EventLogStore(appContext)
     val syncStatusStore: SyncStatusStore = SyncStatusStore(appContext)
+    val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
     val bridgeEventProcessor: BridgeEventProcessor = BridgeEventProcessor(
         configRepository = configRepository,
         syncStatusStore = syncStatusStore,
         eventLogStore = eventLogStore,
+        healthSyncScheduler = healthSyncScheduler,
     )
     val environmentRepository: EnvironmentRepository = EnvironmentRepository(
         context = appContext,
         gateway = systemGateway,
     )
-    val healthBridgeRepository: HealthBridgeRepository = HealthBridgeRepository(shell)
+    val healthBridgeRepository: HealthBridgeRepository = HealthBridgeRepository(
+        context = appContext,
+        shell = shell,
+        configRepository = configRepository,
+        eventLogStore = eventLogStore,
+    )
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
 }

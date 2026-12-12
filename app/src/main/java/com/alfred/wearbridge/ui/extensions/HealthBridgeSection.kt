@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,12 +23,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.ChoiceChipsRow
+import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -45,6 +52,9 @@ import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val QueueCategoryLabels = mapOf(
     "sleep" to "睡眠",
@@ -59,11 +69,24 @@ private val QueueCategoryLabels = mapOf(
     "stress" to "压力",
 )
 
+private val HealthSyncIntervalOptions = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.map { (minutes, label) ->
+    ChoiceOption(minutes, label)
+}
+
+private val autoSyncTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+private data class PipelineModeBadge(
+    val label: String,
+    val contentColor: Color,
+    val containerColor: Color,
+    val dotColor: Color?,
+)
+
 /**
  * Samsung Health → Mi Health data bridge studio:
- * - Visual 3-node pipeline card
- * - Master export switch + 2-step manual dump & import stepper
- * - Inspectable queue & dump telemetry console (surfaces previously unused HealthBridgeState!)
+ * - Visual 3-node pipeline card with live mode pill and last auto-sync status footer
+ * - Background headless auto-sync switches, fallback interval chips, 1-tap silent sync, and diagnostic tools
+ * - Inspectable queue & dump telemetry console
  */
 @Composable
 fun HealthBridgeSection(
@@ -80,6 +103,28 @@ fun HealthBridgeSection(
     val rootHint = if (rootOk) null else "需要 Root 权限"
     var showRawConsole by remember { mutableStateOf(false) }
 
+    val modeBadge = when {
+        config.miHealthSync && config.healthAutoSync -> PipelineModeBadge(
+            label = "自动静默同步",
+            contentColor = colors.bridgeActive,
+            containerColor = colors.bridgeActiveContainer,
+            dotColor = colors.bridgeActive,
+        )
+        config.miHealthSync -> PipelineModeBadge(
+            label = "仅手动模式",
+            contentColor = colors.healthAccent,
+            containerColor = colors.healthAccentContainer,
+            dotColor = colors.healthAccent,
+        )
+        else -> PipelineModeBadge(
+            label = "未开启",
+            contentColor = colors.inkTertiary,
+            containerColor = colors.well,
+            dotColor = null,
+        )
+    }
+    val importStatus = health.lastImportOk ?: health.lastAutoSyncOk
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -87,10 +132,10 @@ fun HealthBridgeSection(
         // Visual pipeline banner
         SurfaceCard(
             contentPadding = PaddingValues(16.dp),
-            borderColor = if (config.miHealthSync) {
-                colors.healthAccent.copy(alpha = 0.3f)
-            } else {
-                colors.cardBorder
+            borderColor = when {
+                config.miHealthSync && config.healthAutoSync -> colors.bridgeActive.copy(alpha = 0.32f)
+                config.miHealthSync -> colors.healthAccent.copy(alpha = 0.3f)
+                else -> colors.cardBorder
             },
         ) {
             Row(
@@ -104,10 +149,10 @@ fun HealthBridgeSection(
                     color = colors.inkPrimary,
                 )
                 StatusPill(
-                    text = if (config.miHealthSync) "桥接已开启" else "已关闭",
-                    contentColor = if (config.miHealthSync) colors.healthAccent else colors.inkTertiary,
-                    containerColor = if (config.miHealthSync) colors.healthAccentContainer else colors.well,
-                    dotColor = if (config.miHealthSync) colors.healthAccent else null,
+                    text = modeBadge.label,
+                    contentColor = modeBadge.contentColor,
+                    containerColor = modeBadge.containerColor,
+                    dotColor = modeBadge.dotColor,
                 )
             }
 
@@ -146,50 +191,113 @@ fun HealthBridgeSection(
                 )
                 PipelineNode(
                     title = "小米健康",
-                    detail = when (health.lastImportOk) {
+                    detail = when (importStatus) {
                         true -> "已写入"
                         false -> "写入异常"
                         null -> "待导入"
                     },
-                    active = health.lastImportOk == true,
+                    active = importStatus == true,
                 )
+            }
+
+            if (health.lastAutoSyncAt > 0L) {
+                val statusTint = when (health.lastAutoSyncOk) {
+                    true -> colors.bridgeActive
+                    false -> colors.danger
+                    null -> colors.inkSecondary
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(statusTint, CircleShape),
+                    )
+                    Text(
+                        text = formatAutoSyncTime(health.lastAutoSyncAt),
+                        style = type.monoMeta,
+                        color = statusTint,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = health.lastAutoSyncSummary?.takeIf { it.isNotBlank() }
+                            ?: if (health.lastAutoSyncOk == false) "后台静默同步异常" else "已完成后台静默同步",
+                        modifier = Modifier.weight(1f),
+                        style = type.caption,
+                        color = statusTint,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
-        // Control switch & 2-step manual pipeline stepper
+        // Background Auto-Sync & Sync Controls Card
         Column {
-            SectionHeader(title = "导出与导入步骤")
+            SectionHeader(title = "后台静默同步与控制")
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
                 SwitchPreference(
-                    title = "启用三星健康数据导出",
-                    summary = "三星健康打开数据库时自动导出手表健康数据，供写入小米运动健康",
+                    title = "启用三星健康健康桥接",
+                    summary = "通过 Hook 采集三星健康手表数据并同步到小米运动健康",
                     checked = config.miHealthSync,
                     onCheckedChange = { v ->
                         onAction(AppUiAction.UpdateConfig { it.copy(miHealthSync = v) })
                     },
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
-                ArrowPreference(
-                    title = "第 1 步 · 导出手表健康数据",
-                    summary = rootHint ?: if (!config.miHealthSync) {
-                        "请先开启上方导出开关"
-                    } else {
-                        health.lastDumpAt?.let { "上次导出：$it · 点按重新导出（Root）" }
-                            ?: "广播并启动三星健康触发一次完整导出（Root）"
+                SwitchPreference(
+                    title = "后台自动静默同步",
+                    summary = "手表同步到三星健康后自动后台写入小米运动健康，全程不切前台",
+                    checked = config.healthAutoSync,
+                    enabled = config.miHealthSync,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(healthAutoSync = v) })
                     },
-                    enabled = canRoot && config.miHealthSync,
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                ChoiceChipsRow(
+                    title = "定时兜底周期",
+                    summary = "事件监听已自动触发，定时周期用于防止进程被杀后漏同步",
+                    options = HealthSyncIntervalOptions,
+                    selected = config.healthSyncIntervalMin,
+                    enabled = config.miHealthSync && config.healthAutoSync,
+                    accentColor = colors.healthAccent,
+                    onSelect = { minutes ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(healthSyncIntervalMin = minutes) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                ArrowPreference(
+                    title = "立即静默同步",
+                    summary = rootHint ?: "后台无打扰完成增量导出并写入小米运动健康",
+                    enabled = canRoot,
+                    onClick = { onAction(AppUiAction.RunHealthSyncNow) },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                Text(
+                    text = "手动与诊断工具",
+                    style = type.caption,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                )
+                ArrowPreference(
+                    title = "完整导出诊断数据",
+                    summary = rootHint ?: "无头导出全部数据表 JSONL 与队列，供排查使用",
+                    enabled = canRoot,
                     onClick = { onAction(AppUiAction.RequestHealthDump) },
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
                 ArrowPreference(
-                    title = "第 2 步 · 写入小米运动健康",
-                    summary = rootHint ?: if (!config.miHealthSync) {
-                        "请先开启上方导出开关"
-                    } else {
-                        "将最近导出的增量队列推送并写入小米运动健康（Root）"
-                    },
-                    enabled = canRoot && config.miHealthSync,
+                    title = "重新推送队列到小米健康",
+                    summary = rootHint ?: "无头唤醒小米健康后台进程并导入当前队列",
+                    enabled = canRoot,
                     onClick = { onAction(AppUiAction.PushToMiHealth) },
                 )
             }
@@ -222,7 +330,7 @@ fun HealthBridgeSection(
                     )
                 } else if (!health.hasDump && health.queueCounts.isEmpty() && health.lastImportResult == null) {
                     Text(
-                        text = "尚未检测到导出结果。完成第 1 步导出后点按「刷新」即可查看各维度记录数与写入结果。",
+                        text = "尚未检测到导出结果。执行「立即静默同步」或等待后台自动同步后，点按「刷新」即可查看各维度记录数与写入结果。",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
                     )
@@ -307,12 +415,17 @@ fun HealthBridgeSection(
         }
 
         InlineCallout(
-            text = "LSPosed 作用域需勾选 ${PackageNames.SHEALTH} 与 ${PackageNames.MI_HEALTH}；先完成第 1 步导出再执行写入。",
+            text = "LSPosed 作用域需勾选 ${PackageNames.SHEALTH} 与 ${PackageNames.MI_HEALTH}；开启后台自动静默同步后，手表数据同步到三星健康时会自动在后台写入小米运动健康。",
             tone = CalloutTone.INFO,
             icon = MiuixIcons.Info,
         )
     }
 }
+
+private fun formatAutoSyncTime(epochMs: Long): String =
+    autoSyncTimeFormatter.format(
+        Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
+    )
 
 @Composable
 private fun PipelineNode(

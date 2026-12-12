@@ -50,11 +50,13 @@ class HookEntry : XposedModule() {
             }
             // Must cover every host process, so do not gate on isFirstPackage.
             PackageNames.SPAY_GEAR -> afterAppCreate(target) { installPayGear(target) }
-            PackageNames.SHEALTH -> afterAppCreate(target) { app -> installSHealth(target, app) }
+            PackageNames.SHEALTH -> {
+                safely("SHealth dump early") { SHealthDumpHook.installEarly(target) }
+                afterAppCreate(target) { app -> installSHealth(target, app) }
+            }
             PackageNames.MI_HEALTH -> {
-                if (HookConfig.current().miHealthSync) {
-                    afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
-                }
+                safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
+                afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
             }
         }
     }
@@ -124,11 +126,11 @@ class HookEntry : XposedModule() {
 
     private fun installSHealth(target: HookTarget, app: Application) {
         val config = HookConfig.current()
-        if (config.miHealthSync) {
-            safely("SHealth dump") { SHealthDumpHook.install(target, app) }
-        }
         if (config.shealthRegionUnlock) {
             safely("SHealth region") { SHealthRegionHook.install(target) }
         }
+        // Always install SHealthDumpHook (scopes itself to :remote) so toggling miHealthSync or
+        // healthAutoSync takes effect live without force-stopping Samsung Health.
+        safely("SHealth dump") { SHealthDumpHook.install(target, app) }
     }
 }

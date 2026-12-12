@@ -4,12 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import com.alfred.wearbridge.core.contract.BridgeActions
+import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.contract.TriState
 import com.alfred.wearbridge.core.dnd.DndApplyResult
 import com.alfred.wearbridge.core.dnd.DndController
 import com.alfred.wearbridge.data.config.ConfigRepository
+import com.alfred.wearbridge.data.health.HealthSyncScheduler
 
 /**
  * Processes explicit IPC broadcasts received by `BridgeReceiver` from hooked processes or debug
@@ -19,13 +21,23 @@ class BridgeEventProcessor(
     private val configRepository: ConfigRepository,
     private val syncStatusStore: SyncStatusStore,
     private val eventLogStore: EventLogStore,
+    private val healthSyncScheduler: HealthSyncScheduler? = null,
 ) {
 
     fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             BridgeActions.SLEEP_CHANGED -> onFallbackSleepChanged(context, intent)
             BridgeActions.EVENT -> onHookEvent(context, intent)
+            HealthBridgeContract.ACTION_HEALTH_DUMP_READY -> onHealthDumpReady(intent)
         }
+    }
+
+    /** Schedules an asynchronous background push to Mi Health when auto-sync is enabled. */
+    fun onHealthDumpReady(intent: Intent) {
+        val config = configRepository.currentSyncConfig()
+        if (!config.miHealthSync || !config.healthAutoSync) return
+        val dumpedAt = intent.getStringExtra(HealthBridgeContract.EXTRA_DUMPED_AT)
+        healthSyncScheduler?.scheduleHandoff(dumpedAt)
     }
 
     /** Fallback DND path when the watch plugin lacks notification policy access (or debug sim). */

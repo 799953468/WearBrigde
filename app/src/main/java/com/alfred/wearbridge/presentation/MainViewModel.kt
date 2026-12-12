@@ -48,11 +48,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val syncStatusStore = container.syncStatusStore
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
+    private val healthSyncScheduler = container.healthSyncScheduler
     private val updateRepository = container.updateRepository
     private val systemGateway = container.systemGateway
 
     private val _environment = MutableStateFlow(EnvironmentState())
-    private val _healthBridge = MutableStateFlow(HealthBridgeState())
+    private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
     private val _update = MutableStateFlow(UpdateState())
     private val _busyTask = MutableStateFlow<String?>(null)
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
@@ -124,6 +125,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             syncStatus = syncStatusStore.status.value,
             weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(syncStatusStore.dailyBuckets.value),
             events = eventLogStore.events.value,
+            healthBridge = _healthBridge.value,
         ),
     )
 
@@ -136,7 +138,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RefreshEnvironment -> refreshEnvironment()
             AppUiAction.CompleteOnboarding -> configRepository.setOnboarded(true)
             is AppUiAction.SetThemeMode -> configRepository.setThemeMode(action.mode)
-            is AppUiAction.UpdateConfig -> configRepository.updateConfig(action.transform)
+            is AppUiAction.UpdateConfig -> {
+                configRepository.updateConfig(action.transform)
+                healthSyncScheduler.syncPeriodicSchedule(configRepository.syncConfig.value)
+            }
             is AppUiAction.FixCheckItem -> fixCheckItem(action.item)
 
             AppUiAction.FixAllWithRoot -> runRootAction(
@@ -206,6 +211,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             AppUiAction.RefreshHealthSummary -> refreshHealthSummary()
+            AppUiAction.RunHealthSyncNow -> runHealthSyncNow()
             AppUiAction.RequestHealthDump -> runHealthDump()
             AppUiAction.PushToMiHealth -> runHealthPush()
 
@@ -286,12 +292,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun runHealthSyncNow() {
+        if (_busyTask.value != null) return
+        _busyTask.value = "静默同步健康数据..."
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                healthBridgeRepository.runSilentSync(
+                    trigger = "manual_silent",
+                    skipDump = false,
+                )
+            }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure("静默同步健康数据", result.detail)
+            }
+            refreshHealthSummary()
+        }
+    }
+
     private fun runHealthDump() {
         if (_busyTask.value != null) return
         val title = "导出手表健康数据"
         _busyTask.value = title
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { healthBridgeRepository.requestDump() }
+            val result = withContext(Dispatchers.IO) { healthBridgeRepository.requestDump(fullDump = true) }
             _busyTask.value = null
             if (result.ok) {
                 emitMessage(result.summary)

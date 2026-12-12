@@ -15,7 +15,7 @@ class SyncConfigTest {
     }
 
     @Test
-    fun writeThenReadRoundTripsAllEighteenFields() {
+    fun writeThenReadRoundTripsAllFields() {
         val config = SyncConfig(
             syncEnabled = false,
             sleepToDnd = false,
@@ -35,6 +35,8 @@ class SyncConfigTest {
             wearableRegionUnlock = false,
             spayUpdateCheckDisabled = false,
             spaySkipAccountCheck = false,
+            healthAutoSync = false,
+            healthSyncIntervalMin = 120,
         )
         val prefs = FakePrefs()
         config.writeTo(prefs.edit()).apply()
@@ -47,19 +49,47 @@ class SyncConfigTest {
         prefs.edit()
             .putLong(SyncConfig.KEY_OFF_DELAY_MS, 999_999L)
             .putLong(SyncConfig.KEY_SUPPRESS_WINDOW_MS, -5L)
+            .putInt(SyncConfig.KEY_HEALTH_SYNC_INTERVAL_MIN, 9_999)
             .apply()
         val config = SyncConfig.from(prefs)
         assertEquals(SyncConfig.MAX_OFF_DELAY_MS, config.offDelayMs)
         assertEquals(SyncConfig.MIN_SUPPRESS_WINDOW_MS, config.suppressWindowMs)
+        assertEquals(SyncConfig.MAX_HEALTH_SYNC_INTERVAL_MIN, config.healthSyncIntervalMin)
+
+        val negativeIntervalPrefs = FakePrefs()
+        negativeIntervalPrefs.edit()
+            .putInt(SyncConfig.KEY_HEALTH_SYNC_INTERVAL_MIN, -15)
+            .apply()
+        assertEquals(
+            SyncConfig.MIN_HEALTH_SYNC_INTERVAL_MIN,
+            SyncConfig.from(negativeIntervalPrefs).healthSyncIntervalMin,
+        )
 
         val outPrefs = FakePrefs()
-        SyncConfig(offDelayMs = -100L, suppressWindowMs = 500_000L)
+        SyncConfig(
+            offDelayMs = -100L,
+            suppressWindowMs = 500_000L,
+            healthSyncIntervalMin = -30,
+        )
             .writeTo(outPrefs.edit())
             .apply()
         assertEquals(SyncConfig.MIN_OFF_DELAY_MS, outPrefs.getLong(SyncConfig.KEY_OFF_DELAY_MS, -1L))
         assertEquals(
             SyncConfig.MAX_SUPPRESS_WINDOW_MS,
             outPrefs.getLong(SyncConfig.KEY_SUPPRESS_WINDOW_MS, -1L),
+        )
+        assertEquals(
+            SyncConfig.MIN_HEALTH_SYNC_INTERVAL_MIN,
+            outPrefs.getInt(SyncConfig.KEY_HEALTH_SYNC_INTERVAL_MIN, -1),
+        )
+
+        val maxOutPrefs = FakePrefs()
+        SyncConfig(healthSyncIntervalMin = 1_440)
+            .writeTo(maxOutPrefs.edit())
+            .apply()
+        assertEquals(
+            SyncConfig.MAX_HEALTH_SYNC_INTERVAL_MIN,
+            maxOutPrefs.getInt(SyncConfig.KEY_HEALTH_SYNC_INTERVAL_MIN, -1),
         )
     }
 
@@ -76,6 +106,17 @@ class SyncConfigTest {
         val defaults = SyncConfig()
         assertTrue(defaults.offDelayMs in SyncConfig.OFF_DELAY_CHOICES)
         assertTrue(defaults.suppressWindowMs in SyncConfig.SUPPRESS_WINDOW_CHOICES)
+        assertTrue(defaults.healthAutoSync)
+        assertEquals(60, defaults.healthSyncIntervalMin)
+        val intervalMinutes = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.map { it.first }
+        assertEquals(listOf(0, 30, 60, 120, 360), intervalMinutes)
+        assertTrue(defaults.healthSyncIntervalMin in intervalMinutes)
+        assertTrue(
+            intervalMinutes.all {
+                it in SyncConfig.MIN_HEALTH_SYNC_INTERVAL_MIN..SyncConfig.MAX_HEALTH_SYNC_INTERVAL_MIN
+            },
+        )
+        assertTrue(SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.all { it.second.isNotBlank() })
     }
 
     @Test

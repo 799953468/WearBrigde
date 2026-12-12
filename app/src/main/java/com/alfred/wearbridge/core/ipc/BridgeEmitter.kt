@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import com.alfred.wearbridge.core.contract.BridgeActions
+import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 
@@ -52,6 +53,25 @@ object BridgeEmitter {
             }
             putExtra(BridgeActions.EXTRA_TIME, System.currentTimeMillis())
             fill()
+        }
+    }
+
+    /** Notifies the companion app that Samsung Health `:remote` finished writing a fresh dump. */
+    fun sendHealthDumpReady(
+        ctx: Context,
+        dumpedAt: String,
+        queueBytes: Long,
+        recordCount: Int,
+        auto: Boolean,
+        mode: String,
+    ) {
+        send(ctx, HealthBridgeContract.ACTION_HEALTH_DUMP_READY) {
+            setPackage(PackageNames.MODULE)
+            putExtra(HealthBridgeContract.EXTRA_DUMPED_AT, dumpedAt)
+            putExtra(HealthBridgeContract.EXTRA_QUEUE_BYTES, queueBytes)
+            putExtra(HealthBridgeContract.EXTRA_RECORD_COUNT, recordCount)
+            putExtra(HealthBridgeContract.EXTRA_AUTO, auto)
+            putExtra(HealthBridgeContract.EXTRA_DUMP_MODE, mode)
         }
     }
 }

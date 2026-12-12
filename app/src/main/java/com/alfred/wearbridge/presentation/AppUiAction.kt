@@ -34,6 +34,7 @@ sealed interface AppUiAction {
 
     // Samsung Health -> Mi Health bridge actions
     data object RefreshHealthSummary : AppUiAction
+    data object RunHealthSyncNow : AppUiAction
     data object RequestHealthDump : AppUiAction
     data object PushToMiHealth : AppUiAction
 
