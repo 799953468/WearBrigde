@@ -2,19 +2,32 @@ package com.alfred.wearbridge.hook
 
 import android.app.Application
 import com.alfred.wearbridge.core.ModuleStatus
-import com.alfred.wearbridge.core.Pkg
-import com.alfred.wearbridge.extra.MiHealthSinkHook
-import com.alfred.wearbridge.extra.SHealthDumpHook
-import com.alfred.wearbridge.extra.SHealthRegionHook
-import com.alfred.wearbridge.extra.ShmRegionHook
-import com.alfred.wearbridge.extra.WatchStatusVendorHook
-import com.alfred.wearbridge.extra.WearableUnlockHook
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.dnd.ReverseDndHook
+import com.alfred.wearbridge.hook.dnd.SleepSignalHook
+import com.alfred.wearbridge.hook.health.MiHealthSinkHook
+import com.alfred.wearbridge.hook.health.SHealthDumpHook
+import com.alfred.wearbridge.hook.runtime.HookConfig
+import com.alfred.wearbridge.hook.runtime.HookLog
+import com.alfred.wearbridge.hook.runtime.HookRuntime
+import com.alfred.wearbridge.hook.runtime.HookTarget
+import com.alfred.wearbridge.hook.runtime.Reflect
+import com.alfred.wearbridge.hook.runtime.safely
+import com.alfred.wearbridge.hook.unlock.SHealthRegionHook
+import com.alfred.wearbridge.hook.unlock.SamsungPayGearHook
+import com.alfred.wearbridge.hook.unlock.ShmRegionHook
+import com.alfred.wearbridge.hook.unlock.WatchVendorSpoofHook
+import com.alfred.wearbridge.hook.unlock.WearableDeviceHook
+import com.alfred.wearbridge.hook.unlock.WearableRegionHook
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** libxposed entry point (META-INF/xposed/java_init.list). */
+/**
+ * libxposed API 102 entry point declared in `META-INF/xposed/java_init.list`.
+ * Must keep the exact class name `com.alfred.wearbridge.hook.HookEntry`.
+ */
 class HookEntry : XposedModule() {
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
@@ -23,54 +36,37 @@ class HookEntry : XposedModule() {
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
-        val target = HookTarget(param.packageName, HookRuntime.processName, param.classLoader)
+        val target = HookTarget(
+            packageName = param.packageName,
+            processName = HookRuntime.processName,
+            classLoader = param.classLoader,
+        )
         when (param.packageName) {
-            Pkg.MODULE -> hookSelf(target)
-            Pkg.PLUGIN, Pkg.SHM ->
-                if (param.isFirstPackage) afterAppCreate(target) { installSamsung(target, it) }
-            // The next two must cover every host process, so do not restrict to isFirstPackage
-            Pkg.SPAY_GEAR ->
-                afterAppCreate(target) {
-                    val config = HookConfig.current()
-                    if (config.wearableDeviceUnlock) {
-                        safely("pay gear device") { WearableUnlockHook.installPayGear(target) }
-                    }
-                    if (config.spayUpdateCheckDisabled) {
-                        safely("pay gear update") {
-                            WearableUnlockHook.installPayGearUpdateCheck(target)
-                        }
-                    }
-                    if (config.spaySkipAccountCheck) {
-                        safely("pay gear account") {
-                            WearableUnlockHook.installPayGearAccountSkip(target)
-                        }
-                    }
+            PackageNames.MODULE -> hookSelf(target)
+            PackageNames.PLUGIN, PackageNames.SHM -> {
+                if (param.isFirstPackage) {
+                    afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }
-            Pkg.SHEALTH ->
-                afterAppCreate(target) { app ->
-                    val config = HookConfig.current()
-                    if (config.miHealthSync) {
-                        safely("SHealth dump") { SHealthDumpHook.install(target, app) }
-                    }
-                    if (config.shealthRegionUnlock) {
-                        safely("SHealth region") { SHealthRegionHook.install(target) }
-                    }
-                }
-            Pkg.MI_HEALTH ->
+            }
+            // Must cover every host process, so do not gate on isFirstPackage.
+            PackageNames.SPAY_GEAR -> afterAppCreate(target) { installPayGear(target) }
+            PackageNames.SHEALTH -> afterAppCreate(target) { app -> installSHealth(target, app) }
+            PackageNames.MI_HEALTH -> {
                 if (HookConfig.current().miHealthSync) {
-                    afterAppCreate(target) { MiHealthSinkHook.install(target, it) }
+                    afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
                 }
+            }
         }
     }
 
-    /** Lets the module app know it has been loaded by the framework. */
+    /** Self-hooks ModuleStatus when the companion app itself is ticked in LSPosed scope. */
     private fun hookSelf(target: HookTarget) = safely("hook self") {
         val cls = Reflect.loadClass(ModuleStatus::class.java.name, target.classLoader)
         HookRuntime.hook(Reflect.findMethodExact(cls, "isActive")).intercept { true }
         HookRuntime.hook(Reflect.findMethodExact(cls, "apiVersion")).intercept { getApiVersion() }
     }
 
-    /** Waits until the host Application is created and Context is available, then installs hooks (once). */
+    /** Waits until the host Application is created and Context is valid, then installs hooks once. */
     private fun afterAppCreate(target: HookTarget, install: (Application) -> Unit) {
         val done = AtomicBoolean(false)
         val onCreate = Application::class.java.getDeclaredMethod("onCreate")
@@ -86,28 +82,53 @@ class HookEntry : XposedModule() {
         }
     }
 
-    private fun installSamsung(target: HookTarget, app: Application) {
+    private fun installPluginOrShm(target: HookTarget, app: Application) {
         val config = HookConfig.current()
         HookLog.i("config: $config")
-        if (target.packageName == Pkg.SHM) {
+
+        if (target.packageName == PackageNames.SHM) {
             if (config.shmRegionUnlock) {
                 safely("SHM") { ShmRegionHook.install(target) }
             }
             return
         }
+
         safely("sleep signal") { SleepSignalHook.install(target, app) }
         if (config.wearableDeviceUnlock) {
-            safely("wearable device") { WearableUnlockHook.installDevice(target) }
+            safely("wearable device") { WearableDeviceHook.install(target) }
         }
         if (config.wearableRegionUnlock) {
-            safely("wearable region") { WearableUnlockHook.installRegion(target) }
+            safely("wearable region") { WearableRegionHook.install(target) }
         }
-        // Reverse sync only relies on SettingsCompanion in the plugin's main process
+        // Reverse sync and vendor spoof only run inside the plugin's main process.
         if (target.processName == target.packageName) {
             safely("reverse DND") { ReverseDndHook.install(target, app) }
             if (config.watchVendorSpoof) {
-                safely("vendor") { WatchStatusVendorHook.install(target) }
+                safely("vendor") { WatchVendorSpoofHook.install(target) }
             }
+        }
+    }
+
+    private fun installPayGear(target: HookTarget) {
+        val config = HookConfig.current()
+        if (config.wearableDeviceUnlock) {
+            safely("pay gear device") { SamsungPayGearHook.installDeviceUnlock(target) }
+        }
+        if (config.spayUpdateCheckDisabled) {
+            safely("pay gear update") { SamsungPayGearHook.installUpdateCheckBypass(target) }
+        }
+        if (config.spaySkipAccountCheck) {
+            safely("pay gear account") { SamsungPayGearHook.installAccountSkip(target) }
+        }
+    }
+
+    private fun installSHealth(target: HookTarget, app: Application) {
+        val config = HookConfig.current()
+        if (config.miHealthSync) {
+            safely("SHealth dump") { SHealthDumpHook.install(target, app) }
+        }
+        if (config.shealthRegionUnlock) {
+            safely("SHealth region") { SHealthRegionHook.install(target) }
         }
     }
 }

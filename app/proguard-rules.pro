@@ -4,9 +4,8 @@
 # The service provider and its AIDL interfaces are looked up by name and by binder descriptor.
 -keep class io.github.libxposed.service.** { *; }
 
-# The entry class is listed in META-INF/xposed/java_init.list; hook code runs in the host process.
+# The entry class is listed in META-INF/xposed/java_init.list; all hook code runs in host processes.
 -keep class com.alfred.wearbridge.hook.** { *; }
--keep class com.alfred.wearbridge.extra.** { *; }
 
 # Keep the entry list in sync if R8 ever renames the class.
 -adaptresourcefilecontents META-INF/xposed/java_init.list

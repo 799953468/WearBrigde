@@ -1,12 +1,24 @@
 package com.alfred.wearbridge
 
 import android.app.Application
-import com.alfred.wearbridge.data.RemoteConfig
+import android.content.Context
+import com.alfred.wearbridge.data.AppContainer
+import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 
-/** Starts the framework-service listener that mirrors config changes to the hook processes. */
+/** Initializes the manual DI container and mirrors config changes to hooked processes. */
 class WearBridgeApp : Application() {
+
+    lateinit var container: AppContainer
+        private set
+
     override fun onCreate() {
         super.onCreate()
-        RemoteConfig.start(this)
+        container = AppContainer(this)
+        RemoteConfigPublisher.start(this)
+    }
+
+    companion object {
+        fun from(context: Context): AppContainer =
+            (context.applicationContext as WearBridgeApp).container
     }
 }

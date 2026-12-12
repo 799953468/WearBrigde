@@ -1,0 +1,190 @@
+package com.alfred.wearbridge.ui.extensions
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.ConfirmDialog
+import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.SectionHeader
+import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+
+/**
+ * Unlock & spoof suite grouped by target host app:
+ * 1. Galaxy Wearable & Watch Plugin
+ * 2. Samsung Health & Samsung Health Monitor
+ * 3. Samsung Pay / Smart Card (Gear) + database repair tool
+ */
+@Composable
+fun UnlockSuiteSection(
+    state: AppUiState,
+    onAction: (AppUiAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val config = state.config
+    val rootOk = state.isRootGranted
+    val canRoot = state.canRunRoot
+    var showRepairConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Group 1: Galaxy Wearable & Watch Plugin
+        Column {
+            SectionHeader(
+                title = "Galaxy Wearable 与手表插件",
+                subtitle = PackageNames.PLUGIN,
+            )
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                SwitchPreference(
+                    title = "手表端厂商伪装",
+                    summary = "向手表报告为三星手机，避免手表端提示需要三星设备",
+                    checked = config.watchVendorSpoof,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(watchVendorSpoof = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                SwitchPreference(
+                    title = "三星智能穿戴设备解锁",
+                    summary = "按三星手机逻辑运行，并解锁手表端钱包与智能卡入口",
+                    checked = config.wearableDeviceUnlock,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(wearableDeviceUnlock = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                SwitchPreference(
+                    title = "三星智能穿戴地区解锁",
+                    summary = "按非中国机型处理，表盘与商店走全球内容",
+                    checked = config.wearableRegionUnlock,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(wearableRegionUnlock = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                ArrowPreference(
+                    title = "重启手表插件并拉起 Wearable",
+                    summary = if (rootOk) "让厂商伪装与穿戴解锁立即生效（Root）" else "需要 Root 权限",
+                    enabled = canRoot,
+                    onClick = { onAction(AppUiAction.RestartPlugin) },
+                )
+            }
+        }
+
+        // Group 2: Samsung Health & SHM
+        Column {
+            SectionHeader(
+                title = "三星健康与健康监测器",
+                subtitle = "${PackageNames.SHEALTH} · ${PackageNames.SHM}",
+            )
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                SwitchPreference(
+                    title = "三星健康监测器地区解锁",
+                    summary = "绕过地区限制，让 ECG / 血压监测可用；重新打开 SHM 后生效",
+                    checked = config.shmRegionUnlock,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(shmRegionUnlock = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                SwitchPreference(
+                    title = "三星健康地区解锁",
+                    summary = "忽略中国区三星账号限制并隐藏功能受限提示；重启三星健康后生效",
+                    checked = config.shealthRegionUnlock,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(shealthRegionUnlock = v) })
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            InlineCallout(
+                text = "ECG / 血压属于医疗参考功能，在未获地区监管批准时使用存在合规与准确性风险。",
+                tone = CalloutTone.INFO,
+                icon = MiuixIcons.Info,
+            )
+        }
+
+        // Group 3: Samsung Pay Gear / Smart Card
+        Column {
+            SectionHeader(
+                title = "三星智能卡 (Samsung Pay Gear)",
+                subtitle = PackageNames.SPAY_GEAR,
+            )
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                SwitchPreference(
+                    title = "去除智能卡更新检测",
+                    summary = "跳过启动与开通时的强制版本检测，避免旧版卡在网络错误",
+                    checked = config.spayUpdateCheckDisabled,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(spayUpdateCheckDisabled = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                SwitchPreference(
+                    title = "跳过智能卡账号验证",
+                    summary = "避免旧版在已缓存账号时一直转圈无回调，开启后直接进入下一步",
+                    checked = config.spaySkipAccountCheck,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.UpdateConfig { it.copy(spaySkipAccountCheck = v) })
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                ArrowPreference(
+                    title = "初始化智能卡数据库（修复 5.x 闪退）",
+                    summary = if (rootOk) {
+                        "补建缺失的 inbox_message 表，保留现有卡片与账号（Root）"
+                    } else {
+                        "需要 Root 权限"
+                    },
+                    enabled = canRoot,
+                    onClick = { showRepairConfirm = true },
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "所有功能解锁开关会在对应目标应用下次启动时生效；厂商伪装需重启手表插件。",
+                style = type.caption,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+
+    ConfirmDialog(
+        show = showRepairConfirm,
+        title = "初始化三星智能卡数据库？",
+        summary = "会先停止三星智能卡进程，并为其 spay.db 补建 inbox_message 表，修复 8.x 降级或覆盖安装 5.x 后的启动闪退。原有卡片和账号数据会被保留。",
+        confirmText = "开始修复",
+        onConfirm = {
+            showRepairConfirm = false
+            onAction(AppUiAction.RepairSpayDatabase)
+        },
+        onDismiss = { showRepairConfirm = false },
+    )
+}

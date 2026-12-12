@@ -1,0 +1,286 @@
+package com.alfred.wearbridge.data.shell
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import com.alfred.wearbridge.core.contract.PackageNames
+import java.io.File
+
+/** Snapshot of all Root-dependent environment checks obtained from a single `su` invocation. */
+data class BatchedRootChecks(
+    val rootGranted: Boolean = false,
+    val pluginHasDndAccess: Boolean = false,
+    val pluginInDozeWhitelist: Boolean = false,
+)
+
+/**
+ * Gateway for Root system commands, PackageManager queries, and Android system settings navigation.
+ *
+ * Root-backed methods block and must be called from an IO dispatcher.
+ */
+class SystemGateway(
+    private val appContext: Context,
+    private val shell: ShellExecutor = RootShell,
+) {
+    private val managedTargets = listOf(PackageNames.MODULE, PackageNames.PLUGIN)
+
+    // ---------------------------------------------------------------- Checks
+
+    fun pluginVersion(): String? = try {
+        appContext.packageManager.getPackageInfo(PackageNames.PLUGIN, 0).versionName ?: "?"
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: Throwable) {
+        "?"
+    }
+
+    fun isIgnoringBatteryOptimizations(): Boolean =
+        appContext.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(appContext.packageName) == true
+
+    /**
+     * Evaluates Root access, plugin DND policy access, and plugin Doze allowlist membership in a
+     * single `su -M` process spawn instead of three separate calls.
+     */
+    fun collectBatchedRootChecks(): BatchedRootChecks {
+        val out = shell.exec(
+            "echo '$MARKER_UID'",
+            "id -u",
+            "echo '$MARKER_DND'",
+            "settings get secure enabled_notification_policy_access_packages 2>/dev/null || true",
+            "echo '$MARKER_DOZE'",
+            "dumpsys deviceidle whitelist 2>/dev/null || true",
+            timeoutSec = 30L,
+        )
+        if (!out.ok) return BatchedRootChecks()
+        return parseBatchedRootChecks(out.text, PackageNames.PLUGIN)
+    }
+
+    // ---------------------------------------------------------------- Root operations
+
+    /** Grants notification policy (DND) access to both the companion app and the watch plugin. */
+    fun grantDndAccess(): ShellResult =
+        shell.exec(*managedTargets.map { "cmd notification allow_dnd $it" }.toTypedArray())
+
+    /** Applies Doze allowlist + active standby bucket + background run permission for both targets. */
+    fun applyBatteryWhitelist(): ShellResult = shell.exec(
+        *managedTargets.flatMap { pkg ->
+            listOf(
+                "dumpsys deviceidle whitelist +$pkg",
+                "cmd activity set-standby-bucket $pkg active",
+                "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
+            )
+        }.toTypedArray(),
+    )
+
+    /** Grants DND access and applies battery whitelist in one operation. */
+    fun fixAllWithRoot(): ShellResult {
+        val dnd = grantDndAccess()
+        val battery = applyBatteryWhitelist()
+        val combined = listOf(dnd.text, battery.text).filter { it.isNotBlank() }.joinToString("\n")
+        return ShellResult(
+            code = if (dnd.ok && battery.ok) 0 else 1,
+            text = combined,
+        )
+    }
+
+    /** Force-stops the watch plugin process so hooks reinstall on next launch. */
+    fun stopPlugin(): ShellResult = shell.exec("am force-stop ${PackageNames.PLUGIN}")
+
+    /** Opens the watch plugin's internal (non-exported) firmware update page via Root. */
+    fun openWatchSoftwareUpdate(): ShellResult {
+        val base = "com.samsung.android.companionapps.softwareupdate"
+        return shell.exec(
+            "am broadcast -a $base.internal.SOFTWARE_UPDATE -n ${PackageNames.PLUGIN}/$base.internalintent.InternalEventReceiver",
+            "am start -n ${PackageNames.PLUGIN}/$base.ui.activity.checkingforupdate.CheckingForUpdateActivity",
+        )
+    }
+
+    /** Launches the LSPosed Manager via its official Zygisk shell activity entry point. */
+    fun openLsposedManager(): ShellResult = shell.exec(
+        "am start -c org.lsposed.manager.LAUNCH_MANAGER -a android.intent.action.MAIN " +
+            "com.android.shell/.BugreportWarningActivity",
+    )
+
+    /**
+     * Repairs Samsung Smart Card (Pay Gear) `spay.db` by ensuring the `inbox_message` table exists.
+     *
+     * Downgrading from 8.x to 5.x leaves a database lacking `inbox_message`, causing startup crashes.
+     * Copies the database to cache, creates the table if missing, and restores UID/mode/SELinux
+     * context while preserving all cards and account data.
+     */
+    fun initGearDatabase(): ShellResult {
+        val packageName = PackageNames.SPAY_GEAR
+        val gearInfo = try {
+            appContext.packageManager.getApplicationInfo(packageName, 0)
+        } catch (_: Throwable) {
+            return ShellResult(1, "未安装三星智能卡（$packageName）")
+        }
+
+        val appUid = appContext.applicationInfo.uid
+        val dbDir = "/data/data/$packageName/databases"
+        val dbPath = "$dbDir/spay.db"
+        val cacheFile = File(appContext.cacheDir, "spay_init.db")
+        try {
+            if (cacheFile.exists()) cacheFile.delete()
+            cacheFile.createNewFile()
+        } catch (t: Throwable) {
+            return ShellResult(1, "无法创建临时文件：${t.message}")
+        }
+
+        val copyIn = shell.exec(
+            "am force-stop $packageName",
+            "cp $dbPath ${cacheFile.absolutePath}",
+            "chown $appUid:$appUid ${cacheFile.absolutePath}",
+            "chmod 600 ${cacheFile.absolutePath}",
+        )
+        if (!copyIn.ok) {
+            cacheFile.delete()
+            return ShellResult(copyIn.code, "复制数据库失败：${copyIn.text}")
+        }
+
+        try {
+            SQLiteDatabase.openDatabase(
+                cacheFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE,
+            ).use { db ->
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS inbox_message (" +
+                        "_id INTEGER PRIMARY KEY, rcv_via_push INTEGER, rcv_via_inbox INTEGER, " +
+                        "st_delete INTEGER, utms INTEGER)",
+                )
+            }
+        } catch (t: Throwable) {
+            cacheFile.delete()
+            return ShellResult(1, "初始化数据库失败：${t.message}")
+        }
+
+        val copyBack = shell.exec(
+            "rm -f $dbDir/spay.db-journal $dbDir/spay.db-wal $dbDir/spay.db-shm",
+            "cp ${cacheFile.absolutePath} $dbPath",
+            "chown ${gearInfo.uid}:${gearInfo.uid} $dbPath",
+            "chmod 660 $dbPath",
+            "restorecon $dbPath",
+        )
+        cacheFile.delete()
+        return if (copyBack.ok) {
+            ShellResult(0, "已初始化三星智能卡数据库（inbox_message）")
+        } else {
+            ShellResult(copyBack.code, "写回数据库失败：${copyBack.text}")
+        }
+    }
+
+    // ---------------------------------------------------------------- Settings & App Intents
+
+    private fun launch(context: Context, intent: Intent): Boolean = try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun openDndAccessSettings(context: Context = appContext): Boolean =
+        launch(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+
+    fun requestIgnoreBatteryOptimizations(context: Context = appContext): Boolean =
+        launch(
+            context,
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        ) || launch(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+
+    fun openAppDetails(context: Context = appContext, packageName: String): Boolean =
+        launch(
+            context,
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+        )
+
+    /** MIUI/HyperOS per-app battery saver page; falls back to standard app details on other ROMs. */
+    fun openBatteryConfig(
+        context: Context = appContext,
+        packageName: String,
+        label: String,
+    ): Boolean = launch(
+        context,
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.powerkeeper",
+                "com.miui.powerkeeper.ui.HiddenAppsConfigActivity",
+            ),
+        ).putExtra("package_name", packageName).putExtra("package_label", label),
+    ) || openAppDetails(context, packageName)
+
+    /** MIUI/HyperOS autostart management; falls back to battery optimization list elsewhere. */
+    fun openAutostart(context: Context = appContext): Boolean = launch(
+        context,
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            ),
+        ),
+    ) || launch(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+
+    fun openWearable(context: Context = appContext): Boolean =
+        context.packageManager.getLaunchIntentForPackage(PackageNames.WEARABLE)
+            ?.let { launch(context, it) }
+            ?: false
+
+    fun openUrl(context: Context = appContext, url: String): Boolean =
+        launch(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    fun openStore(context: Context = appContext, packageName: String): Boolean =
+        launch(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))) ||
+            launch(
+                context,
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$packageName"),
+                ),
+            )
+
+    companion object {
+        internal const val MARKER_UID = "__WB_UID__"
+        internal const val MARKER_DND = "__WB_DND__"
+        internal const val MARKER_DOZE = "__WB_DOZE__"
+
+        /** Pure JVM-testable parser for the sectioned output of [collectBatchedRootChecks]. */
+        fun parseBatchedRootChecks(output: String, pluginPackage: String): BatchedRootChecks {
+            val sections = mutableMapOf<String, MutableList<String>>()
+            var current: MutableList<String>? = null
+            for (rawLine in output.lines()) {
+                val trimmed = rawLine.trim()
+                when (trimmed) {
+                    MARKER_UID, MARKER_DND, MARKER_DOZE -> {
+                        current = sections.getOrPut(trimmed) { mutableListOf() }
+                    }
+                    else -> if (trimmed.isNotEmpty()) current?.add(trimmed)
+                }
+            }
+
+            val rootGranted = sections[MARKER_UID]?.lastOrNull() == "0"
+            if (!rootGranted) return BatchedRootChecks()
+
+            val dndLines = sections[MARKER_DND].orEmpty().joinToString(":")
+            val pluginDnd = dndLines.split(':').any { it.trim() == pluginPackage }
+
+            val pluginDoze = sections[MARKER_DOZE].orEmpty().any { line ->
+                line.split(',').getOrNull(1)?.trim() == pluginPackage
+            }
+
+            return BatchedRootChecks(
+                rootGranted = true,
+                pluginHasDndAccess = pluginDnd,
+                pluginInDozeWhitelist = pluginDoze,
+            )
+        }
+    }
+}

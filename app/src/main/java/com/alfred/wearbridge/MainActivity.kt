@@ -1,46 +1,58 @@
 package com.alfred.wearbridge
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alfred.wearbridge.ui.AppTheme
-import com.alfred.wearbridge.ui.MainScreen
-import com.alfred.wearbridge.ui.PermissionScreen
+import com.alfred.wearbridge.core.config.ThemeMode
+import com.alfred.wearbridge.presentation.MainViewModel
+import com.alfred.wearbridge.ui.WearBridgeAppRoot
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 
 class MainActivity : ComponentActivity() {
-    private val vm: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            val theme by vm.theme.collectAsStateWithLifecycle()
-            val onboarded by vm.onboarded.collectAsStateWithLifecycle()
-            // True when reopened from "Tools → Permission checks"
-            var reviewing by rememberSaveable { mutableStateOf(false) }
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (state.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM, ThemeMode.MONET -> systemDark
+            }
 
-            AppTheme(theme) {
-                val showChecks = !onboarded || reviewing
-                BackHandler(enabled = reviewing) { reviewing = false }
-                AnimatedContent(targetState = showChecks, label = "screen") { checks ->
-                    if (checks) {
-                        PermissionScreen(vm) {
-                            vm.setOnboarded(true)
-                            reviewing = false
-                        }
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
                     } else {
-                        MainScreen(vm, onOpenChecks = { reviewing = true })
-                    }
-                }
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                )
+                onDispose { }
+            }
+
+            WearBridgeTheme(themeMode = state.themeMode) {
+                WearBridgeAppRoot(
+                    state = state,
+                    effects = viewModel.effects,
+                    onAction = viewModel::onAction,
+                )
             }
         }
     }

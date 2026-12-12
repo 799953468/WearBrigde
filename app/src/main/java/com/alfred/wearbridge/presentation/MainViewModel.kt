@@ -1,0 +1,401 @@
+package com.alfred.wearbridge.presentation
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.WearBridgeApp
+import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.config.ThemeMode
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.data.environment.CheckItem
+import com.alfred.wearbridge.data.health.HealthBridgeState
+import com.alfred.wearbridge.data.shell.ShellResult
+import com.alfred.wearbridge.data.telemetry.DailySyncBucket
+import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
+import com.alfred.wearbridge.data.telemetry.SyncStatus
+import com.alfred.wearbridge.data.update.UpdateCheckResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/**
+ * Unidirectional ViewModel for WearBridge.
+ *
+ * Exposes a single [uiState] stream, a single [effects] stream for Snackbars/Intents/Clipboard,
+ * and a single [onAction] intent entry point. Contains zero `Toast` calls.
+ */
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val appContext: Application
+        get() = getApplication()
+
+    private val container = WearBridgeApp.from(app)
+    private val configRepository = container.configRepository
+    private val eventLogStore = container.eventLogStore
+    private val syncStatusStore = container.syncStatusStore
+    private val environmentRepository = container.environmentRepository
+    private val healthBridgeRepository = container.healthBridgeRepository
+    private val updateRepository = container.updateRepository
+    private val systemGateway = container.systemGateway
+
+    private val _environment = MutableStateFlow(EnvironmentState())
+    private val _healthBridge = MutableStateFlow(HealthBridgeState())
+    private val _update = MutableStateFlow(UpdateState())
+    private val _busyTask = MutableStateFlow<String?>(null)
+    private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
+
+    private val _effects = MutableSharedFlow<AppUiEffect>(extraBufferCapacity = 16)
+    val effects: SharedFlow<AppUiEffect> = _effects.asSharedFlow()
+
+    private data class PersistedSnapshot(
+        val onboarded: Boolean,
+        val themeMode: ThemeMode,
+        val config: SyncConfig,
+        val syncStatus: SyncStatus,
+        val dailyBuckets: Map<LocalDate, DailySyncBucket>,
+    )
+
+    private data class EphemeralSnapshot(
+        val environment: EnvironmentState,
+        val healthBridge: HealthBridgeState,
+        val update: UpdateState,
+        val busyTask: String?,
+        val failureDialog: TaskFailure?,
+    )
+
+    private val persistedFlow = combine(
+        configRepository.onboarded,
+        configRepository.themeMode,
+        configRepository.syncConfig,
+        syncStatusStore.status,
+        syncStatusStore.dailyBuckets,
+    ) { onboarded, themeMode, config, status, buckets ->
+        PersistedSnapshot(onboarded, themeMode, config, status, buckets)
+    }
+
+    private val ephemeralFlow = combine(
+        _environment,
+        _healthBridge,
+        _update,
+        _busyTask,
+        _failureDialog,
+    ) { environment, healthBridge, update, busyTask, failureDialog ->
+        EphemeralSnapshot(environment, healthBridge, update, busyTask, failureDialog)
+    }
+
+    val uiState: StateFlow<AppUiState> = combine(
+        persistedFlow,
+        ephemeralFlow,
+        eventLogStore.events,
+    ) { persisted, ephemeral, events ->
+        AppUiState(
+            onboarded = persisted.onboarded,
+            themeMode = persisted.themeMode,
+            environment = ephemeral.environment,
+            config = persisted.config,
+            syncStatus = persisted.syncStatus,
+            weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(persisted.dailyBuckets),
+            events = events,
+            healthBridge = ephemeral.healthBridge,
+            update = ephemeral.update,
+            busyTask = ephemeral.busyTask,
+            failureDialog = ephemeral.failureDialog,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = AppUiState(
+            onboarded = configRepository.onboarded.value,
+            themeMode = configRepository.themeMode.value,
+            config = configRepository.syncConfig.value,
+            syncStatus = syncStatusStore.status.value,
+            weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(syncStatusStore.dailyBuckets.value),
+            events = eventLogStore.events.value,
+        ),
+    )
+
+    init {
+        maybeAutoCheckUpdate()
+    }
+
+    fun onAction(action: AppUiAction) {
+        when (action) {
+            AppUiAction.RefreshEnvironment -> refreshEnvironment()
+            AppUiAction.CompleteOnboarding -> configRepository.setOnboarded(true)
+            is AppUiAction.SetThemeMode -> configRepository.setThemeMode(action.mode)
+            is AppUiAction.UpdateConfig -> configRepository.updateConfig(action.transform)
+            is AppUiAction.FixCheckItem -> fixCheckItem(action.item)
+
+            AppUiAction.FixAllWithRoot -> runRootAction(
+                title = "一键授权",
+                successMessage = "已授予勿扰权限并加入电池白名单",
+            ) { systemGateway.fixAllWithRoot() }
+
+            AppUiAction.GrantDndAccess -> runRootAction(
+                title = "授予勿扰权限",
+                successMessage = "已授予本应用与手表插件勿扰权限",
+            ) { systemGateway.grantDndAccess() }
+
+            AppUiAction.ApplyBatteryWhitelist -> runRootAction(
+                title = "加入电池白名单",
+                successMessage = "已加入电池白名单并允许后台运行",
+            ) { systemGateway.applyBatteryWhitelist() }
+
+            AppUiAction.RestartPlugin -> runRootAction(
+                title = "重启手表插件",
+                successMessage = "插件已停止，正在打开 Galaxy Wearable 重新拉起",
+                onSuccess = {
+                    emitIntent("未安装 Galaxy Wearable") { ctx -> systemGateway.openWearable(ctx) }
+                },
+            ) { systemGateway.stopPlugin() }
+
+            AppUiAction.OpenWatchFirmwareUpdate -> runRootAction(
+                title = "打开固件更新",
+                successMessage = "已打开手表固件更新页",
+            ) { systemGateway.openWatchSoftwareUpdate() }
+
+            AppUiAction.OpenLsposedManager -> runRootAction(
+                title = "打开 LSPosed 管理器",
+                successMessage = "已打开 LSPosed 管理器",
+            ) { systemGateway.openLsposedManager() }
+
+            AppUiAction.RepairSpayDatabase -> runRootAction(
+                title = "初始化三星智能卡数据库",
+                successMessage = "已初始化，重新打开三星智能卡即可",
+            ) { systemGateway.initGearDatabase() }
+
+            AppUiAction.OpenDndSettings -> emitIntent("无法打开系统勿扰权限设置") { ctx ->
+                systemGateway.openDndAccessSettings(ctx)
+            }
+
+            AppUiAction.RequestBatteryWhitelistApp -> emitIntent("无法打开电池优化设置") { ctx ->
+                systemGateway.requestIgnoreBatteryOptimizations(ctx)
+            }
+
+            is AppUiAction.OpenBatteryConfig -> emitIntent("无法打开应用省电设置") { ctx ->
+                systemGateway.openBatteryConfig(ctx, action.packageName, action.label)
+            }
+
+            AppUiAction.OpenAutostart -> emitIntent("无法打开自启动管理") { ctx ->
+                systemGateway.openAutostart(ctx)
+            }
+
+            AppUiAction.OpenWearable -> emitIntent("未安装 Galaxy Wearable") { ctx ->
+                systemGateway.openWearable(ctx)
+            }
+
+            is AppUiAction.OpenStore -> emitIntent("无法打开应用商店") { ctx ->
+                systemGateway.openStore(ctx, action.packageName)
+            }
+
+            is AppUiAction.OpenUrl -> emitIntent("没有可用的浏览器") { ctx ->
+                systemGateway.openUrl(ctx, action.url)
+            }
+
+            AppUiAction.RefreshHealthSummary -> refreshHealthSummary()
+            AppUiAction.RequestHealthDump -> runHealthDump()
+            AppUiAction.PushToMiHealth -> runHealthPush()
+
+            is AppUiAction.SimulateWatchSleep -> {
+                BridgeEmitter.sendSleepState(appContext, action.sleeping)
+                emitMessage(
+                    if (action.sleeping) "已发送模拟睡眠信号（备用链路）" else "已发送模拟醒来信号（备用链路）",
+                )
+            }
+
+            AppUiAction.ClearEventLogs -> {
+                eventLogStore.clear()
+                emitMessage("已清空应用日志")
+            }
+
+            AppUiAction.ClearSyncStats -> {
+                syncStatusStore.clearRecords()
+                emitMessage("已重置同步统计")
+            }
+
+            is AppUiAction.CopyText -> {
+                _effects.tryEmit(AppUiEffect.CopyToClipboard(action.label, action.text))
+            }
+
+            is AppUiAction.CheckUpdate -> checkUpdate(manual = action.manual)
+            AppUiAction.DismissUpdateBanner -> _update.update { it.copy(dismissedBanner = true) }
+            AppUiAction.DismissFailureDialog -> _failureDialog.value = null
+        }
+    }
+
+    private fun fixCheckItem(item: CheckItem) {
+        when (item) {
+            CheckItem.ROOT -> refreshEnvironment()
+            CheckItem.MODULE -> runRootAction(
+                title = "打开 LSPosed",
+                successMessage = "请启用模块并勾选作用域，然后重启手机",
+            ) { systemGateway.openLsposedManager() }
+
+            CheckItem.PLUGIN -> emitIntent("无法打开应用商店") { ctx ->
+                systemGateway.openStore(ctx, PackageNames.WEARABLE)
+            }
+
+            CheckItem.DND_PLUGIN -> runRootAction(
+                title = "授予插件勿扰权限",
+                successMessage = "已授予勿扰权限",
+            ) { systemGateway.grantDndAccess() }
+
+            CheckItem.DND_APP -> emitIntent("无法打开系统勿扰权限设置") { ctx ->
+                systemGateway.openDndAccessSettings(ctx)
+            }
+
+            CheckItem.BATTERY_PLUGIN -> runRootAction(
+                title = "加入电池白名单",
+                successMessage = "已加入电池白名单",
+            ) { systemGateway.applyBatteryWhitelist() }
+
+            CheckItem.BATTERY_APP -> emitIntent("无法打开电池优化设置") { ctx ->
+                systemGateway.requestIgnoreBatteryOptimizations(ctx)
+            }
+        }
+    }
+
+    private fun refreshEnvironment() {
+        if (_environment.value.isChecking) return
+        _environment.update { it.copy(isChecking = true) }
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) { environmentRepository.collect() }
+            _environment.value = EnvironmentState(report = report, isChecking = false)
+        }
+    }
+
+    private fun refreshHealthSummary() {
+        if (_healthBridge.value.isLoadingSummary) return
+        _healthBridge.update { it.copy(isLoadingSummary = true) }
+        viewModelScope.launch {
+            val summary = withContext(Dispatchers.IO) { healthBridgeRepository.loadSummary() }
+            _healthBridge.value = summary
+        }
+    }
+
+    private fun runHealthDump() {
+        if (_busyTask.value != null) return
+        val title = "导出手表健康数据"
+        _busyTask.value = title
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { healthBridgeRepository.requestDump() }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure(title, result.detail)
+            }
+            refreshHealthSummary()
+        }
+    }
+
+    private fun runHealthPush() {
+        if (_busyTask.value != null) return
+        val title = "写入小米运动健康"
+        _busyTask.value = title
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { healthBridgeRepository.pushToMiHealth() }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure(title, result.detail)
+            }
+            refreshHealthSummary()
+        }
+    }
+
+    private fun runRootAction(
+        title: String,
+        successMessage: String = "$title：完成",
+        onSuccess: () -> Unit = {},
+        operation: () -> ShellResult,
+    ) {
+        if (_busyTask.value != null) return
+        _busyTask.value = title
+        viewModelScope.launch {
+            val out = withContext(Dispatchers.IO) { operation() }
+            _busyTask.value = null
+            if (out.ok) {
+                emitMessage(successMessage)
+                onSuccess()
+            } else {
+                _failureDialog.value = TaskFailure(title, out.text.ifBlank { "exit=${out.code}" })
+            }
+            refreshEnvironment()
+        }
+    }
+
+    private fun maybeAutoCheckUpdate() {
+        if (!updateRepository.shouldAutoCheck()) return
+        checkUpdate(manual = false)
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        if (_update.value.isChecking) return
+        _update.update {
+            it.copy(
+                isChecking = true,
+                statusMessage = if (manual) "正在检查…" else it.statusMessage,
+            )
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { updateRepository.check() }
+            updateRepository.markChecked()
+            when (result) {
+                is UpdateCheckResult.Available -> {
+                    _update.value = UpdateState(
+                        isChecking = false,
+                        available = result.info,
+                        statusMessage = null,
+                        dismissedBanner = false,
+                    )
+                    if (manual) emitMessage("发现新版本 ${result.info.tag}")
+                }
+
+                UpdateCheckResult.UpToDate -> {
+                    _update.update {
+                        it.copy(
+                            isChecking = false,
+                            available = null,
+                            statusMessage = "已是最新版本",
+                        )
+                    }
+                    if (manual) emitMessage("已是最新版本 ${BuildConfig.VERSION_NAME}")
+                }
+
+                is UpdateCheckResult.Failed -> {
+                    val statusText = "检查失败：${result.message}"
+                    _update.update {
+                        it.copy(
+                            isChecking = false,
+                            statusMessage = statusText,
+                        )
+                    }
+                    if (manual) emitMessage(statusText, isError = true)
+                }
+            }
+        }
+    }
+
+    private fun emitMessage(message: String, isError: Boolean = false) {
+        _effects.tryEmit(AppUiEffect.ShowMessage(message = message, isError = isError))
+    }
+
+    private fun emitIntent(fallbackMessage: String, launcher: (Context) -> Boolean) {
+        _effects.tryEmit(AppUiEffect.LaunchIntent(action = launcher, fallbackMessage = fallbackMessage))
+    }
+}

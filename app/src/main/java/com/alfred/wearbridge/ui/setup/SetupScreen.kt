@@ -1,0 +1,377 @@
+package com.alfred.wearbridge.ui.setup
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.environment.CheckItem
+import com.alfred.wearbridge.data.environment.CheckReport
+import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.ConfirmDialog
+import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.PageContainer
+import com.alfred.wearbridge.ui.components.SectionHeader
+import com.alfred.wearbridge.ui.components.StatusPill
+import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.WatchMoonEmblem
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.extended.Refresh
+
+/**
+ * First-run Onboarding & Permission Readiness Wizard (also reachable anytime from
+ * Dashboard TopBar or System → 权限向导).
+ */
+@Composable
+fun SetupScreen(
+    state: AppUiState,
+    reviewing: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onAction: (AppUiAction) -> Unit,
+    onComplete: () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val report = state.environment.report
+    val checking = state.environment.isChecking
+    val scrollBehavior = MiuixScrollBehavior()
+    var showSkipConfirm by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            SmallTopAppBar(
+                title = if (reviewing) "权限向导" else "环境配置",
+                navigationIcon = {
+                    if (reviewing) {
+                        IconButton(onClick = onComplete) {
+                            Icon(
+                                imageVector = MiuixIcons.Back,
+                                contentDescription = "返回",
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.inkPrimary,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onAction(AppUiAction.RefreshEnvironment) }) {
+                        Icon(
+                            imageVector = MiuixIcons.Refresh,
+                            contentDescription = "重新检查",
+                            modifier = Modifier.size(21.dp),
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        snackbarHost = {
+            SnackbarHost(state = snackbarHostState)
+        },
+        bottomBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.canvas)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.isRootGranted && !report.allOk) {
+                    TextButton(
+                        text = if (state.busyTask != null) "正在执行 ${state.busyTask}…" else "Root 一键自动授权",
+                        onClick = { onAction(AppUiAction.FixAllWithRoot) },
+                        enabled = state.canRunRoot,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!reviewing && !report.requiredOk) {
+                        TextButton(
+                            text = "暂时跳过",
+                            onClick = { showSkipConfirm = true },
+                            modifier = Modifier.weight(0.9f),
+                        )
+                    }
+                    TextButton(
+                        text = if (reviewing) "完成返回" else "开始使用",
+                        onClick = onComplete,
+                        enabled = reviewing || report.requiredOk,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1.3f),
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        PageContainer(
+            contentPadding = padding,
+            scrollBehavior = scrollBehavior,
+            isRefreshing = checking,
+            onRefresh = { onAction(AppUiAction.RefreshEnvironment) },
+            bottomExtraPadding = 24.dp,
+        ) {
+            // Welcome + Readiness Header
+            item(key = "welcome_hero") {
+                SurfaceCard(
+                    cornerRadius = WearBridgeTokens.HeroRadius,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WatchMoonEmblem(size = 54.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "WearBridge",
+                                    style = type.heroTitle,
+                                    color = colors.inkPrimary,
+                                )
+                                if (report.isChecked) {
+                                    StatusPill(
+                                        text = "${report.readyCount}/${report.totalCount} 通过",
+                                        contentColor = if (report.allOk) colors.bridgeActive else colors.primary,
+                                        containerColor = if (report.allOk) {
+                                            colors.bridgeActiveContainer
+                                        } else {
+                                            colors.primaryContainer
+                                        },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "让 Galaxy Watch 在非三星手机上实现双向勿扰/睡眠同步与健康桥接。点按未通过项即可直接处理。",
+                                style = type.cardSummary,
+                                color = colors.inkSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Group 1: Required prerequisites
+            item(key = "group_required") {
+                CheckGroupCard(
+                    title = "核心前提",
+                    badgeText = if (CheckItem.entries.filter { it.required }.all { report[it] == true }) {
+                        "已满足"
+                    } else {
+                        "必需"
+                    },
+                    badgeOk = CheckItem.entries.filter { it.required }.all { report[it] == true },
+                    items = CheckItem.entries.filter { it.required },
+                    report = report,
+                    checking = checking,
+                    onFix = { item -> onAction(AppUiAction.FixCheckItem(item)) },
+                )
+            }
+
+            // Group 2: DND channels (at least one)
+            item(key = "group_dnd") {
+                CheckGroupCard(
+                    title = "勿扰权限通道",
+                    subtitle = "主链路与备用链路至少满足一项即可正常工作",
+                    badgeText = if (report.dndOk) "通道已就绪" else "至少一项",
+                    badgeOk = report.dndOk,
+                    items = listOf(CheckItem.DND_PLUGIN, CheckItem.DND_APP),
+                    report = report,
+                    checking = checking,
+                    onFix = { item -> onAction(AppUiAction.FixCheckItem(item)) },
+                )
+            }
+
+            // Group 3: Background keep-alive (recommended)
+            item(key = "group_battery") {
+                val batteryAll = report[CheckItem.BATTERY_PLUGIN] == true &&
+                    report[CheckItem.BATTERY_APP] == true
+                CheckGroupCard(
+                    title = "后台防冻结",
+                    subtitle = "推荐开启以降低 HyperOS / MIUI 后台延迟",
+                    badgeText = if (batteryAll) "已优化" else "推荐",
+                    badgeOk = batteryAll,
+                    items = listOf(CheckItem.BATTERY_PLUGIN, CheckItem.BATTERY_APP),
+                    report = report,
+                    checking = checking,
+                    onFix = { item -> onAction(AppUiAction.FixCheckItem(item)) },
+                )
+            }
+
+            item(key = "scope_hint") {
+                InlineCallout(
+                    text = "LSPosed 作用域至少勾选 ${PackageNames.PLUGIN}；扩展功能还需勾选三星健康 / 健康监测器 / 智能卡 / 小米运动健康，修改后请重启手机。",
+                    tone = CalloutTone.INFO,
+                    icon = MiuixIcons.Info,
+                )
+            }
+        }
+    }
+
+    ConfirmDialog(
+        show = showSkipConfirm,
+        title = "跳过环境检查？",
+        summary = "核心必需项未通过时，自动同步可能不会生效。你随时可以在「系统 → 权限向导」或概览页顶栏重新打开本页。",
+        confirmText = "仍然跳过",
+        onConfirm = {
+            showSkipConfirm = false
+            onComplete()
+        },
+        onDismiss = { showSkipConfirm = false },
+    )
+}
+
+@Composable
+private fun CheckGroupCard(
+    title: String,
+    badgeText: String,
+    badgeOk: Boolean,
+    items: List<CheckItem>,
+    report: CheckReport,
+    checking: Boolean,
+    onFix: (CheckItem) -> Unit,
+    subtitle: String? = null,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    Column {
+        SectionHeader(
+            title = title,
+            subtitle = subtitle,
+            badgeText = badgeText,
+            badgeContentColor = if (badgeOk) colors.bridgeActive else colors.warning,
+            badgeContainerColor = if (badgeOk) colors.bridgeActiveContainer else colors.warningContainer,
+        )
+        Spacer(Modifier.height(4.dp))
+        SurfaceCard {
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                }
+                val ok = report[item]
+                val rootMissing = item.needsRoot && report[CheckItem.ROOT] != true
+                val detail = when {
+                    item == CheckItem.PLUGIN && report.pluginVersion != null -> "已安装 ${report.pluginVersion}"
+                    item == CheckItem.MODULE && ok == true -> "已激活（libxposed API ${report.moduleApi}）"
+                    rootMissing && ok != true -> "需先授予 Root 权限以自动检测与配置"
+                    else -> item.summary
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = ok != true) { onFix(item) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = type.cardTitle,
+                            color = colors.inkPrimary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = detail,
+                            style = type.cardSummary,
+                            color = colors.inkSecondary,
+                        )
+                    }
+
+                    when {
+                        checking && ok == null -> InfiniteProgressIndicator(modifier = Modifier.size(20.dp))
+                        ok == true -> Row(
+                            modifier = Modifier
+                                .clip(WearBridgeTokens.PillShape)
+                                .background(colors.bridgeActiveContainer)
+                                .border(
+                                    WearBridgeTokens.HairlineBorder,
+                                    colors.bridgeActive.copy(alpha = 0.25f),
+                                    WearBridgeTokens.PillShape,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Ok,
+                                contentDescription = "通过",
+                                modifier = Modifier.size(14.dp),
+                                tint = colors.bridgeActive,
+                            )
+                            Text(
+                                text = "就绪",
+                                style = type.chip,
+                                color = colors.bridgeActive,
+                            )
+                        }
+                        else -> ActionChip(
+                            text = fixButtonLabel(item),
+                            accentColor = if (item.required) colors.danger else colors.primary,
+                            onClick = { onFix(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fixButtonLabel(item: CheckItem): String = when (item) {
+    CheckItem.ROOT -> "检测"
+    CheckItem.MODULE -> "LSPosed"
+    CheckItem.PLUGIN -> "安装"
+    CheckItem.DND_PLUGIN, CheckItem.DND_APP -> "去授权"
+    CheckItem.BATTERY_PLUGIN, CheckItem.BATTERY_APP -> "去设置"
+}

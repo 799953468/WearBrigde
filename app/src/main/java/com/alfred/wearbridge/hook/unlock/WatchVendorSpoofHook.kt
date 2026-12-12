@@ -1,0 +1,77 @@
+package com.alfred.wearbridge.hook.unlock
+
+import android.os.Handler
+import android.os.Looper
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookLog
+import com.alfred.wearbridge.hook.runtime.HookRuntime
+import com.alfred.wearbridge.hook.runtime.HookTarget
+import com.alfred.wearbridge.hook.runtime.Reflect
+import com.alfred.wearbridge.hook.runtime.safely
+
+/**
+ * Rewrites `vender` to `"samsung"` in `CapabilityExchangeMessage` sent from phone to watch,
+ * so the watch's CompanionInfoProvider records the phone as Samsung (required by watch SHM).
+ */
+internal object WatchVendorSpoofHook {
+    private const val CAPABILITY_MESSAGE_CLASS =
+        "com.samsung.android.companionservice.capability.CapabilityExchangeMessage"
+    private const val CONNECTION_LINKER_CLASS =
+        "com.samsung.android.companionservice.linker.ConnectionCompanionLinker"
+    private const val WR_SERVICE_INTERFACE_CLASS =
+        "com.samsung.android.companionservice.service.WRCompanionServiceInterface"
+    private const val CAPABILITY_LINKER_CLASS =
+        "com.samsung.android.companionservice.linker.CapabilityCompanionLinker"
+
+    private const val FIRST_EXCHANGE_DELAY_MS = 8_000L
+    private const val SECOND_EXCHANGE_DELAY_MS = 20_000L
+
+    fun install(target: HookTarget) {
+        if (target.packageName != PackageNames.PLUGIN) return
+        val cls = Reflect.loadClass(CAPABILITY_MESSAGE_CLASS, target.classLoader)
+        for (constructor in cls.declaredConstructors) {
+            HookRuntime.hook(constructor).intercept { chain ->
+                val result = chain.proceed()
+                val message = chain.thisObject
+                @Suppress("UNCHECKED_CAST")
+                val data = message?.let { Reflect.getObjectField(it, "data") }
+                    as? MutableMap<String, String>
+                if (data != null) {
+                    data["vender"] = "samsung"
+                    HookLog.i("capability vender -> samsung (keys=${data.keys})")
+                }
+                result
+            }
+        }
+        HookLog.i("capability vendor hook installed")
+
+        // Proactively trigger capability exchanges so the watch updates its cached vendor field.
+        val handler = Handler(Looper.getMainLooper())
+        handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, FIRST_EXCHANGE_DELAY_MS)
+        handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, SECOND_EXCHANGE_DELAY_MS)
+    }
+
+    private fun triggerCapabilityExchange(cl: ClassLoader) = safely("trigger capability exchange") {
+        val connCls = Reflect.loadClass(CONNECTION_LINKER_CLASS, cl)
+        val conn = Reflect.getStaticObjectField(connCls, "INSTANCE") ?: return@safely
+        val btAddr = Reflect.callMethod(conn, "getActivatedDeviceId") as? String
+        if (btAddr.isNullOrEmpty()) {
+            HookLog.i("no activated device, skip capability request")
+            return@safely
+        }
+        try {
+            val wrCls = Reflect.loadClass(WR_SERVICE_INTERFACE_CLASS, cl)
+            val wr = Reflect.getStaticObjectField(wrCls, "INSTANCE")
+                ?: error("WRCompanionServiceInterface.INSTANCE is null")
+            Reflect.callMethod(wr, "requestCapabilityExchange", btAddr)
+            HookLog.i("requested capability exchange (WR) for $btAddr")
+        } catch (t: Throwable) {
+            HookLog.i("WR request failed: $t, fallback linker")
+            val capCls = Reflect.loadClass(CAPABILITY_LINKER_CLASS, cl)
+            val cap = Reflect.getStaticObjectField(capCls, "INSTANCE")
+                ?: error("CapabilityCompanionLinker.INSTANCE is null")
+            Reflect.callMethod(cap, "requestStartCapabilityExchange", btAddr)
+            HookLog.i("requested capability exchange (linker) for $btAddr")
+        }
+    }
+}
