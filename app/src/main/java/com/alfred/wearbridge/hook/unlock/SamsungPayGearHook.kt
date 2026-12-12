@@ -1,5 +1,6 @@
 package com.alfred.wearbridge.hook.unlock
 
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -7,7 +8,7 @@ import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
-import com.alfred.wearbridge.hook.runtime.ignoreErrors
+import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import java.lang.reflect.Modifier
 
@@ -15,7 +16,9 @@ import java.lang.reflect.Modifier
  * Samsung Pay / Smart Card Gear (`com.samsung.android.samsungpay.gear`) hooks:
  * - device check unlock (5.x & 8.x),
  * - Galaxy Store update-check bypass,
- * - provisioning account-token step skip.
+ * - non-Samsung account auth fixes:
+ *   1. China (`CN`) OAuth / userinfo region URL (`cn-auth2.samsungosp.com.cn`),
+ *   2. `SamsungAccountManagerNonSec.j()` missing callback when account email is already cached.
  */
 internal object SamsungPayGearHook {
     private const val SPAY_COMMON_UTILS = "com.samsung.android.samsungpay.gear.common.SpayCommonUtils"
@@ -25,8 +28,19 @@ internal object SamsungPayGearHook {
     private const val BASE_NOTICE =
         "com.samsung.android.samsungpay.gear.common.update.AppVersionTableFetcher\$Notice"
     private const val NOTICE = "$UPDATE_MANAGER\$Notice"
-    private const val SIGN_IN_STATE =
-        "com.samsung.android.samsungpay.gear.ui.provisioning.state.ProvisioningStateSamsungAccountSignIn"
+    private const val SA_MANAGER_NON_SEC =
+        "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountManagerNonSec"
+    private const val SA_UTILS =
+        "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountUtils"
+    private const val SA_PREF =
+        "com.samsung.android.samsungpay.gear.preference.SamsungAccountPref"
+    private const val ABS_PROP_KEY_TYPE =
+        "com.samsung.android.samsungpay.gear.preference.AbsPropertyUtil\$KeyType"
+    private const val COUNTRY_ISO_SELECTOR =
+        "com.samsung.android.samsungpay.gear.common.util.CountryISOSelector"
+    private const val SA_SDK_META_MANAGER = "com.osp.app.signin.sasdk.common.MetaManager"
+    private const val CN_AUTH_SERVER = "cn-auth2.samsungosp.com.cn"
+    private const val MSG_GET_ACCESS_TOKEN = 18
 
     fun installDeviceUnlock(target: HookTarget) {
         if (target.packageName != PackageNames.SPAY_GEAR) return
@@ -89,27 +103,116 @@ internal object SamsungPayGearHook {
         HookLog.i("Samsung Pay gear update check disabled")
     }
 
+    /**
+     * Repairs the two non-Samsung account bugs in Smart Card 5.x without breaking first-time OAuth
+     * sign-in:
+     *
+     * 1. `SamsungAccountUtils.selectSamsungAccountTokenAndUserInfoRegion()` omits China (`CN`) and
+     *    falls through to `eu-auth2.samsungosp.com`, causing token exchange, refresh, and userinfo
+     *    requests for China Samsung Accounts (`account.samsung.cn`) to hit the wrong region server.
+     * 2. `SamsungAccountManagerNonSec.j()` (`requestSAAccessToken`) omits its `else` branch when
+     *    `c()` is true (`userId` + `accessToken` exist) and `samsung_account_email` is already
+     *    cached, returning silently without invoking `o()` or `n(-1, 18, bundle)` so the
+     *    provisioning progress spinner never finishes.
+     */
     fun installAccountSkip(target: HookTarget) {
         if (target.packageName != PackageNames.SPAY_GEAR) return
         val cl = target.classLoader
+        var installed = 0
 
-        val stateCls = Reflect.loadClass(SIGN_IN_STATE, cl)
-        val getAccessToken = Reflect.findMethodExact(stateCls, "getAccessToken")
-        val mainHandler = Handler(Looper.getMainLooper())
-
-        HookRuntime.hook(getAccessToken).intercept { chain ->
-            val state = chain.thisObject ?: return@intercept null
-            mainHandler.post {
-                ignoreErrors {
-                    Reflect.callMethod(state, "dismissCircleProgress\$SamsungPayForGear_release")
-                }
-                safely("pay gear account skip") {
-                    Reflect.callMethod(state, "runToNextState")
-                    HookLog.i("Samsung Pay gear account check skipped")
-                }
+        safely("pay gear sa region") {
+            val saUtilsCls = Reflect.loadClass(SA_UTILS, cl)
+            val selectRegion = Reflect.findMethodExact(
+                saUtilsCls,
+                "selectSamsungAccountTokenAndUserInfoRegion",
+            )
+            HookRuntime.hook(selectRegion).intercept { chain ->
+                resolveAuthServerHost(cl) ?: chain.proceed()
             }
-            null
+            installed++
         }
-        HookLog.i("Samsung Pay gear account check bypass installed")
+
+        safely("pay gear sa non-sec callback") {
+            val nonSecCls = Reflect.loadClass(SA_MANAGER_NON_SEC, cl)
+            val requestAccessToken = Reflect.findMethodExact(nonSecCls, "j")
+            val mainHandler = Handler(Looper.getMainLooper())
+
+            HookRuntime.hook(requestAccessToken).intercept { chain ->
+                val result = chain.proceed()
+                val manager = chain.thisObject ?: return@intercept result
+                safely("pay gear sa non-sec else branch") {
+                    val hasAccount = Reflect.callMethod(manager, "c") as? Boolean == true
+                    val cachedLoginId = Reflect.callMethod(manager, "b") as? String
+                    if (hasAccount && !cachedLoginId.isNullOrEmpty()) {
+                        val refreshToken = readRefreshToken(cl)
+                        if (!refreshToken.isNullOrEmpty()) {
+                            HookLog.i("Samsung Pay gear refreshing cached SA token via o()")
+                            Reflect.callMethod(manager, "o")
+                        } else {
+                            HookLog.i("Samsung Pay gear completing SA check with cached token")
+                            mainHandler.post {
+                                safely("pay gear sa cached complete") {
+                                    Reflect.callMethod(
+                                        manager,
+                                        "n",
+                                        -1,
+                                        MSG_GET_ACCESS_TOKEN,
+                                        Bundle(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                result
+            }
+            installed++
+        }
+
+        HookLog.i("Samsung Pay gear account fixes installed ($installed/2)")
+    }
+
+    /**
+     * Resolves the China Samsung Account OAuth / userinfo host when applicable:
+     * prefers `MetaManager.getInstance().getDomainResponseData().getAuthServerUrl()` from the
+     * active SaSDK checkDomain response, and falls back to `CountryISOSelector.b() == CN`.
+     */
+    private fun resolveAuthServerHost(cl: ClassLoader): String? {
+        val sdkHost = runOrNull {
+            val metaCls = Reflect.loadClass(SA_SDK_META_MANAGER, cl)
+            val meta = Reflect.callStaticMethod(metaCls, "getInstance") ?: return@runOrNull null
+            val domain = Reflect.callMethod(meta, "getDomainResponseData") ?: return@runOrNull null
+            val raw = Reflect.callMethod(domain, "getAuthServerUrl") as? String
+            normalizeHost(raw)
+        }
+        if (sdkHost != null) return sdkHost
+
+        val isChina = runOrNull {
+            val isoCls = Reflect.loadClass(COUNTRY_ISO_SELECTOR, cl)
+            val current = Reflect.callStaticMethod(isoCls, "b") as? Enum<*>
+            current?.name.equals("CN", ignoreCase = true)
+        } == true
+        return if (isChina) CN_AUTH_SERVER else null
+    }
+
+    private fun readRefreshToken(cl: ClassLoader): String? = runOrNull {
+        val prefCls = Reflect.loadClass(SA_PREF, cl)
+        val pref = Reflect.callStaticMethod(prefCls, "a") ?: return@runOrNull null
+        val keyTypeCls = Reflect.loadClass(ABS_PROP_KEY_TYPE, cl)
+        val stringKeyType = Reflect.getStaticObjectField(keyTypeCls, "c") ?: return@runOrNull null
+        Reflect.callMethod(pref, "h", "", "samsung_account_refresh_token", stringKeyType) as? String
+    }
+
+    internal fun normalizeHost(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val stripped = trimmed
+            .removePrefix("https://")
+            .removePrefix("HTTPS://")
+            .removePrefix("http://")
+            .removePrefix("HTTP://")
+            .substringBefore('/')
+            .trim()
+        return stripped.ifEmpty { null }
     }
 }

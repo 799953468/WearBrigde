@@ -147,8 +147,8 @@ fun UnlockSuiteSection(
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
                 SwitchPreference(
-                    title = "跳过智能卡账号验证",
-                    summary = "避免旧版在已缓存账号时一直转圈无回调，开启后直接进入下一步",
+                    title = "修复智能卡账号登录与令牌刷新",
+                    summary = "修复非三星手机国行认证域名缺失，以及已缓存账号时无回调导致的转圈问题",
                     checked = config.spaySkipAccountCheck,
                     onCheckedChange = { v ->
                         onAction(AppUiAction.UpdateConfig { it.copy(spaySkipAccountCheck = v) })
