@@ -1,6 +1,8 @@
 package com.alfred.wearbridge.extra
 
+import android.app.Activity
 import android.content.Context
+import android.os.Build
 import android.telephony.TelephonyManager
 import com.alfred.wearbridge.hook.HookLog
 import com.alfred.wearbridge.hook.HookRuntime
@@ -125,6 +127,100 @@ object WearableUnlockHook {
                 val tm = context?.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
                 tm?.networkOperator ?: "0"
             }
+        }
+        // Notifications and Search UI read Build.VERSION.SEM_PLATFORM_INT inside isSVISupported()
+        // once the device looks Samsung, crashing with NoSuchFieldError on AOSP. Also keep the
+        // Samsung-only notification features (blocked-on-phone API, selective phone mute hints)
+        // on their non-Samsung paths so AOSP notification muting still works.
+        safely("wearable guard notifications ui") {
+            hookStaticBool(
+                cl,
+                "com.samsung.android.waterplugin.notifications.utils.UtilsKt",
+                "isSVISupported",
+                false,
+            )
+            hookStaticBool(
+                cl,
+                "com.samsung.android.waterplugin.notifications.utils.UtilsKt",
+                "isBlockedOnPhoneApiSupported",
+                false,
+            )
+            hookStaticBool(
+                cl,
+                "com.samsung.android.waterplugin.searchable.utils.SearchUtilKt",
+                "isSVISupported",
+                false,
+            )
+            hookStaticBool(
+                cl,
+                "com.samsung.android.plugin.sharedlib.utils.notifications.CommonUtilsKt",
+                "isSupportSelectivePhoneMuteAlert",
+                false,
+            )
+            HookLog.raw("$TAG wearable guard: notifications/search SVI & selective mute pinned")
+        }
+        // On Samsung phones NotificationBridge ignores com.android.mms / com.samsung.android.messaging
+        // (expecting Samsung Messages native sync). On non-Samsung phones like HyperOS/MIUI, the
+        // system SMS app is com.android.mms, so letting isIgnoredPackage() run the Samsung branch
+        // silently discards all SMS notifications. Pin it to IgnoreResult.Pass (non-Samsung behavior).
+        safely("wearable guard ignored packages") {
+            val ignoredCls = Reflect.loadClass(
+                "com.samsung.android.plugin.sharedlib.consant.notifications.IgnoredPackagesKt", cl
+            )
+            val resultCls = Reflect.loadClass(
+                "com.samsung.android.plugin.sharedlib.consant.notifications.IgnoreResult", cl
+            )
+            val pass = Reflect.getStaticObjectField(resultCls, "Pass")
+                ?: error("IgnoreResult.Pass not found")
+            val method = Reflect.findMethodExact(
+                ignoredCls, "isIgnoredPackage", String::class.java, Int::class.javaPrimitiveType!!
+            )
+            HookRuntime.hook(method).intercept { pass }
+            HookLog.raw("$TAG wearable guard: IgnoredPackagesKt.isIgnoredPackage -> Pass")
+        }
+        // HMLaunchActivity and DashboardUtils call Activity.semOverridePendingTransition() once
+        // the device looks Samsung, throwing NoSuchMethodError on AOSP.
+        safely("wearable guard launch transition") {
+            val launchCls = Reflect.loadClass(
+                "com.samsung.android.waterplugin.activity.HMLaunchActivity", cl
+            )
+            val launchMethod = Reflect.findMethodExact(launchCls, "overrideTransitionAnimation")
+            HookRuntime.hook(launchMethod).intercept { chain ->
+                val activity = chain.thisObject as? Activity ?: return@intercept null
+                val launchMode = runCatching {
+                    Reflect.getObjectField(activity, "mLaunchMode") as? Int
+                }.getOrNull() ?: 0
+                if (launchMode != 1006 && launchMode != 1012) {
+                    @Suppress("DEPRECATION")
+                    activity.overridePendingTransition(0, 0)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                } else {
+                    @Suppress("DEPRECATION")
+                    activity.overridePendingTransition(0, 0)
+                }
+                null
+            }
+            HookLog.raw("$TAG wearable guard: HMLaunchActivity transition redirected to AOSP")
+        }
+        safely("wearable guard dashboard transition") {
+            val dashCompanion = Reflect.loadClass(
+                "com.samsung.android.waterplugin.dashboard.util.DashboardUtils\$Companion", cl
+            )
+            val dashMethod = Reflect.findMethodExact(
+                dashCompanion, "overrideTransitionAnimation", Activity::class.java
+            )
+            HookRuntime.hook(dashMethod).intercept { chain ->
+                val activity = chain.args[0] as? Activity ?: return@intercept null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                } else {
+                    @Suppress("DEPRECATION")
+                    activity.overridePendingTransition(0, 0)
+                }
+                null
+            }
+            HookLog.raw("$TAG wearable guard: DashboardUtils transition redirected to AOSP")
         }
     }
 
