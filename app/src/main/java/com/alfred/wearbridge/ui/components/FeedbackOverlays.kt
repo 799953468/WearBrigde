@@ -241,14 +241,15 @@ private data class ScopeEntry(
 )
 
 private val ScopeEntries = listOf(
-    ScopeEntry("Galaxy Watch 插件", PackageNames.PLUGIN, "双向勿扰/睡眠同步、厂商伪装、穿戴设备/地区解锁", true),
+    ScopeEntry("Galaxy Watch 插件 (Watch8+)", PackageNames.PLUGIN, "双向勿扰/睡眠同步、厂商伪装、穿戴设备/地区解锁", true),
+    ScopeEntry("Galaxy Watch7 插件", PackageNames.PLUGIN_WATCH7, "Watch7 双向勿扰/睡眠同步、厂商伪装、穿戴设备/地区解锁", true),
     ScopeEntry("三星健康", PackageNames.SHEALTH, "中国区账号限制解锁、手表健康数据导出", false),
     ScopeEntry("三星健康监测器", PackageNames.SHM, "ECG/血压地区解锁", false),
     ScopeEntry("三星智能卡 (Gear)", PackageNames.SPAY_GEAR, "设备解锁、跳过更新检测与账号验证", false),
     ScopeEntry("小米运动健康", PackageNames.MI_HEALTH, "接收并写入手表健康数据", false),
 )
 
-/** Bottom sheet listing all 5 LSPosed scope packages with 1-tap copy actions. */
+/** Bottom sheet listing all LSPosed scope packages with 1-tap copy actions. */
 @Composable
 fun ScopeInfoSheet(
     show: Boolean,

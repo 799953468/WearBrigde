@@ -68,7 +68,7 @@ Each extension has its own switch under **Features → Legacy extensions**:
 | Phone | Android 14+ (API 34), any brand other than Samsung |
 | Root | Magisk or KernelSU |
 | Framework | [LSPosed](https://github.com/LSPosed/LSPosed) (Vector / Zygisk) with libxposed API 102+ |
-| Watch | Galaxy Watch paired through **Galaxy Wearable** (`com.samsung.wearable.watchuniteplugin` installed) |
+| Watch | Galaxy Watch paired through **Galaxy Wearable** (`com.samsung.wearable.watchuniteplugin` or `com.samsung.wearable.watch7plugin` installed) |
 
 ## Installation
 
@@ -81,7 +81,7 @@ Each extension has its own switch under **Features → Legacy extensions**:
 3. In **LSPosed**, enable WearBridge and tick these apps in its scope:
    | Package | Why |
    |---|---|
-   | `com.samsung.wearable.watchuniteplugin` | The Galaxy Wearable plugin, where the sync hooks run |
+   | `com.samsung.wearable.watchuniteplugin` / `com.samsung.wearable.watch7plugin` | The Galaxy Wearable plugin, where the sync hooks run |
    | `com.sec.android.app.shealth` | Optional: Samsung Health data export |
    | `com.samsung.android.shealthmonitor` | Optional: Health Monitor region unlock |
    | `com.mi.health` | Optional: write the exported data into Mi Health |
@@ -186,7 +186,7 @@ app/src/main/java/com/alfred/wearbridge/
 <details>
 <summary><b>Home shows "Plugin hook: no report received yet"</b></summary>
 
-- Make sure `com.samsung.wearable.watchuniteplugin` is ticked in the LSPosed scope.
+- Make sure `com.samsung.wearable.watchuniteplugin` (or `com.samsung.wearable.watch7plugin` for Galaxy Watch7) is ticked in the LSPosed scope.
 - Restart the plugin (**Tools → Restart watch plugin**) or reboot the phone.
 - Look for `[WearBridge]` lines in the LSPosed log (`/data/adb/lspd/log/modules_*.log`):
   ```
@@ -256,4 +256,4 @@ WearBridge 是一个 LSPosed 模块，把三星手机专属的 Galaxy Watch 功�
 
 勿扰同步支持两个方向分别开关、总开关、勿扰级别、醒来防抖和回传过滤，也不会关闭你自己手动开启的勿扰。扩展功能各自有开关，位于 **功能 → 旧版扩展**。
 
-使用要求：Android 14+，Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。
+使用要求：Android 14+，Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（Galaxy Watch7 为 `com.samsung.wearable.watch7plugin`；使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。

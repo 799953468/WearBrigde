@@ -249,7 +249,7 @@ fun SetupScreen(
 
             item(key = "scope_hint") {
                 InlineCallout(
-                    text = "LSPosed 作用域至少勾选 ${PackageNames.PLUGIN}；扩展功能还需勾选三星健康 / 健康监测器 / 智能卡 / 小米运动健康，修改后请重启手机。",
+                    text = "LSPosed 作用域至少勾选 ${report.pluginPackage}；扩展功能还需勾选三星健康 / 健康监测器 / 智能卡 / 小米运动健康，修改后请重启手机。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )
@@ -301,7 +301,8 @@ private fun CheckGroupCard(
                 val ok = report[item]
                 val rootMissing = item.needsRoot && report[CheckItem.ROOT] != true
                 val detail = when {
-                    item == CheckItem.PLUGIN && report.pluginVersion != null -> "已安装 ${report.pluginVersion}"
+                    item == CheckItem.PLUGIN && report.pluginVersion != null ->
+                        "已安装 ${report.pluginVersion} (${report.pluginPackage})"
                     item == CheckItem.MODULE && ok == true -> "已激活（libxposed API ${report.moduleApi}）"
                     rootMissing && ok != true -> "需先授予 Root 权限以自动检测与配置"
                     else -> item.summary

@@ -169,7 +169,7 @@ fun EnvironmentToolsSection(
                     onClick = {
                         onAction(
                             AppUiAction.OpenBatteryConfig(
-                                PackageNames.PLUGIN,
+                                report.pluginPackage,
                                 "Galaxy Wearable 插件",
                             ),
                         )

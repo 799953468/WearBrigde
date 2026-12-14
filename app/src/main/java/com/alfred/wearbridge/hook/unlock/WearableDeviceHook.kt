@@ -3,6 +3,7 @@ package com.alfred.wearbridge.hook.unlock
 import android.app.Activity
 import android.content.Context
 import android.telephony.TelephonyManager
+import android.view.View
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -11,9 +12,10 @@ import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.lang.reflect.Modifier
 
 /**
- * Galaxy Wearable (`watchuniteplugin`) device unlock + all 12 AOSP compatibility guards.
+ * Galaxy Wearable (`watchuniteplugin` / `watch7plugin`) device unlock + AOSP compatibility guards.
  *
  * Spoofing `SharedCommonUtils.isSamsungDevice()` unlocks Samsung-only branches in the plugin,
  * so the guards below keep call sites that touch missing OneUI/SEM APIs (`SEM_PLATFORM_INT`,
@@ -38,14 +40,86 @@ internal object WearableDeviceHook {
         "com.samsung.android.plugin.sharedlib.utils.notifications.CommonUtilsKt" to "isSupportSelectivePhoneMuteAlert",
     )
 
+    private val samsungAccountPassthroughClasses = setOf(
+        "com.samsung.android.companionapps.bixby.infrastructure.SamsungAccountRepositoryImpl",
+        "com.samsung.android.companionapps.bixby.ui.provision.view.SaLoginFragment",
+        "com.samsung.android.companionservice.backuprestore.BackupPluginSettings",
+        "com.samsung.android.companionservice.backuprestore.SamsungAccountHelper",
+        "com.samsung.android.companionservice.service.AliasNameCompanion",
+        "com.samsung.android.companionservice.service.SACompanion",
+        "com.samsung.android.waterplugin.activity.inlinecue.ui.SamsungAccountInlineCue",
+        "com.samsung.android.waterplugin.backuprestore.bnrhandler.WatchSASyncHandler",
+        "com.samsung.android.waterplugin.searchable.domain.actioncontroller.accountsandbackup.AutoBackUpController",
+        "com.samsung.android.waterplugin.watchface.common.util.SamsungAccountUtil",
+    )
+
+    private val settingsListSaMethods = setOf(
+        "refreshSamsungAccountItem",
+        "registerSaProfileInfoBroadcastReceiver",
+        "onDestroy",
+    )
+
+    private val mainInfoSaMethods = setOf(
+        "registerSaProfileReceiver",
+        "unregisterSaProfileReceiver",
+    )
+
+    /**
+     * Returns `true` when the immediate caller of `SharedCommonUtils.isSamsungDevice()` belongs to
+     * Samsung Account sign-in/state/profile logic, so non-Samsung phones follow the built-in
+     * WebView/Custom Tabs OAuth path instead of launching missing `com.osp.app.signin` activities.
+     *
+     * Only the first `com.samsung.*` caller frame is checked so deeper callers (such as
+     * `GoogleRequirementUtils.isChinaPhoneByGoogleLogic`) keep the spoofed `true` path.
+     */
+    internal fun shouldUseRealDeviceForSamsungAccount(stackTrace: Array<StackTraceElement>): Boolean {
+        val caller = stackTrace.firstOrNull { frame ->
+            frame.className.startsWith("com.samsung.") &&
+                !(frame.className == SHARED_UTILS && frame.methodName == "isSamsungDevice")
+        } ?: return false
+        return isSamsungAccountCaller(caller.className, caller.methodName)
+    }
+
+    internal fun isSamsungAccountCaller(className: String, methodName: String): Boolean {
+        if (".samsungaccount." in className) return true
+        if (className.substringBefore('$') in samsungAccountPassthroughClasses) return true
+        if (className == "com.samsung.android.waterplugin.settings.list.SettingsListView" &&
+            methodName in settingsListSaMethods
+        ) {
+            return true
+        }
+        if (className == "com.samsung.android.waterplugin.maininfo.data.repository.MainInfoRepository" &&
+            methodName in mainInfoSaMethods
+        ) {
+            return true
+        }
+        if (className.endsWith(".InlineCueAreaModel") && methodName == "setSamsungAccountCard") {
+            return true
+        }
+        return ".watchface." in className &&
+            ("checkSamsungAccount" in methodName || "checkSamsungAccount" in className)
+    }
+
     fun install(target: HookTarget) {
-        if (target.packageName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
         val cl = target.classLoader
 
-        // Main spoof: report the host phone as a Samsung device.
-        HookDsl.hookStaticBool(cl, SHARED_UTILS, "isSamsungDevice", true)
-            ?: error("isSamsungDevice not found")
-        HookLog.i("wearable device spoof installed")
+        // Main spoof: report the host phone as a Samsung device, except for Samsung Account flows.
+        val sharedUtilsCls = Reflect.loadClass(SHARED_UTILS, cl)
+        val isSamsungMethod = Reflect.findMatchingMethod(sharedUtilsCls) {
+            it.name == "isSamsungDevice" &&
+                Modifier.isStatic(it.modifiers) &&
+                it.parameterCount == 0 &&
+                Reflect.isBooleanType(it.returnType)
+        } ?: error("isSamsungDevice not found")
+        HookRuntime.hook(isSamsungMethod).intercept { chain ->
+            if (shouldUseRealDeviceForSamsungAccount(Throwable().stackTrace)) {
+                chain.proceed()
+            } else {
+                true
+            }
+        }
+        HookLog.i("wearable device spoof installed (with Samsung Account passthrough)")
 
         // Guard 1: Dashboard device-bar OneUI / SEM checks.
         for (methodName in deviceBarFalseFlags) {
@@ -56,11 +130,14 @@ internal object WearableDeviceHook {
 
         // Guard 2: MessagePreference SEP version check.
         safely("wearable guard message") {
-            val cls = Reflect.loadClass(
+            val cls = Reflect.loadClassOrNull(
                 "com.samsung.android.companionapps.message.common.util.MessagePreference",
                 cl,
-            )
-            HookRuntime.hook(Reflect.findMethodExact(cls, "isSamsungSepOver150")).intercept { false }
+            ) ?: return@safely
+            val method = Reflect.findMatchingMethod(cls) {
+                it.name == "isSamsungSepOver150" && it.parameterCount == 0
+            } ?: return@safely
+            HookRuntime.hook(method).intercept { false }
         }
 
         // Guard 3: WatchFaceSharedUtil UserHandle.semGetMyUserId() & AR Emoji.
@@ -91,7 +168,7 @@ internal object WearableDeviceHook {
             HookLog.i("wearable guard: CSC -> ETC")
         }
 
-        // Guards 5 & 6: SemFloatingFeature & SESL visual effect dynamic frame rate.
+        // Guard 5: SemFloatingFeature.
         safely("wearable guard floating feature") {
             val suggested = Reflect.loadClass(
                 "com.samsung.android.companionservice.watchapps.utils.SuggestedRepliesUtils\$Companion",
@@ -99,12 +176,27 @@ internal object WearableDeviceHook {
             )
             HookRuntime.hook(Reflect.findMethodExact(suggested, "isFloatingFeatureSupported"))
                 .intercept { false }
+        }
 
-            val effect = Reflect.loadClass(
+        // Guard 6: SESL visual effect dynamic frame rate.
+        safely("wearable guard visualeffect c\$a") {
+            val effect = Reflect.loadClassOrNull(
                 "com.samsung.android.sesl.visualeffect.utils.c\$a",
                 cl,
-            )
+            ) ?: return@safely
             HookRuntime.hook(Reflect.findMethodExact(effect, "a")).intercept { false }
+        }
+        safely("wearable guard visualeffect a") {
+            val effect = Reflect.loadClassOrNull(
+                "com.samsung.android.sesl.visualeffect.utils.a",
+                cl,
+            ) ?: return@safely
+            val method = Reflect.findMatchingMethod(effect) {
+                it.name == "a" &&
+                    it.parameterCount == 0 &&
+                    Reflect.isBooleanType(it.returnType)
+            } ?: return@safely
+            HookRuntime.hook(method).intercept { false }
         }
 
         // Guard 7: Camera controller SupportApi.initialize() (Samsung camera SDK).
@@ -199,6 +291,252 @@ internal object WearableDeviceHook {
                 null
             }
             HookLog.i("wearable guard: DashboardUtils transition redirected to AOSP")
+        }
+
+        // Guard 13: KnoxPolicyBroadcastReceiver (avoids missing Samsung Knox SemContainerState listener).
+        safely("wearable guard knox policy") {
+            val knoxCls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.notificationbridge.phone.receiver.KnoxPolicyBroadcastReceiver",
+                cl,
+            ) ?: return@safely
+            val method = Reflect.findMethodExact(knoxCls, "isAvailableVersion")
+            HookRuntime.hook(method).intercept { false }
+            HookLog.i("wearable guard: KnoxPolicyBroadcastReceiver.isAvailableVersion -> false")
+        }
+
+        // Guard 14: Samsung Account profileProvider observers (missing on non-Samsung ROMs).
+        safely("wearable guard alias name observer") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.service.AliasNameCompanion",
+                cl,
+            ) ?: return@safely
+            val method = Reflect.findMethodExact(cls, "registerObserver", Context::class.java)
+            HookRuntime.hook(method).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: SecurityException) {
+                    HookLog.i("wearable guard: skipped missing profileProvider in AliasNameCompanion")
+                    null
+                }
+            }
+        }
+        safely("wearable guard main info sa profile observer") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.waterplugin.maininfo.data.repository.MainInfoRepository",
+                cl,
+            ) ?: return@safely
+            val reg = Reflect.findMethodExact(cls, "registerSaProfileReceiver")
+            HookRuntime.hook(reg).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: SecurityException) {
+                    HookLog.i("wearable guard: skipped missing profileProvider in MainInfoRepository")
+                    null
+                }
+            }
+            val unreg = Reflect.findMatchingMethod(cls) {
+                it.name == "unregisterSaProfileReceiver" && it.parameterCount == 0
+            }
+            if (unreg != null) {
+                HookRuntime.hook(unreg).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+            }
+        }
+        safely("wearable guard settings list sa profile observer") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.waterplugin.settings.list.SettingsListView",
+                cl,
+            ) ?: return@safely
+            val reg = Reflect.findMethodExact(cls, "registerSaProfileInfoBroadcastReceiver")
+            HookRuntime.hook(reg).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: SecurityException) {
+                    HookLog.i("wearable guard: skipped missing profileProvider in SettingsListView")
+                    null
+                }
+            }
+        }
+
+        // Guard 15: SetupWizardUtils.performHapticFeedback (avoids HapticFeedbackConstants.semGetVibrationIndex Error).
+        safely("wearable guard setup haptic") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.oobe.util.SetupWizardUtils",
+                cl,
+            ) ?: return@safely
+            val method = Reflect.findMethodExact(
+                cls,
+                "performHapticFeedback",
+                View::class.java,
+                Int::class.javaPrimitiveType!!,
+            )
+            HookRuntime.hook(method).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+
+        // Guard 16: Samsung SDL fallback adapters (selected when isSamsungDevice=true and isSemAvailable=false).
+        safely("wearable guard sdl floatingfeature") {
+            val ffCls = Reflect.loadClassOrNull(
+                "com.samsung.android.app.watchmanager.plugin.sdllibrary.floatingfeature.b",
+                cl,
+            )
+            if (ffCls != null) {
+                for (method in ffCls.declaredMethods) {
+                    if (method.isSynthetic) continue
+                    when {
+                        Reflect.isBooleanType(method.returnType) ->
+                            HookRuntime.hook(method).intercept { false }
+                        method.returnType == String::class.java ->
+                            HookRuntime.hook(method).intercept { "" }
+                    }
+                }
+                HookLog.i("wearable guard: sdllibrary.floatingfeature.b stubbed")
+            }
+        }
+        safely("wearable guard sdl cscfeature") {
+            val cscCls = Reflect.loadClassOrNull(
+                "com.samsung.android.app.watchmanager.plugin.sdllibrary.floatingfeature.a",
+                cl,
+            ) ?: return@safely
+            runOrNull { Reflect.findMethodExact(cscCls, "a", Int::class.javaPrimitiveType!!) }
+                ?.let { HookRuntime.hook(it).intercept { false } }
+            runOrNull {
+                Reflect.findMethodExact(
+                    cscCls,
+                    "b",
+                    String::class.java,
+                    Boolean::class.javaPrimitiveType!!,
+                )
+            }?.let {
+                HookRuntime.hook(it).intercept { chain ->
+                    (chain.args.getOrNull(1) as? Boolean) ?: false
+                }
+            }
+            runOrNull { Reflect.findMethodExact(cscCls, "c", String::class.java) }
+                ?.let { HookRuntime.hook(it).intercept { false } }
+            runOrNull { Reflect.findMethodExact(cscCls, "getString") }
+                ?.let { HookRuntime.hook(it).intercept { "" } }
+            runOrNull { Reflect.findMethodExact(cscCls, "getString", Int::class.javaPrimitiveType!!) }
+                ?.let { HookRuntime.hook(it).intercept { "" } }
+            runOrNull { Reflect.findMethodExact(cscCls, "getString", String::class.java) }
+                ?.let { HookRuntime.hook(it).intercept { "" } }
+            HookLog.i("wearable guard: sdllibrary.floatingfeature.a stubbed")
+        }
+        safely("wearable guard sdl sim/audio/context") {
+            val simCls = Reflect.loadClassOrNull(
+                "com.samsung.android.app.watchmanager.plugin.sdllibrary.sim.a",
+                cl,
+            )
+            if (simCls != null) {
+                for (method in simCls.declaredMethods) {
+                    if (method.isSynthetic || method.name !in setOf("a", "c", "d", "i", "j", "k", "o")) continue
+                    val fallback: Any? = when {
+                        Reflect.isBooleanType(method.returnType) -> false
+                        method.returnType == Int::class.javaPrimitiveType ->
+                            if (method.name == "d" || method.name == "i") 1 else 0
+                        else -> null
+                    }
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (_: Throwable) {
+                            fallback
+                        }
+                    }
+                }
+            }
+            for (clsName in listOf(
+                "com.samsung.android.app.watchmanager.plugin.sdllibrary.audio.a",
+                "com.samsung.android.app.watchmanager.plugin.sdllibrary.context.a",
+            )) {
+                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
+                for (method in cls.declaredMethods) {
+                    if (method.isSynthetic) continue
+                    val fallback: Any? = if (method.returnType == Int::class.javaPrimitiveType) 0 else null
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (_: Throwable) {
+                            fallback
+                        }
+                    }
+                }
+            }
+        }
+
+        // Guard 17: Direct Sem* calls that lack Throwable/Error handling on AOSP.
+        safely("wearable guard direct sem fallbacks") {
+            for ((clsName, methodNames) in listOf(
+                "com.samsung.android.companionapps.cameracontroller.connections.ProviderServiceImpl" to
+                    listOf("isFoldableTypeFlipDevice", "isFoldableTypeFoldDevice"),
+                "com.samsung.android.companionapps.cameracontroller.datalayer.ServiceConnection" to
+                    listOf("isFoldableTypeFlipDevice"),
+            )) {
+                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
+                for (name in methodNames) {
+                    val method = Reflect.findMatchingMethod(cls) {
+                        it.name == name && Reflect.isBooleanType(it.returnType)
+                    } ?: continue
+                    HookRuntime.hook(method).intercept { false }
+                }
+            }
+            Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.backuprestore.ssbackup.ssutils.SmartSwitchBNRInfo",
+                cl,
+            )?.let { cls ->
+                for (method in Reflect.findMethods(cls, "isSmartSwitchInDeepSleepMode")) {
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (_: Throwable) {
+                            false
+                        }
+                    }
+                }
+            }
+            Reflect.loadClassOrNull(
+                "com.samsung.android.companionapps.runestone.receiver.dynamic.PackageUpdateReceiver",
+                cl,
+            )?.let { cls ->
+                for (name in listOf("registerReceiver", "unregisterReceiver")) {
+                    for (method in Reflect.findMethods(cls, name)) {
+                        HookRuntime.hook(method).intercept { chain ->
+                            try {
+                                chain.proceed()
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Guard 18: WatchPayUtil.getPDAVersion() crashes with StringIndexOutOfBoundsException on non-Samsung INCREMENTAL.
+        safely("wearable guard watchpay pda") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.service.pay.WatchPayUtil",
+                cl,
+            ) ?: return@safely
+            val method = runOrNull { Reflect.findMethodExact(cls, "getPDAVersion") } ?: return@safely
+            HookRuntime.hook(method).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: Throwable) {
+                    ""
+                }
+            }
+            HookLog.i("wearable guard: WatchPayUtil.getPDAVersion protected")
         }
     }
 }

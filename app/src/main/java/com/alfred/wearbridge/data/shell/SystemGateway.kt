@@ -27,16 +27,32 @@ class SystemGateway(
     private val appContext: Context,
     private val shell: ShellExecutor = RootShell,
 ) {
-    private val managedTargets = listOf(PackageNames.MODULE, PackageNames.PLUGIN)
+    private val managedTargets: List<String>
+        get() = listOf(PackageNames.MODULE, activePluginPackage())
 
     // ---------------------------------------------------------------- Checks
 
-    fun pluginVersion(): String? = try {
-        appContext.packageManager.getPackageInfo(PackageNames.PLUGIN, 0).versionName ?: "?"
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
-    } catch (_: Throwable) {
-        "?"
+    fun activePluginPackage(): String =
+        PackageNames.PLUGIN_PACKAGES.firstOrNull { pkg ->
+            try {
+                appContext.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        } ?: PackageNames.PLUGIN
+
+    fun pluginVersion(): String? {
+        for (pkg in PackageNames.PLUGIN_PACKAGES) {
+            try {
+                return appContext.packageManager.getPackageInfo(pkg, 0).versionName ?: "?"
+            } catch (_: PackageManager.NameNotFoundException) {
+                // Try the next supported plugin package.
+            } catch (_: Throwable) {
+                return "?"
+            }
+        }
+        return null
     }
 
     fun isIgnoringBatteryOptimizations(): Boolean =
@@ -53,12 +69,13 @@ class SystemGateway(
             "id -u",
             "echo '$MARKER_DND'",
             "settings get secure enabled_notification_policy_access_packages 2>/dev/null || true",
+            "dumpsys notification 2>/dev/null | grep -A 4 'Allowed condition providers:' || true",
             "echo '$MARKER_DOZE'",
             "dumpsys deviceidle whitelist 2>/dev/null || true",
             timeoutSec = 30L,
         )
         if (!out.ok) return BatchedRootChecks()
-        return parseBatchedRootChecks(out.text, PackageNames.PLUGIN)
+        return parseBatchedRootChecks(out.text, activePluginPackage())
     }
 
     // ---------------------------------------------------------------- Root operations
@@ -90,14 +107,15 @@ class SystemGateway(
     }
 
     /** Force-stops the watch plugin process so hooks reinstall on next launch. */
-    fun stopPlugin(): ShellResult = shell.exec("am force-stop ${PackageNames.PLUGIN}")
+    fun stopPlugin(): ShellResult = shell.exec("am force-stop ${activePluginPackage()}")
 
     /** Opens the watch plugin's internal (non-exported) firmware update page via Root. */
     fun openWatchSoftwareUpdate(): ShellResult {
         val base = "com.samsung.android.companionapps.softwareupdate"
+        val pluginPkg = activePluginPackage()
         return shell.exec(
-            "am broadcast -a $base.internal.SOFTWARE_UPDATE -n ${PackageNames.PLUGIN}/$base.internalintent.InternalEventReceiver",
-            "am start -n ${PackageNames.PLUGIN}/$base.ui.activity.checkingforupdate.CheckingForUpdateActivity",
+            "am broadcast -a $base.internal.SOFTWARE_UPDATE -n $pluginPkg/$base.internalintent.InternalEventReceiver",
+            "am start -n $pluginPkg/$base.ui.activity.checkingforupdate.CheckingForUpdateActivity",
         )
     }
 
@@ -269,8 +287,12 @@ class SystemGateway(
             val rootGranted = sections[MARKER_UID]?.lastOrNull() == "0"
             if (!rootGranted) return BatchedRootChecks()
 
-            val dndLines = sections[MARKER_DND].orEmpty().joinToString(":")
-            val pluginDnd = dndLines.split(':').any { it.trim() == pluginPackage }
+            val pluginDnd = sections[MARKER_DND].orEmpty().any { line ->
+                if ("(user:" in line && "(user: 0" !in line) return@any false
+                line.substringBefore(" (")
+                    .split(':')
+                    .any { it.trim() == pluginPackage }
+            }
 
             val pluginDoze = sections[MARKER_DOZE].orEmpty().any { line ->
                 line.split(',').getOrNull(1)?.trim() == pluginPackage

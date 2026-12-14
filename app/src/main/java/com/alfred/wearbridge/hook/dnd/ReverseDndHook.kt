@@ -41,7 +41,7 @@ internal object ReverseDndHook {
         get() = HookConfig.current().let { it.syncEnabled && it.phoneDndToWatch }
 
     fun install(target: HookTarget, context: Context) {
-        if (target.packageName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
         val cl = target.classLoader
 
         val utils = Reflect.loadClass(UTILS_CLASS, cl)

@@ -2,6 +2,7 @@ package com.alfred.wearbridge.data.environment
 
 import android.content.Context
 import com.alfred.wearbridge.core.ModuleStatus
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.dnd.DndController
 import com.alfred.wearbridge.core.dnd.DndPolicyEngine
 import com.alfred.wearbridge.data.shell.SystemGateway
@@ -25,6 +26,7 @@ enum class CheckItem(
 /** Snapshot of all 7 environment readiness checks plus detected runtime metadata. */
 data class CheckReport(
     val results: Map<CheckItem, Boolean> = emptyMap(),
+    val pluginPackage: String = PackageNames.PLUGIN,
     val pluginVersion: String? = null,
     val moduleApi: Int = 0,
     val dndFilter: Int = DndPolicyEngine.FILTER_UNKNOWN,
@@ -59,6 +61,7 @@ class EnvironmentRepository(
 ) {
     /** Blocking; call from an IO dispatcher. */
     fun collect(): CheckReport {
+        val pluginPkg = gateway.activePluginPackage()
         val rootChecks = gateway.collectBatchedRootChecks()
         val version = gateway.pluginVersion()
         val results = linkedMapOf(
@@ -72,6 +75,7 @@ class EnvironmentRepository(
         )
         return CheckReport(
             results = results,
+            pluginPackage = pluginPkg,
             pluginVersion = version,
             moduleApi = ModuleStatus.apiVersion(),
             dndFilter = DndController.currentFilter(context),

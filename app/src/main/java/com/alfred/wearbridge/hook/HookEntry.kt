@@ -43,7 +43,7 @@ class HookEntry : XposedModule() {
         )
         when (param.packageName) {
             PackageNames.MODULE -> hookSelf(target)
-            PackageNames.PLUGIN, PackageNames.SHM -> {
+            PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7, PackageNames.SHM -> {
                 if (param.isFirstPackage) {
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }
