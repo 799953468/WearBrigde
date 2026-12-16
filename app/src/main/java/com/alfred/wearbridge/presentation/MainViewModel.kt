@@ -215,6 +215,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RequestHealthDump -> runHealthDump()
             AppUiAction.PushToMiHealth -> runHealthPush()
 
+            AppUiAction.SyncAlarmsNow -> {
+                if (!configRepository.currentSyncConfig().alarmSync) {
+                    emitMessage("请先开启「闹钟同步」开关", isError = true)
+                } else {
+                    val sent = BridgeEmitter.requestAlarmSyncNow(appContext)
+                    emitMessage(
+                        if (sent) "已向手表插件发送全量闹钟同步请求" else "发送闹钟同步请求失败",
+                        isError = !sent,
+                    )
+                }
+            }
+
             is AppUiAction.SimulateWatchSleep -> {
                 BridgeEmitter.sendSleepState(appContext, action.sleeping)
                 emitMessage(

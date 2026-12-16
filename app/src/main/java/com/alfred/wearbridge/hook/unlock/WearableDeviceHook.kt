@@ -100,6 +100,18 @@ internal object WearableDeviceHook {
             ("checkSamsungAccount" in methodName || "checkSamsungAccount" in className)
     }
 
+    private fun defaultFallbackValue(returnType: Class<*>): Any? = when (returnType) {
+        Boolean::class.javaPrimitiveType -> false
+        Byte::class.javaPrimitiveType -> 0.toByte()
+        Short::class.javaPrimitiveType -> 0.toShort()
+        Char::class.javaPrimitiveType -> '\u0000'
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
+        else -> null
+    }
+
     fun install(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
         val cl = target.classLoader
@@ -444,7 +456,7 @@ internal object WearableDeviceHook {
                         Reflect.isBooleanType(method.returnType) -> false
                         method.returnType == Int::class.javaPrimitiveType ->
                             if (method.name == "d" || method.name == "i") 1 else 0
-                        else -> null
+                        else -> defaultFallbackValue(method.returnType)
                     }
                     HookRuntime.hook(method).intercept { chain ->
                         try {
@@ -462,7 +474,7 @@ internal object WearableDeviceHook {
                 val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
                 for (method in cls.declaredMethods) {
                     if (method.isSynthetic) continue
-                    val fallback: Any? = if (method.returnType == Int::class.javaPrimitiveType) 0 else null
+                    val fallback: Any? = defaultFallbackValue(method.returnType)
                     HookRuntime.hook(method).intercept { chain ->
                         try {
                             chain.proceed()

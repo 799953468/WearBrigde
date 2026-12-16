@@ -37,6 +37,9 @@ class SyncConfigTest {
             spaySkipAccountCheck = false,
             healthAutoSync = false,
             healthSyncIntervalMin = 120,
+            alarmSync = false,
+            alarmAlertSync = false,
+            alarmWatchControl = false,
         )
         val prefs = FakePrefs()
         config.writeTo(prefs.edit()).apply()

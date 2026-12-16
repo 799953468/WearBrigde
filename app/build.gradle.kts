@@ -13,8 +13,8 @@ android {
         applicationId = "cn.com.nameidi.wearbridge"
         minSdk = 34
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.6.0"
+        versionCode = 9
+        versionName = "0.7.0"
     }
 
     // Optional release signing, read from environment variables (used by GitHub Actions).

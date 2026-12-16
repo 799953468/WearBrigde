@@ -113,6 +113,12 @@ class SyncStatusStore(context: Context) {
                 editor.putLong(KEY_P2W_AT, time)
                 bumpCounters(editor, eventDate, SyncDirection.PHONE_TO_WATCH)
             }
+            StatusKind.ALARM_WATCH_TO_PHONE -> {
+                bumpCounters(editor, eventDate, SyncDirection.WATCH_TO_PHONE)
+            }
+            StatusKind.ALARM_PHONE_TO_WATCH -> {
+                bumpCounters(editor, eventDate, SyncDirection.PHONE_TO_WATCH)
+            }
         }
         // commit synchronously so background receiver updates survive immediate process freeze.
         editor.commit()

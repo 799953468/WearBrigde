@@ -3,6 +3,8 @@ package com.alfred.wearbridge.hook
 import android.app.Application
 import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
+import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
 import com.alfred.wearbridge.hook.dnd.ReverseDndHook
 import com.alfred.wearbridge.hook.dnd.SleepSignalHook
 import com.alfred.wearbridge.hook.health.MiHealthSinkHook
@@ -45,8 +47,15 @@ class HookEntry : XposedModule() {
             PackageNames.MODULE -> hookSelf(target)
             PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7, PackageNames.SHM -> {
                 if (param.isFirstPackage) {
+                    if (PackageNames.isWatchPlugin(param.packageName)) {
+                        safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
+                    }
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }
+            }
+            PackageNames.DESKCLOCK -> {
+                safely("DeskClock alarm early") { DeskClockAlarmHook.installEarly(target) }
+                afterAppCreate(target) { app -> DeskClockAlarmHook.install(target, app) }
             }
             // Must cover every host process, so do not gate on isFirstPackage.
             PackageNames.SPAY_GEAR -> afterAppCreate(target) { installPayGear(target) }
@@ -102,9 +111,10 @@ class HookEntry : XposedModule() {
         if (config.wearableRegionUnlock) {
             safely("wearable region") { WearableRegionHook.install(target) }
         }
-        // Reverse sync and vendor spoof only run inside the plugin's main process.
+        // Reverse sync, watch alarm bridge, and vendor spoof only run inside the plugin's main process.
         if (target.processName == target.packageName) {
             safely("reverse DND") { ReverseDndHook.install(target, app) }
+            safely("watch alarm") { WatchAlarmHook.install(target, app) }
             if (config.watchVendorSpoof) {
                 safely("vendor") { WatchVendorSpoofHook.install(target) }
             }

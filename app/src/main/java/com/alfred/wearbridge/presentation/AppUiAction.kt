@@ -39,6 +39,7 @@ sealed interface AppUiAction {
     data object PushToMiHealth : AppUiAction
 
     // Debug, telemetry, clipboard & dialogs
+    data object SyncAlarmsNow : AppUiAction
     data class SimulateWatchSleep(val sleeping: Boolean) : AppUiAction
     data object ClearEventLogs : AppUiAction
     data object ClearSyncStats : AppUiAction

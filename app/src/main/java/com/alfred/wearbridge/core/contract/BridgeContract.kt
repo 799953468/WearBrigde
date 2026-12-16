@@ -33,6 +33,12 @@ enum class StatusKind {
 
     /** Phone -> watch: one reverse DND push. */
     PHONE_TO_WATCH,
+
+    /** Watch -> phone: alarm dismiss, snooze, edit, or delete from watch. */
+    ALARM_WATCH_TO_PHONE,
+
+    /** Phone -> watch: alarm list sync or ringing alert push to watch. */
+    ALARM_PHONE_TO_WATCH,
     ;
 
     companion object {
@@ -53,8 +59,8 @@ enum class SyncDirection {
             name?.let { target -> entries.firstOrNull { it.name == target } }
 
         fun fromStatusKind(kind: StatusKind?): SyncDirection = when (kind) {
-            StatusKind.WATCH_TO_PHONE -> WATCH_TO_PHONE
-            StatusKind.PHONE_TO_WATCH -> PHONE_TO_WATCH
+            StatusKind.WATCH_TO_PHONE, StatusKind.ALARM_WATCH_TO_PHONE -> WATCH_TO_PHONE
+            StatusKind.PHONE_TO_WATCH, StatusKind.ALARM_PHONE_TO_WATCH -> PHONE_TO_WATCH
             StatusKind.HOOK_LOADED, StatusKind.WATCH_STATE, null -> SYSTEM
         }
     }
