@@ -14,7 +14,8 @@ import java.lang.reflect.Modifier
 
 /**
  * Samsung Pay / Smart Card Gear (`com.samsung.android.samsungpay.gear`) hooks:
- * - device check unlock (5.x & 8.x),
+ * - caller-aware device check unlock (5.x & 8.x), keeping non-Samsung fallback paths intact for
+ *   card refresh, watch capability checks, APK installation, and marketing APIs,
  * - Galaxy Store update-check bypass,
  * - non-Samsung account auth fixes:
  *   1. China (`CN`) OAuth / userinfo region URL (`cn-auth2.samsungosp.com.cn`),
@@ -42,6 +43,46 @@ internal object SamsungPayGearHook {
     private const val CN_AUTH_SERVER = "cn-auth2.samsungosp.com.cn"
     private const val MSG_GET_ACCESS_TOKEN = 18
 
+    /**
+     * Callers of `SpayCommonUtils.u()` / `s()` that must keep the real non-Samsung result (`false`)
+     * to avoid regressions:
+     * - `SpayCardListFragment` / `RoundListViewHolder`: preserves manual Refresh button on
+     *   suspended cards when FCM is absent on China non-Samsung phones.
+     * - `SpayCommonUtils` (i.e. `s(Context)`), `ApkUtils`, `DownloadAndInstallServiceHelper`,
+     *   `PluginUpdater`, `ParamUtil`, `NetworkParamBuilder`: preserves standard APK installer and
+     *   non-Samsung update/installer detection.
+     * - `AccessoryReceiverBase`: avoids Galaxy Store stub network call / wrong capability status.
+     * - `SettingsMarketingUtil`: avoids Samsung-only marketing API endpoint with blocking spinner.
+     * - `DeeplinkReceiverActivity`: avoids KR unsupported-host error dialog.
+     * - `WearableReceiverExecutor` / `InitializeCommand`: avoids wrong `operation_type = 1`.
+     */
+    private val spayNonSamsungPassthroughClasses = setOf(
+        SPAY_COMMON_UTILS,
+        "com.samsung.android.samsungpay.gear.ui.cardmgr.SpayCardListFragment",
+        "com.samsung.android.samsungpay.gear.ui.cardmgr.RoundListViewHolder",
+        "com.samsung.android.samsungpay.gear.accessory.AccessoryReceiverBase",
+        "com.samsung.android.samsungpay.gear.common.update.ApkUtils",
+        "com.samsung.android.samsungpay.gear.common.update.DownloadAndInstallServiceHelper",
+        "com.samsung.android.samsungpay.gear.common.update.PluginUpdater",
+        "com.samsung.android.samsungpay.gear.common.update.galaxyapps.ParamUtil",
+        "com.samsung.android.samsungpay.gear.common.update.galaxyapps.NetworkParamBuilder",
+        "com.samsung.android.samsungpay.gear.ui.setting.SettingsMarketingUtil",
+        "com.samsung.android.samsungpay.gear.DeeplinkReceiverActivity",
+        "com.samsung.android.samsungpay.gear.paymentoperation.controller.global.transaction.adapter.WearableReceiverExecutor",
+        "com.samsung.android.samsungpay.gear.paymentoperation.controller.global.transaction.command.InitializeCommand",
+    )
+
+    internal fun shouldUseRealDevice(
+        stackTrace: Array<StackTraceElement>,
+        hookedMethod: String,
+    ): Boolean {
+        val caller = stackTrace.firstOrNull { frame ->
+            frame.className.startsWith("com.samsung.") &&
+                !(frame.className == SPAY_COMMON_UTILS && frame.methodName == hookedMethod)
+        } ?: return false
+        return caller.className.substringBefore('$') in spayNonSamsungPassthroughClasses
+    }
+
     fun installDeviceUnlock(target: HookTarget) {
         if (target.packageName != PackageNames.SPAY_GEAR) return
         val cl = target.classLoader
@@ -58,7 +99,15 @@ internal object SamsungPayGearHook {
                     it.returnType == Boolean::class.javaPrimitiveType
             }
             if (methods.isEmpty()) error("SpayCommonUtils device check not found")
-            methods.forEach { HookRuntime.hook(it).intercept { true } }
+            methods.forEach { method ->
+                HookRuntime.hook(method).intercept { chain ->
+                    if (shouldUseRealDevice(Throwable().stackTrace, method.name)) {
+                        chain.proceed()
+                    } else {
+                        true
+                    }
+                }
+            }
             installed++
         }
 
@@ -69,7 +118,7 @@ internal object SamsungPayGearHook {
             installed++
         }
 
-        HookLog.i("Samsung Pay gear device checks unlocked ($installed/2)")
+        HookLog.i("Samsung Pay gear device checks unlocked ($installed/2, caller-aware)")
     }
 
     fun installUpdateCheckBypass(target: HookTarget) {

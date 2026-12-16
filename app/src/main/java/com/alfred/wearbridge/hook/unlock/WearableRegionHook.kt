@@ -10,8 +10,9 @@ import com.alfred.wearbridge.hook.runtime.safely
 import java.lang.reflect.Modifier
 
 /**
- * Galaxy Wearable (`watchuniteplugin` / `watch7plugin`) non-China region unlock so watch face store, search,
- * and OOBE follow the global branches instead of China-only restrictions.
+ * Galaxy Wearable (`watchuniteplugin` / `watch7plugin`) non-China region unlock so watch face store,
+ * search, health inline cues (Sleep Apnea / SHM), and OOBE follow global branches instead of
+ * China-only restrictions.
  */
 internal object WearableRegionHook {
     private const val SHARED_UTILS = "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils"
@@ -19,6 +20,8 @@ internal object WearableRegionHook {
         "com.samsung.android.waterplugin.watchface.compose.util.CommonUtils"
     private const val WATCHFACE_DEVICE_STATE =
         "com.samsung.android.waterplugin.watchface.compose.category.data.CommonDeviceState"
+    private const val HEALTH_CONNECTIVITY_LAUNCH =
+        "com.samsung.android.waterplugin.activity.inlinecue.setting.HealthConnectivityLaunch"
 
     fun install(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
@@ -72,6 +75,21 @@ internal object WearableRegionHook {
             } ?: return@safely
             HookRuntime.hook(method).intercept { false }
             HookLog.i("wearable region: WatchAppsStoreUtils.isChinaRegion -> false")
+        }
+
+        // HealthConnectivityLaunch has its own private Build.MANUFACTURER check and falls back to
+        // SIM MCC/ISO on non-Samsung phones, blocking SHM / Sleep Apnea inline cue deep links on CN SIMs.
+        safely("wearable region health connectivity launch") {
+            val cls = Reflect.loadClassOrNull(HEALTH_CONNECTIVITY_LAUNCH, cl) ?: return@safely
+            val method = Reflect.findMatchingMethod(cls) {
+                it.name == "isChinaModel" &&
+                    Modifier.isStatic(it.modifiers) &&
+                    it.parameterCount == 1 &&
+                    it.parameterTypes[0] == Context::class.java &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            } ?: return@safely
+            HookRuntime.hook(method).intercept { false }
+            HookLog.i("wearable region: HealthConnectivityLaunch.isChinaModel -> false")
         }
     }
 }

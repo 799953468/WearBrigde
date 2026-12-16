@@ -10,12 +10,17 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.safely
 
 /**
- * Rewrites `vender` to `"samsung"` in `CapabilityExchangeMessage` sent from phone to watch,
- * so the watch's CompanionInfoProvider records the phone as Samsung (required by watch SHM).
+ * Rewrites watch-bound host identity messages sent from phone to watch:
+ * 1. `CapabilityExchangeMessage.data["vender"]` -> `"samsung"` so the watch's CompanionInfoProvider
+ *    records the phone as Samsung (required by watch SHM).
+ * 2. `StatusExchangeMessage.data["oneUiVersion"]` -> `70000` (One UI 7.0) instead of `0` when SEM
+ *    is unavailable on non-Samsung phones.
  */
 internal object WatchVendorSpoofHook {
     private const val CAPABILITY_MESSAGE_CLASS =
         "com.samsung.android.companionservice.capability.CapabilityExchangeMessage"
+    private const val STATUS_EXCHANGE_MESSAGE_CLASS =
+        "com.samsung.android.companionservice.watchstatus.messenger.StatusExchangeMessage"
     private const val CONNECTION_LINKER_CLASS =
         "com.samsung.android.companionservice.linker.ConnectionCompanionLinker"
     private const val WR_SERVICE_INTERFACE_CLASS =
@@ -23,6 +28,7 @@ internal object WatchVendorSpoofHook {
     private const val CAPABILITY_LINKER_CLASS =
         "com.samsung.android.companionservice.linker.CapabilityCompanionLinker"
 
+    private const val SPOOFED_ONE_UI_VERSION = 70000
     private const val FIRST_EXCHANGE_DELAY_MS = 8_000L
     private const val SECOND_EXCHANGE_DELAY_MS = 20_000L
 
@@ -44,6 +50,30 @@ internal object WatchVendorSpoofHook {
             }
         }
         HookLog.i("capability vendor hook installed")
+
+        safely("status exchange oneUiVersion spoof") {
+            val statusCls = Reflect.loadClassOrNull(STATUS_EXCHANGE_MESSAGE_CLASS, target.classLoader)
+                ?: return@safely
+            for (constructor in statusCls.declaredConstructors) {
+                HookRuntime.hook(constructor).intercept { chain ->
+                    val result = chain.proceed()
+                    val message = chain.thisObject ?: return@intercept result
+                    @Suppress("UNCHECKED_CAST")
+                    val data = Reflect.getObjectField(message, "data") as? Map<String, Any?>
+                    if (data != null) {
+                        val current = (data["oneUiVersion"] as? Number)?.toInt() ?: 0
+                        if (current <= 0) {
+                            val updated = LinkedHashMap<String, Any?>(data)
+                            updated["oneUiVersion"] = SPOOFED_ONE_UI_VERSION
+                            Reflect.setObjectField(message, "data", updated)
+                            HookLog.i("status exchange oneUiVersion $current -> $SPOOFED_ONE_UI_VERSION")
+                        }
+                    }
+                    result
+                }
+            }
+            HookLog.i("status exchange oneUiVersion hook installed")
+        }
 
         // Proactively trigger capability exchanges so the watch updates its cached vendor field.
         val handler = Handler(Looper.getMainLooper())

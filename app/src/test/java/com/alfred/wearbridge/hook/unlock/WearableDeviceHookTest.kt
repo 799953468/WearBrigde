@@ -9,16 +9,26 @@ class WearableDeviceHookTest {
     private fun frame(className: String, methodName: String): StackTraceElement =
         StackTraceElement(className, methodName, "Source.kt", 1)
 
-    private fun stackWithCallers(vararg callers: Pair<String, String>): Array<StackTraceElement> =
-        buildList {
-            add(frame("com.alfred.wearbridge.hook.unlock.WearableDeviceHook", "install"))
-            add(frame("LSPHooker_42", "isSamsungDevice"))
-            add(frame("io.github.libxposed.service.XposedHooker", "beforeHookedMethod"))
-            add(frame("com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils", "isSamsungDevice"))
-            for ((cls, method) in callers) {
-                add(frame(cls, method))
-            }
-        }.toTypedArray()
+    private fun stackWithCallers(
+        hookedClass: String,
+        hookedMethod: String,
+        vararg callers: Pair<String, String>,
+    ): Array<StackTraceElement> = buildList {
+        add(frame("com.alfred.wearbridge.hook.unlock.WearableDeviceHook", "install"))
+        add(frame("LSPHooker_42", hookedMethod))
+        add(frame("io.github.libxposed.service.XposedHooker", "beforeHookedMethod"))
+        add(frame(hookedClass, hookedMethod))
+        for ((cls, method) in callers) {
+            add(frame(cls, method))
+        }
+    }.toTypedArray()
+
+    private fun stackWithSharedCallers(vararg callers: Pair<String, String>): Array<StackTraceElement> =
+        stackWithCallers(
+            "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils",
+            "isSamsungDevice",
+            *callers,
+        )
 
     @Test
     fun passesThroughSamsungAccountCallersAcrossWatch7AndWatchUnite() {
@@ -42,6 +52,14 @@ class WearableDeviceHookTest {
             "com.samsung.android.waterplugin.watchface.common.helper.WatchFaceDownloadHelper\$checkSamsungAccount\$1" to "invokeSuspend",
             "com.samsung.android.waterplugin.watchface.home.categorylist.browsebytag.compose.helper.DownloadHelper" to "checkSamsungAccount",
             "com.samsung.android.waterplugin.watchface.common.util.SamsungAccountUtil" to "checkSamsungAccount",
+            "com.samsung.android.waterplugin.watchface.compose.customization.ui.screens.DetailViewScreenKt\$DetailViewScreen\$13\$1" to "invokeSuspend",
+            "com.samsung.android.waterplugin.watchface.compose.mywatchface.MyWatchFaceActivityKt\$MyWatchFaceView\$4\$1" to "invokeSuspend",
+            "com.samsung.android.waterplugin.backuprestore.viewmodel.BackupRestoreMainViewModel" to "isDeviceSamsung",
+            "com.samsung.android.companionservice.oobe.setupwizardrestore.OOBESetupWizardRestoreFragment" to "fetchAccessToken",
+            "com.samsung.android.waterplugin.pm.webstore.MobileWebStoreConfig" to "getToken",
+            "com.samsung.android.waterplugin.pm.webstore.b" to "e",
+            "com.samsung.android.companionservice.oobe.verifyage.SelfVerifyWebViewActivity" to "initWebViewInfo",
+            "com.samsung.android.waterplugin.backuprestore.smartswitchbnr.ssmanualbnr.delete.adapter.a" to "onClick",
             "com.samsung.android.waterplugin.searchable.domain.actioncontroller.accountsandbackup.AutoBackUpController" to "startSALoginProcess",
             "com.samsung.android.waterplugin.backuprestore.bnrhandler.WatchSASyncHandler" to "saSyncingCompletion",
             "com.samsung.android.companionapps.bixby.ui.provision.view.SaLoginFragment" to "doRequestSaLogin",
@@ -51,8 +69,63 @@ class WearableDeviceHookTest {
 
         for ((cls, method) in saCallers) {
             assertTrue(
-                "Expected passthrough for $cls.$method",
-                WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(stackWithCallers(cls to method)),
+                "Expected SA passthrough for $cls.$method",
+                WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(stackWithSharedCallers(cls to method)),
+            )
+        }
+    }
+
+    @Test
+    fun passesThroughAospCompatibilityCallers() {
+        val compatCallers = listOf(
+            "com.samsung.android.waterplugin.quickpanel.util.QuickPanelUIUtils" to "blurView",
+            "com.samsung.android.waterplugin.commonui.i" to "onResume",
+            "com.samsung.android.waterplugin.watchstatus.fragments.AboutWatchMainFragment" to "updateView",
+            "com.samsung.android.companionapps.walkietalkie.controller.WalkieTalkieController" to "getPhoneNumber",
+            "com.samsung.android.companionapps.walkietalkie.receiver.WKTKSimStateChangeReceiver" to "sendSimChangeMessage",
+            "com.samsung.android.waterplugin.activity.connectivity.DiagnosisFragment" to "resetBluetooth",
+            "com.samsung.android.companionapps.calendar.common.CalendarPackageInfo\$Companion" to "initInfo",
+            "com.samsung.android.companionapps.musictransfer.basics.permission.PermissionUtils" to "<clinit>",
+            "com.samsung.android.companionservice.notifications.NotificationManager" to "init",
+            "com.samsung.android.companionservice.notifications.NotificationReceivers" to "setReceiversForOtherWorkspace",
+            "com.samsung.android.companionservice.notifications.model.apps.utils.UtilsKt" to "getAllAppsWithOutMainUser",
+            "com.samsung.android.companionservice.notifications.model.apps.NotificationAppsModel" to "addApp",
+            "com.samsung.android.companionservice.notifications.utils.PackageUtilsKt" to "checkInstalledAppForOtherUsers",
+            "com.samsung.android.waterplugin.notifications.utils.BindingUtilsKt" to "getIconDrawable",
+            "com.samsung.android.companionservice.notifications.configurations.DefaultOnConfiguration" to "getDefaultOnList",
+            "com.samsung.android.companionservice.notifications.define.PredefinedPackage" to "getPackages",
+            "com.samsung.android.plugin.sharedlib.consant.notifications.FeatureExchange" to "createPayload",
+            "com.samsung.android.companionservice.aidl.notifications.NotificationSettings" to "isSmartDeviceSelectionAvailable",
+            "com.samsung.android.companionservice.notifications.model.settings.NotificationSettingsModel" to "syncPhoneNotificationsOnWatch",
+            "com.samsung.android.waterplugin.activity.GalaxyAppsLaunchHelper" to "launch",
+            "com.samsung.android.waterplugin.searchable.utils.SearchInAppStoreUtil" to "openStore",
+            "com.samsung.android.waterplugin.watchface.home.categorylist.presentation.uihelper.WatchFaceCategoryHelper" to "openStore",
+            "com.samsung.android.companionservice.service.PackageManageCompanion" to "showOnPhone",
+            "com.samsung.android.waterplugin.utils.BluetoothEnabler" to "turnOnBT",
+            "com.samsung.android.companionservice.connection.wifip2p.WiFiDirectManager" to "connect",
+            "com.samsung.android.companionservice.connection.bluetooth.work.ConnectionWork" to "handleACLDisconnected",
+            "com.samsung.android.waterplugin.permission.PermissionCheckerMain" to "getRequiredPermissions",
+            "com.samsung.android.companionservice.permission.PermissionCheckerOOBE" to "getRequiredPermissions",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.ssutils.SmartSwitchBackupInfoReceiver" to "getSSBackupList",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.ssutils.SCloudBNRInfo" to "getInfo",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.ssutils.SmartSwitchBNRInfo" to "isCapableCloudBackup",
+            "com.samsung.android.waterplugin.backuprestore.fragment.bnrmainview.SSBNRView" to "updateAutoBackupUi",
+            "com.samsung.android.waterplugin.backuprestore.fragment.bnrmainview.SSManualBnRView" to "updateDays",
+            "com.samsung.android.waterplugin.backuprestore.smartswitchbnr.ssmanualbnr.backup.view.SSBackupFragment" to "setDescription",
+            "com.samsung.android.waterplugin.backuprestore.smartswitchbnr.tipcard.GeneralWatchTipsTypeHandler" to "getTipType",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.workmanager.SSBNRWorkController" to "schedule",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.workmanager.validator.SCloudBackupFailedValidator" to "validate",
+            "com.samsung.android.waterplugin.backuprestore.smartswitchbnr.ssutils.SSBNRUtils" to "isCloudSupported",
+            "com.samsung.android.companionservice.backuprestore.ssbackup.AppUpdateInstallationProcess" to "openStore",
+            "com.samsung.android.waterplugin.activity.inlinecue.ui.BNRInlineCue" to "openStore",
+            "com.samsung.android.companionservice.service.pay.ApkUtils" to "install",
+            "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils" to "getPrimaryIMEI",
+        )
+
+        for ((cls, method) in compatCallers) {
+            assertTrue(
+                "Expected AOSP compat passthrough for $cls.$method",
+                WearableDeviceHook.shouldUseRealDevice(stackWithSharedCallers(cls to method)),
             )
         }
     }
@@ -61,8 +134,8 @@ class WearableDeviceHookTest {
     fun keepsDeviceSpoofForNonSaAndDownstreamCallers() {
         // Immediate caller is GoogleRequirementUtils even though SA UI utils sits below it.
         assertFalse(
-            WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(
-                stackWithCallers(
+            WearableDeviceHook.shouldUseRealDevice(
+                stackWithSharedCallers(
                     "com.samsung.android.plugin.sharedlib.utils.GoogleRequirementUtils" to "isChinaPhoneByGoogleLogic",
                     "com.samsung.android.waterplugin.samsungaccount.utils.d" to "f",
                 ),
@@ -71,26 +144,68 @@ class WearableDeviceHookTest {
 
         val spoofedCallers = listOf(
             "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils" to "isSupportSyncDoNotDisturb",
+            "com.samsung.android.companionservice.service.settings.util.EnableSystemDndKt" to "enableSystemDnd",
             "com.samsung.android.waterplugin.settings.list.SettingsListView" to "checkModes",
             "com.samsung.android.waterplugin.settings.list.SettingsListView" to "setSubTextMenuSafetyEmergency",
             "com.samsung.android.waterplugin.dashboard.devicebar.DeviceBar" to "isDisconnectedCondition",
             "com.samsung.android.waterplugin.settings.module.syncphonesettings.SyncPhoneSettingsFragment" to "isSupportSyncDND",
             "com.samsung.android.waterplugin.settings.module.advanced.AdvancedFragment" to "isSupportSyncDND",
+            "com.samsung.android.companionservice.aidl.notifications.NotificationSettings" to "isNotificationEnabled",
         )
 
         for ((cls, method) in spoofedCallers) {
             assertFalse(
                 "Expected spoof=true for $cls.$method",
-                WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(stackWithCallers(cls to method)),
+                WearableDeviceHook.shouldUseRealDevice(stackWithSharedCallers(cls to method)),
             )
         }
     }
 
     @Test
-    fun handlesEmptyOrFrameworkOnlyStackTracesSafely() {
-        assertFalse(WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(emptyArray()))
+    fun scopesCallServiceAndNotiBridgeUnlocksToSafeCallersOnly() {
+        assertTrue(
+            WearableDeviceHook.shouldSpoofCallServiceDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionapps.callservice.util.CallServiceUtils",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionapps.callservice.phoneaccount.CallServicePhoneAccountManager" to "isPreconditionSatisfied",
+                ),
+            ),
+        )
         assertFalse(
-            WearableDeviceHook.shouldUseRealDeviceForSamsungAccount(
+            WearableDeviceHook.shouldSpoofCallServiceDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionapps.callservice.util.CallServiceUtils",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionapps.callservice.command.CallServiceCommandManager" to "makeCall",
+                ),
+            ),
+        )
+        assertTrue(
+            WearableDeviceHook.shouldSpoofNotiBridgeDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionservice.notificationbridge.utils.CommonUtil",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionservice.watchapps.utils.WatchAppsUtils" to "getFilteredWatchAppList",
+                ),
+            ),
+        )
+        assertFalse(
+            WearableDeviceHook.shouldSpoofNotiBridgeDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionservice.notificationbridge.utils.CommonUtil",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionservice.notificationbridge.phone.PhoneStatus" to "isDexMode",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun handlesEmptyOrFrameworkOnlyStackTracesSafely() {
+        assertFalse(WearableDeviceHook.shouldUseRealDevice(emptyArray()))
+        assertFalse(
+            WearableDeviceHook.shouldUseRealDevice(
                 arrayOf(
                     frame("com.alfred.wearbridge.hook.unlock.WearableDeviceHook", "install"),
                     frame("com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils", "isSamsungDevice"),

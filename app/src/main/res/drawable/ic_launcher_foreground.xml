@@ -1,17 +1,142 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Watch face + moon: sleep sync -->
+<!-- WearBridge: circular Galaxy Watch with dual side buttons and bidirectional bridge arcs -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Strap -->
-    <path android:fillColor="#FFFFFF" android:fillAlpha="0.55"
-        android:pathData="M44,26h20l-2,8h-16z M46,74h16l2,8h-20z" />
-    <!-- Watch face -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,34a20,20 0,1 1,0 40a20,20 0,1 1,0 -40z" />
-    <!-- Moon -->
-    <path android:fillColor="#3482FF"
-        android:pathData="M58,43a11,11 0,1 0,6 19a9,9 0,1 1,-6 -19z" />
+
+    <!-- Tapered top & bottom watch straps -->
+    <path
+        android:fillAlpha="0.38"
+        android:fillColor="#FFFFFF"
+        android:pathData="M44.5,35.5 L46.2,26.8 Q46.6,25 48.5,25 L58.5,25 Q60.4,25 60.8,26.8 L62.5,35.5 Z" />
+    <path
+        android:fillAlpha="0.38"
+        android:fillColor="#FFFFFF"
+        android:pathData="M44.5,72.5 L46.2,81.2 Q46.6,83 48.5,83 L58.5,83 Q60.4,83 60.8,81.2 L62.5,72.5 Z" />
+
+    <!-- Galaxy Watch dual right-side buttons -->
+    <group
+        android:pivotX="72.85"
+        android:pivotY="45.4"
+        android:rotation="-24">
+        <path
+            android:fillAlpha="0.72"
+            android:fillColor="#FFFFFF"
+            android:pathData="M72.85,42.1 A1.65,1.65 0 0,1 74.5,43.75 L74.5,47.05 A1.65,1.65 0 0,1 71.2,47.05 L71.2,43.75 A1.65,1.65 0 0,1 72.85,42.1 Z" />
+    </group>
+    <group
+        android:pivotX="72.85"
+        android:pivotY="62.6"
+        android:rotation="24">
+        <path
+            android:fillAlpha="0.72"
+            android:fillColor="#FFFFFF"
+            android:pathData="M72.85,59.3 A1.65,1.65 0 0,1 74.5,60.95 L74.5,64.25 A1.65,1.65 0 0,1 71.2,64.25 L71.2,60.95 A1.65,1.65 0 0,1 72.85,59.3 Z" />
+    </group>
+
+    <!-- Soft drop shadow under watch case -->
+    <path android:pathData="M53.5,32.7 a23.5,23.5 0 1,1 0,47 a23.5,23.5 0 1,1 0,-47 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="53.5"
+                android:centerY="56.2"
+                android:gradientRadius="23.5"
+                android:type="radial">
+                <item
+                    android:color="#480B2E8A"
+                    android:offset="0.72" />
+                <item
+                    android:color="#240B2E8A"
+                    android:offset="0.86" />
+                <item
+                    android:color="#000B2E8A"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Watch case face -->
+    <path android:pathData="M53.5,33.6 a20.4,20.4 0 1,1 0,40.8 a20.4,20.4 0 1,1 0,-40.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="70"
+                android:endY="72"
+                android:startX="38"
+                android:startY="36"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFE8F1FF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle inner bezel highlight -->
+    <path
+        android:pathData="M53.5,34.4 a19.6,19.6 0 1,1 0,39.2 a19.6,19.6 0 1,1 0,-39.2 Z"
+        android:strokeAlpha="0.85"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.9" />
+
+    <!-- Top bidirectional bridge arc -->
+    <path
+        android:pathData="M43.0,52.0 C46.2,43.2 56.8,43.2 62.0,49.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="63"
+                android:endY="52"
+                android:startX="42"
+                android:startY="44"
+                android:type="linear">
+                <item
+                    android:color="#FF2F7DFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF1650DA"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M57.32,48.69 L62.0,49.5 L62.10,44.75"
+        android:strokeColor="#1854DD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Bottom bidirectional bridge arc -->
+    <path
+        android:pathData="M64.0,56.0 C60.8,64.8 50.2,64.8 45.0,58.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="44"
+                android:endY="64"
+                android:startX="64"
+                android:startY="56"
+                android:type="linear">
+                <item
+                    android:color="#FF38BDF8"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF2563EB"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M49.68,59.31 L45.0,58.5 L44.90,63.25"
+        android:strokeColor="#2563EB"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
 </vector>

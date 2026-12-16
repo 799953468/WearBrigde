@@ -23,8 +23,10 @@ import java.lang.reflect.Modifier
  *    (`com.google.android.wearable.app.cn`) is absent while `com.google.android.gms` is enabled.
  */
 internal object SHealthRegionHook {
-    private const val PREDICATE_CLASS = "l6i"
-    private const val PREDICATE_METHOD = "z"
+    private val CHINA_ACCOUNT_PREDICATE_CANDIDATES = listOf(
+        "l6i" to "z", // 7.1.4.003
+        "wun" to "t0", // 7.1.0.038
+    )
     private const val WEAR_OS_LISTENER_CLASS =
         "com.samsung.android.app.shealth.wearable.service.WearOsListenerService"
     private const val GMS_CHANNEL_CLASS = "com.google.android.gms.wearable.ChannelClient\$Channel"
@@ -42,7 +44,7 @@ internal object SHealthRegionHook {
 
     private fun installChinaAccountBypass(cl: ClassLoader) {
         val method = findChinaAccountPredicate(cl)
-            ?: error("China account predicate not found in $PREDICATE_CLASS")
+            ?: error("China account predicate not found in $CHINA_ACCOUNT_PREDICATE_CANDIDATES")
         HookDsl.hookProceedThenReturn(method, false)
         HookLog.i(
             "Samsung Health account region forced non-CN " +
@@ -77,14 +79,18 @@ internal object SHealthRegionHook {
     }
 
     private fun findChinaAccountPredicate(cl: ClassLoader): Method? {
-        val cls = Reflect.loadClassOrNull(PREDICATE_CLASS, cl) ?: return null
-        return Reflect.findMatchingMethod(cls) {
-            it.name == PREDICATE_METHOD &&
-                Modifier.isStatic(it.modifiers) &&
-                it.parameterCount == 1 &&
-                it.parameterTypes[0] == Context::class.java &&
-                Reflect.isBooleanType(it.returnType)
+        for ((className, methodName) in CHINA_ACCOUNT_PREDICATE_CANDIDATES) {
+            val cls = Reflect.loadClassOrNull(className, cl) ?: continue
+            val method = Reflect.findMatchingMethod(cls) {
+                it.name == methodName &&
+                    Modifier.isStatic(it.modifiers) &&
+                    it.parameterCount == 1 &&
+                    it.parameterTypes[0] == Context::class.java &&
+                    Reflect.isBooleanType(it.returnType)
+            }
+            if (method != null) return method
         }
+        return null
     }
 
     internal fun resolveGmsWearableHelper(
