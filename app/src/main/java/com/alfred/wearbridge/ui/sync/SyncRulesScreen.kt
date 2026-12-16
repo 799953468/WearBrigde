@@ -82,6 +82,15 @@ fun SyncRulesScreen(
             )
         }
 
+        item(key = "alarm_sync") {
+            AlarmSyncCard(
+                config = config,
+                canRunRoot = state.canRunRoot,
+                rootGranted = state.isRootGranted,
+                onAction = onAction,
+            )
+        }
+
         item(key = "sync_extras") {
             SyncExtrasCard(config = config, onAction = onAction)
         }

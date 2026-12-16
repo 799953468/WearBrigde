@@ -63,6 +63,12 @@ data class SyncConfig(
     val healthAutoSync: Boolean = true,
     /** Periodic fallback health sync interval in minutes (0 = event-driven only). */
     val healthSyncIntervalMin: Int = 60,
+    /** Sync Xiaomi DeskClock alarms with Galaxy Watch native Alarm app. */
+    val alarmSync: Boolean = true,
+    /** Push phone alarm ringing alerts to the watch and allow watch dismiss/snooze. */
+    val alarmAlertSync: Boolean = true,
+    /** Allow toggling, editing time, and deleting phone alarms from the watch. */
+    val alarmWatchControl: Boolean = true,
 ) {
     /** True when at least one watch -> phone channel is enabled. */
     val anyWatchToPhone: Boolean
@@ -107,6 +113,9 @@ data class SyncConfig(
             KEY_HEALTH_SYNC_INTERVAL_MIN,
             healthSyncIntervalMin.coerceIn(MIN_HEALTH_SYNC_INTERVAL_MIN, MAX_HEALTH_SYNC_INTERVAL_MIN),
         )
+        .putBoolean(KEY_ALARM_SYNC, alarmSync)
+        .putBoolean(KEY_ALARM_ALERT_SYNC, alarmAlertSync)
+        .putBoolean(KEY_ALARM_WATCH_CONTROL, alarmWatchControl)
 
     companion object {
         const val PREFS_NAME = "config"
@@ -131,6 +140,9 @@ data class SyncConfig(
         const val KEY_SPAY_SKIP_ACCOUNT_CHECK = "spay_skip_account_check"
         const val KEY_HEALTH_AUTO_SYNC = "health_auto_sync"
         const val KEY_HEALTH_SYNC_INTERVAL_MIN = "health_sync_interval_min"
+        const val KEY_ALARM_SYNC = "alarm_sync"
+        const val KEY_ALARM_ALERT_SYNC = "alarm_alert_sync"
+        const val KEY_ALARM_WATCH_CONTROL = "alarm_watch_control"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -199,6 +211,9 @@ data class SyncConfig(
                 KEY_HEALTH_SYNC_INTERVAL_MIN,
                 DEFAULT.healthSyncIntervalMin,
             ).coerceIn(MIN_HEALTH_SYNC_INTERVAL_MIN, MAX_HEALTH_SYNC_INTERVAL_MIN),
+            alarmSync = prefs.getBoolean(KEY_ALARM_SYNC, DEFAULT.alarmSync),
+            alarmAlertSync = prefs.getBoolean(KEY_ALARM_ALERT_SYNC, DEFAULT.alarmAlertSync),
+            alarmWatchControl = prefs.getBoolean(KEY_ALARM_WATCH_CONTROL, DEFAULT.alarmWatchControl),
         )
     }
 }

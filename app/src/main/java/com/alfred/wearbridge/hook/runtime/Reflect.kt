@@ -71,7 +71,15 @@ internal object Reflect {
 
     fun getStaticObjectField(clazz: Class<*>, name: String): Any? = findField(clazz, name).get(null)
 
+    fun setStaticObjectField(clazz: Class<*>, name: String, value: Any?) {
+        findField(clazz, name).set(null, value)
+    }
+
     fun getObjectField(obj: Any, name: String): Any? = findField(obj.javaClass, name).get(obj)
+
+    fun setObjectField(obj: Any, name: String, value: Any?) {
+        findField(obj.javaClass, name).set(obj, value)
+    }
 
     fun callMethod(obj: Any, name: String, vararg args: Any?): Any? =
         invoke(findBestMethod(obj.javaClass, name, args), obj, args)

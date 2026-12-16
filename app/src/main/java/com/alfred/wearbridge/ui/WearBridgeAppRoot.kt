@@ -64,7 +64,7 @@ private enum class MainTab(
     val icon: ImageVector,
 ) {
     DASHBOARD("概览", "WearBridge", MiuixIcons.GridView),
-    SYNC("同步", "勿扰同步", MiuixIcons.Tune),
+    SYNC("同步", "同步规则", MiuixIcons.Tune),
     EXTENSIONS("扩展", "扩展与健康", MiuixIcons.Layers),
     SYSTEM("系统", "系统设置", MiuixIcons.Settings),
 }

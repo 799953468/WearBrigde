@@ -3,6 +3,7 @@ package com.alfred.wearbridge.core.ipc
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -73,5 +74,17 @@ object BridgeEmitter {
             putExtra(HealthBridgeContract.EXTRA_AUTO, auto)
             putExtra(HealthBridgeContract.EXTRA_DUMP_MODE, mode)
         }
+    }
+
+    /** Triggers an immediate full phone -> watch alarm sync inside the watch plugin process. */
+    fun requestAlarmSyncNow(context: Context): Boolean = try {
+        context.sendBroadcast(
+            Intent(AlarmBridgeContract.ACTION_ALARM_SYNC_NOW).apply {
+                setPackage(PackageNames.PLUGIN)
+            },
+        )
+        true
+    } catch (_: Throwable) {
+        false
     }
 }

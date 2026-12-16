@@ -18,6 +18,7 @@ object PackageNames {
     const val SHEALTH = "com.sec.android.app.shealth"
     const val SPAY_GEAR = "com.samsung.android.samsungpay.gear"
     const val MI_HEALTH = "com.mi.health"
+    const val DESKCLOCK = "com.android.deskclock"
 
     const val LOG_TAG = "WearBridge"
 
@@ -26,12 +27,13 @@ object PackageNames {
     const val RELEASES_API_URL = "https://api.github.com/repos/799953468/WearBrigde/releases/latest"
     const val RELEASES_ATOM_URL = "$REPO_URL/releases.atom"
 
-    /** All five packages declared in META-INF/xposed/scope.list. */
+    /** All six packages declared in META-INF/xposed/scope.list. */
     val ALL_HOOK_SCOPES: List<String> = listOf(
         PLUGIN,
         SPAY_GEAR,
         SHM,
         SHEALTH,
         MI_HEALTH,
+        DESKCLOCK,
     )
 }
