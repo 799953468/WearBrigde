@@ -9,6 +9,7 @@
     <!-- Android 11+ package visibility: check the watch plugin / Smart Card UID and launch Galaxy Wearable -->
     <queries>
         <package android:name="com.samsung.wearable.watchuniteplugin" />
+        <package android:name="com.samsung.wearable.watch7plugin" />
         <package android:name="com.samsung.android.app.watchmanager" />
         <package android:name="com.samsung.android.samsungpay.gear" />
     </queries>

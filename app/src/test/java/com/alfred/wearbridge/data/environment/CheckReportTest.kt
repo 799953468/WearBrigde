@@ -107,4 +107,49 @@ class CheckReportTest {
             rootOnly,
         )
     }
+
+    @Test
+    fun parsesAndroid17NotificationDumpsysDndAccessAndIgnoresOtherUsers() {
+        val output = """
+            ${SystemGateway.MARKER_UID}
+            0
+            ${SystemGateway.MARKER_DND}
+            null
+            Allowed condition providers:
+              cn.com.nameidi.wearbridge:${PackageNames.PLUGIN_WATCH7} (user: 0 isPrimary: true)
+              com.heytap.mcs (user: 999 isPrimary: false)
+            ${SystemGateway.MARKER_DOZE}
+            user,${PackageNames.PLUGIN_WATCH7},10557
+        """.trimIndent()
+
+        val parsed = SystemGateway.parseBatchedRootChecks(output, PackageNames.PLUGIN_WATCH7)
+        assertEquals(
+            BatchedRootChecks(
+                rootGranted = true,
+                pluginHasDndAccess = true,
+                pluginInDozeWhitelist = true,
+            ),
+            parsed,
+        )
+
+        val wrongUserOutput = """
+            ${SystemGateway.MARKER_UID}
+            0
+            ${SystemGateway.MARKER_DND}
+            null
+            Allowed condition providers:
+              ${PackageNames.PLUGIN_WATCH7} (user: 999 isPrimary: false)
+            ${SystemGateway.MARKER_DOZE}
+        """.trimIndent()
+
+        val wrongUser = SystemGateway.parseBatchedRootChecks(wrongUserOutput, PackageNames.PLUGIN_WATCH7)
+        assertFalse(wrongUser.pluginHasDndAccess)
+    }
+
+    @Test
+    fun matchesSupportedWatchPluginPackages() {
+        assertTrue(PackageNames.isWatchPlugin(PackageNames.PLUGIN))
+        assertTrue(PackageNames.isWatchPlugin(PackageNames.PLUGIN_WATCH7))
+        assertFalse(PackageNames.isWatchPlugin(PackageNames.SHM))
+    }
 }

@@ -77,14 +77,20 @@ object BridgeEmitter {
     }
 
     /** Triggers an immediate full phone -> watch alarm sync inside the watch plugin process. */
-    fun requestAlarmSyncNow(context: Context): Boolean = try {
-        context.sendBroadcast(
-            Intent(AlarmBridgeContract.ACTION_ALARM_SYNC_NOW).apply {
-                setPackage(PackageNames.PLUGIN)
-            },
-        )
-        true
-    } catch (_: Throwable) {
-        false
+    fun requestAlarmSyncNow(context: Context): Boolean {
+        var sent = false
+        for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
+            try {
+                context.sendBroadcast(
+                    Intent(AlarmBridgeContract.ACTION_ALARM_SYNC_NOW).apply {
+                        setPackage(pluginPkg)
+                    },
+                )
+                sent = true
+            } catch (_: Throwable) {
+                // Try the remaining supported plugin packages.
+            }
+        }
+        return sent
     }
 }

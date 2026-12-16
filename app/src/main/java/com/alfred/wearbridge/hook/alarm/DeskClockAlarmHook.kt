@@ -51,8 +51,7 @@ internal object DeskClockAlarmHook {
     private const val NO_ACTIVE_ALARM = Int.MIN_VALUE + 1
     private const val LIST_CHANGE_DEBOUNCE_MS = 350L
 
-    private val ALLOWED_CALLERS = setOf(
-        PackageNames.PLUGIN,
+    private val ALLOWED_CALLERS = PackageNames.PLUGIN_PACKAGES.toSet() + setOf(
         PackageNames.MODULE,
         PackageNames.DESKCLOCK,
     )
@@ -522,12 +521,14 @@ internal object DeskClockAlarmHook {
     }
 
     private fun sendToPlugin(context: Context, action: String, extras: Intent.() -> Unit = {}) {
-        safely("send DeskClock broadcast $action") {
-            val intent = Intent(action).apply {
-                setPackage(PackageNames.PLUGIN)
-                extras()
+        for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
+            safely("send DeskClock broadcast $action -> $pluginPkg") {
+                val intent = Intent(action).apply {
+                    setPackage(pluginPkg)
+                    extras()
+                }
+                context.sendBroadcast(intent)
             }
-            context.sendBroadcast(intent)
         }
     }
 }

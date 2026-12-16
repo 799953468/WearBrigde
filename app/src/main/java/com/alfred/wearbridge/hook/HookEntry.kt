@@ -45,9 +45,9 @@ class HookEntry : XposedModule() {
         )
         when (param.packageName) {
             PackageNames.MODULE -> hookSelf(target)
-            PackageNames.PLUGIN, PackageNames.SHM -> {
+            PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7, PackageNames.SHM -> {
                 if (param.isFirstPackage) {
-                    if (param.packageName == PackageNames.PLUGIN) {
+                    if (PackageNames.isWatchPlugin(param.packageName)) {
                         safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
                     }
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }

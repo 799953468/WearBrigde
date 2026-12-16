@@ -55,7 +55,7 @@ fun UnlockSuiteSection(
         Column {
             SectionHeader(
                 title = "Galaxy Wearable 与手表插件",
-                subtitle = PackageNames.PLUGIN,
+                subtitle = state.environment.report.pluginPackage,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {

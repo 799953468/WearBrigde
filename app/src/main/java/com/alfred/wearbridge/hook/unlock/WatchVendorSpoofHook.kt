@@ -27,7 +27,7 @@ internal object WatchVendorSpoofHook {
     private const val SECOND_EXCHANGE_DELAY_MS = 20_000L
 
     fun install(target: HookTarget) {
-        if (target.packageName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
         val cls = Reflect.loadClass(CAPABILITY_MESSAGE_CLASS, target.classLoader)
         for (constructor in cls.declaredConstructors) {
             HookRuntime.hook(constructor).intercept { chain ->

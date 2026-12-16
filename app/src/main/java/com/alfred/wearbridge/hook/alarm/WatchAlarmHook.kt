@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Galaxy Wearable plugin (`com.samsung.wearable.watchuniteplugin`) alarm sync bridge.
+ * Galaxy Wearable plugin (`watchuniteplugin` / `watch7plugin`) alarm sync bridge.
  *
  * Restores Samsung's native `AlarmCompanion` pipeline on non-Samsung phones by:
  * 1. Spoofing `ClockPackageInfo` as installed (version 1210000000) so `AlarmCompanion.initInternal`
@@ -90,8 +90,8 @@ internal object WatchAlarmHook {
      * launches `CompanionAppsApplication.createInSubThread()` -> `AlarmCompanion.init()`).
      */
     fun installEarly(target: HookTarget) {
-        if (target.packageName != PackageNames.PLUGIN) return
-        if (target.processName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
+        if (target.processName != target.packageName) return
         if (!earlyInstalled.compareAndSet(false, true)) return
 
         val cl = target.classLoader
@@ -103,8 +103,8 @@ internal object WatchAlarmHook {
     }
 
     fun install(target: HookTarget, app: Application) {
-        if (target.packageName != PackageNames.PLUGIN) return
-        if (target.processName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
+        if (target.processName != target.packageName) return
 
         installEarly(target)
         registerBridgeReceiver(app, target.classLoader)

@@ -13,6 +13,9 @@ object PackageNames {
 
     /** Galaxy Wearable background plugin (no launcher icon); core sync hooks run inside it. */
     const val PLUGIN = "com.samsung.wearable.watchuniteplugin"
+    const val PLUGIN_WATCH7 = "com.samsung.wearable.watch7plugin"
+    val PLUGIN_PACKAGES: List<String> = listOf(PLUGIN, PLUGIN_WATCH7)
+    fun isWatchPlugin(packageName: String): Boolean = packageName in PLUGIN_PACKAGES
     const val WEARABLE = "com.samsung.android.app.watchmanager"
     const val SHM = "com.samsung.android.shealthmonitor"
     const val SHEALTH = "com.sec.android.app.shealth"
@@ -27,9 +30,10 @@ object PackageNames {
     const val RELEASES_API_URL = "https://api.github.com/repos/799953468/WearBrigde/releases/latest"
     const val RELEASES_ATOM_URL = "$REPO_URL/releases.atom"
 
-    /** All six packages declared in META-INF/xposed/scope.list. */
+    /** All packages declared in META-INF/xposed/scope.list. */
     val ALL_HOOK_SCOPES: List<String> = listOf(
         PLUGIN,
+        PLUGIN_WATCH7,
         SPAY_GEAR,
         SHM,
         SHEALTH,

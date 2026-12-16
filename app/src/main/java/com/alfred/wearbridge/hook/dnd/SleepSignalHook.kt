@@ -41,7 +41,7 @@ internal object SleepSignalHook {
     private var pendingOffRunnable: Runnable? = null
 
     fun install(target: HookTarget, context: Context) {
-        if (target.packageName != PackageNames.PLUGIN) return
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
         val cl = target.classLoader
         val serviceClass = Reflect.loadClassOrNull(LISTENER_CLASS, cl) ?: run {
             HookLog.i("listener class not found in ${target.processName}")
