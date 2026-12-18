@@ -29,8 +29,8 @@ android {
             .orNull
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        versionCode = overrideVersionCode ?: 10
-        versionName = overrideVersionName ?: "0.8.0"
+        versionCode = overrideVersionCode ?: 11
+        versionName = overrideVersionName ?: "0.9.0"
     }
 
     // Optional release signing, read from environment variables (used by GitHub Actions).
