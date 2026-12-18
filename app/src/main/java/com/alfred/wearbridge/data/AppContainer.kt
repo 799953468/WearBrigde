@@ -24,6 +24,8 @@ import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.alfred.wearbridge.data.telemetry.SyncStatusStore
 import com.alfred.wearbridge.data.telemetry.WatchTelemetryNotifier
 import com.alfred.wearbridge.data.telemetry.WatchTelemetryStore
+import com.alfred.wearbridge.data.update.UpdateDownloader
+import com.alfred.wearbridge.data.update.UpdateInstaller
 import com.alfred.wearbridge.data.update.UpdateRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
@@ -84,6 +86,8 @@ class AppContainer(
     )
     val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
+    val updateDownloader: UpdateDownloader = UpdateDownloader(appContext)
+    val updateInstaller: UpdateInstaller = UpdateInstaller(appContext)
 
     // Strong references prevent listener GC.
     private val screenStateReceiver = object : BroadcastReceiver() {

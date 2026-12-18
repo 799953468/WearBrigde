@@ -107,15 +107,15 @@ fun HealthBridgeSection(
     val modeBadge = when {
         config.miHealthSync && config.healthAutoSync -> PipelineModeBadge(
             label = "自动静默同步",
-            contentColor = colors.bridgeActive,
-            containerColor = colors.bridgeActiveContainer,
-            dotColor = colors.bridgeActive,
+            contentColor = colors.primary,
+            containerColor = colors.primaryContainer,
+            dotColor = colors.primary,
         )
         config.miHealthSync -> PipelineModeBadge(
             label = "仅手动模式",
-            contentColor = colors.healthAccent,
-            containerColor = colors.healthAccentContainer,
-            dotColor = colors.healthAccent,
+            contentColor = colors.primary,
+            containerColor = colors.primaryContainer,
+            dotColor = colors.primary,
         )
         else -> PipelineModeBadge(
             label = "未开启",
@@ -135,8 +135,8 @@ fun HealthBridgeSection(
             title = "健康数据桥接",
             subtitle = "三星健康采集 ${state.totalHealthCategoryCount} 类手表数据，后台静默写入小米运动健康",
             icon = MiuixIcons.Favorites,
-            accentColor = if (config.miHealthSync) colors.healthAccent else colors.inkTertiary,
-            accentContainer = if (config.miHealthSync) colors.healthAccentContainer else colors.well,
+            accentColor = if (config.miHealthSync) colors.primary else colors.inkTertiary,
+            accentContainer = if (config.miHealthSync) colors.primaryContainer else colors.well,
             badgeText = modeBadge.label,
             badgeContentColor = modeBadge.contentColor,
             badgeContainerColor = modeBadge.containerColor,
@@ -152,8 +152,8 @@ fun HealthBridgeSection(
                         title = "三星健康",
                         detail = if (health.hasDump) "${health.tableCount} 表" else "待导出",
                         active = config.miHealthSync && health.hasDump,
-                        accentColor = colors.healthAccent,
-                        accentContainer = colors.healthAccentContainer,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
@@ -166,8 +166,8 @@ fun HealthBridgeSection(
                         title = "同步队列",
                         detail = if (health.totalQueueRecords > 0) "${health.totalQueueRecords} 条" else "空队列",
                         active = health.totalQueueRecords > 0,
-                        accentColor = colors.healthAccent,
-                        accentContainer = colors.healthAccentContainer,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
@@ -184,8 +184,8 @@ fun HealthBridgeSection(
                             null -> "待导入"
                         },
                         active = importStatus == true,
-                        accentColor = if (importStatus == false) colors.danger else colors.bridgeActive,
-                        accentContainer = if (importStatus == false) colors.dangerContainer else colors.bridgeActiveContainer,
+                        accentColor = if (importStatus == false) colors.danger else colors.primary,
+                        accentContainer = if (importStatus == false) colors.dangerContainer else colors.primaryContainer,
                         error = importStatus == false,
                         modifier = Modifier.weight(1f),
                     )
@@ -193,7 +193,7 @@ fun HealthBridgeSection(
 
                 if (health.lastAutoSyncAt > 0L) {
                     val statusTint = when (health.lastAutoSyncOk) {
-                        true -> colors.bridgeActive
+                        true -> colors.primary
                         false -> colors.danger
                         null -> colors.inkSecondary
                     }
@@ -238,7 +238,7 @@ fun HealthBridgeSection(
                         icon = MiuixIcons.Refresh,
                         prominent = rootOk,
                         enabled = canRoot,
-                        accentColor = colors.healthAccent,
+                        accentColor = colors.primary,
                         onClick = { onAction(AppUiAction.RunHealthSyncNow) },
                     )
                     ActionChip(
@@ -268,8 +268,8 @@ fun HealthBridgeSection(
                 } else {
                     "全量 ${state.totalHealthCategoryCount} 类"
                 },
-                badgeContentColor = if (config.miHealthSync) colors.healthAccent else colors.inkTertiary,
-                badgeContainerColor = if (config.miHealthSync) colors.healthAccentContainer else colors.well,
+                badgeContentColor = if (config.miHealthSync) colors.primary else colors.inkTertiary,
+                badgeContainerColor = if (config.miHealthSync) colors.primaryContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard(contentPadding = PaddingValues(14.dp)) {
@@ -296,8 +296,8 @@ fun HealthBridgeSection(
                                 )
                                 MicroBadge(
                                     text = if (groupRecords > 0) "${items.size} 项 · $groupRecords 条" else "${items.size} 项",
-                                    contentColor = if (groupRecords > 0) colors.healthAccent else colors.inkTertiary,
-                                    containerColor = if (groupRecords > 0) colors.healthAccentContainer else colors.well,
+                                    contentColor = if (groupRecords > 0) colors.primary else colors.inkTertiary,
+                                    containerColor = if (groupRecords > 0) colors.primaryContainer else colors.well,
                                 )
                             }
                             FlowRow(
@@ -308,9 +308,9 @@ fun HealthBridgeSection(
                                     val hasQueued = item.queuedCount > 0
                                     StatusPill(
                                         text = if (hasQueued) "${item.label} ${item.queuedCount}" else item.label,
-                                        contentColor = if (hasQueued) colors.healthAccent else colors.inkSecondary,
-                                        containerColor = if (hasQueued) colors.healthAccentContainer else colors.well,
-                                        dotColor = if (hasQueued) colors.healthAccent else null,
+                                        contentColor = if (hasQueued) colors.primary else colors.inkSecondary,
+                                        containerColor = if (hasQueued) colors.primaryContainer else colors.well,
+                                        dotColor = if (hasQueued) colors.primary else null,
                                     )
                                 }
                             }
@@ -350,7 +350,7 @@ fun HealthBridgeSection(
                     options = HealthSyncIntervalOptions,
                     selected = config.healthSyncIntervalMin,
                     enabled = config.miHealthSync && config.healthAutoSync,
-                    accentColor = colors.healthAccent,
+                    accentColor = colors.primary,
                     onSelect = { minutes ->
                         onAction(AppUiAction.UpdateConfig { it.copy(healthSyncIntervalMin = minutes) })
                     },
@@ -448,8 +448,8 @@ fun HealthBridgeSection(
                                     val label = QueueCategoryLabels[key] ?: key
                                     StatusPill(
                                         text = "$label $count",
-                                        contentColor = colors.healthAccent,
-                                        containerColor = colors.healthAccentContainer,
+                                        contentColor = colors.primary,
+                                        containerColor = colors.primaryContainer,
                                     )
                                 }
                         }

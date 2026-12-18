@@ -349,6 +349,7 @@ class UpdateRepositoryTest {
                 {
                   "name": "WearBridge-v0.9.1.apk",
                   "content_type": "application/vnd.android.package-archive",
+                  "size": 8388608,
                   "browser_download_url": "https://example.com/release.apk"
                 }
               ]
@@ -363,6 +364,8 @@ class UpdateRepositoryTest {
         assertEquals("v0.9.1", result.info.tag)
         assertEquals("### 更新内容\r\n- Fix \"quotes\" & \\path\\ {ok} [1, 2]", result.info.notes)
         assertEquals("https://example.com/release.apk", result.info.apkDownloadUrl)
+        assertEquals("WearBridge-v0.9.1.apk", result.info.apkFileName)
+        assertEquals(8_388_608L, result.info.apkSizeBytes)
         assertFalse(result.info.isPrerelease)
     }
 

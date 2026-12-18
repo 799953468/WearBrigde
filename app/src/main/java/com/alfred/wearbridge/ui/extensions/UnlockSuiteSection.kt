@@ -80,12 +80,12 @@ fun UnlockSuiteSection(
             title = "三星生态功能解锁",
             subtitle = "解除非三星手机在穿戴插件、健康监测与智能卡上的机型与地区限制",
             icon = MiuixIcons.Unlock,
-            accentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
-            accentContainer = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
+            accentColor = if (totalEnabled > 0) colors.primary else colors.inkTertiary,
+            accentContainer = if (totalEnabled > 0) colors.primaryContainer else colors.well,
             badgeText = "$totalEnabled/$totalUnlocks 已解锁",
-            badgeContentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
-            badgeContainerColor = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
-            badgeDotColor = if (totalEnabled > 0) colors.unlockAccent else null,
+            badgeContentColor = if (totalEnabled > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (totalEnabled > 0) colors.primaryContainer else colors.well,
+            badgeDotColor = if (totalEnabled > 0) colors.primary else null,
             borderActive = totalEnabled > 0,
             footer = {
                 FlowRow(
@@ -97,7 +97,7 @@ fun UnlockSuiteSection(
                         icon = MiuixIcons.Refresh,
                         prominent = rootOk,
                         enabled = canRoot,
-                        accentColor = colors.unlockAccent,
+                        accentColor = colors.primary,
                         onClick = { onAction(AppUiAction.RestartPlugin) },
                     )
                     ActionChip(
@@ -115,8 +115,8 @@ fun UnlockSuiteSection(
                 title = "Galaxy Wearable 与手表插件",
                 subtitle = state.environment.report.pluginPackage,
                 badgeText = "$wearableCount/3",
-                badgeContentColor = if (wearableCount > 0) colors.unlockAccent else colors.inkTertiary,
-                badgeContainerColor = if (wearableCount > 0) colors.unlockAccentContainer else colors.well,
+                badgeContentColor = if (wearableCount > 0) colors.primary else colors.inkTertiary,
+                badgeContainerColor = if (wearableCount > 0) colors.primaryContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -162,8 +162,8 @@ fun UnlockSuiteSection(
                 title = "三星健康与健康监测器",
                 subtitle = "${PackageNames.SHEALTH} · ${PackageNames.SHM}",
                 badgeText = "$healthUnlockCount/4",
-                badgeContentColor = if (healthUnlockCount > 0) colors.unlockAccent else colors.inkTertiary,
-                badgeContainerColor = if (healthUnlockCount > 0) colors.unlockAccentContainer else colors.well,
+                badgeContentColor = if (healthUnlockCount > 0) colors.primary else colors.inkTertiary,
+                badgeContainerColor = if (healthUnlockCount > 0) colors.primaryContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -217,8 +217,8 @@ fun UnlockSuiteSection(
                 title = "三星智能卡 (Samsung Pay Gear)",
                 subtitle = PackageNames.SPAY_GEAR,
                 badgeText = "$spayCount/2",
-                badgeContentColor = if (spayCount > 0) colors.unlockAccent else colors.inkTertiary,
-                badgeContainerColor = if (spayCount > 0) colors.unlockAccentContainer else colors.well,
+                badgeContentColor = if (spayCount > 0) colors.primary else colors.inkTertiary,
+                badgeContainerColor = if (spayCount > 0) colors.primaryContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {

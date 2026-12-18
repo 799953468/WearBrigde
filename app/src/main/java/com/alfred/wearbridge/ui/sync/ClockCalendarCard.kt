@@ -38,8 +38,8 @@ fun ClockCalendarCard(
             title = "倒计时、世界时钟与日历",
             subtitle = "扩展时钟双向同步与手表日历本土化增强",
             badgeText = "$enabledCount/3",
-            badgeContentColor = if (enabledCount > 0) colors.phoneToWatch else colors.inkTertiary,
-            badgeContainerColor = if (enabledCount > 0) colors.phoneToWatchContainer else colors.well,
+            badgeContentColor = if (enabledCount > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (enabledCount > 0) colors.primaryContainer else colors.well,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {

@@ -39,13 +39,15 @@ data class ReleaseCandidate(
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val apkDownloadUrl: String? = null,
+    val apkFileName: String? = null,
+    val apkSizeBytes: Long? = null,
 ) {
     val isEffectivePrerelease: Boolean
         get() = prerelease || VersionComparator.isPrerelease(tag)
 }
 
 /**
- * Checks GitHub Releases for newer WearBridge builds (read-only: never downloads or installs).
+ * Checks GitHub Releases for newer WearBridge builds.
  *
  * Channel-aware:
  * - [UpdateChannel.STABLE]: queries `/releases/latest`, ignoring drafts and pre-releases.
@@ -283,11 +285,20 @@ class UpdateRepository(
                 fallbackReleaseUrl = fallbackReleaseUrl,
                 prerelease = best.prerelease,
                 apkDownloadUrl = best.apkDownloadUrl,
+                apkFileName = best.apkFileName,
+                apkSizeBytes = best.apkSizeBytes,
             )
         }
 
+        private data class ParsedApkAsset(
+            val name: String,
+            val url: String,
+            val sizeBytes: Long?,
+        )
+
         private fun mapToCandidate(obj: Map<*, *>): ReleaseCandidate {
             val assets = obj["assets"] as? List<*>
+            val apkAsset = extractApkAsset(assets)
             return ReleaseCandidate(
                 tag = (obj["tag_name"] as? String).orEmpty().trim(),
                 htmlUrl = (obj["html_url"] as? String).orEmpty().trim(),
@@ -295,24 +306,27 @@ class UpdateRepository(
                 publishedAt = (obj["published_at"] as? String).orEmpty().trim(),
                 draft = obj["draft"] as? Boolean ?: false,
                 prerelease = obj["prerelease"] as? Boolean ?: false,
-                apkDownloadUrl = extractApkDownloadUrl(assets),
+                apkDownloadUrl = apkAsset?.url,
+                apkFileName = apkAsset?.name,
+                apkSizeBytes = apkAsset?.sizeBytes,
             )
         }
 
-        private fun extractApkDownloadUrl(assets: List<*>?): String? {
+        private fun extractApkAsset(assets: List<*>?): ParsedApkAsset? {
             if (assets.isNullOrEmpty()) return null
             val apkAssets = assets.mapNotNull { item ->
                 val map = item as? Map<*, *> ?: return@mapNotNull null
                 val name = (map["name"] as? String)?.trim().orEmpty()
                 val url = (map["browser_download_url"] as? String)?.trim().orEmpty()
                 val contentType = (map["content_type"] as? String)?.trim().orEmpty()
+                val sizeBytes = (map["size"] as? Number)?.toLong()?.takeIf { it > 0L }
                 val isApk = name.endsWith(".apk", ignoreCase = true) ||
                     contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
-                if (isApk && url.isNotEmpty()) name to url else null
+                if (isApk && url.isNotEmpty()) ParsedApkAsset(name, url, sizeBytes) else null
             }
             if (apkAssets.isEmpty()) return null
-            return apkAssets.firstOrNull { (name, _) -> !name.contains("debug", ignoreCase = true) }?.second
-                ?: apkAssets.first().second
+            return apkAssets.firstOrNull { !it.name.contains("debug", ignoreCase = true) }
+                ?: apkAssets.first()
         }
     }
 }

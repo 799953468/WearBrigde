@@ -164,8 +164,13 @@ fun WearBridgeAppRoot(
 
     ReleaseNotesSheet(
         update = state.update.available,
+        downloadState = state.update.download,
         show = showReleaseNotes,
-        onDownload = { url -> onAction(AppUiAction.OpenUrl(url)) },
+        onDownload = { forceRedownload ->
+            onAction(AppUiAction.DownloadUpdate(forceRedownload = forceRedownload))
+        },
+        onCancelDownload = { onAction(AppUiAction.CancelUpdateDownload) },
+        onInstall = { onAction(AppUiAction.InstallDownloadedUpdate) },
         onDismiss = { showReleaseNotes = false },
     )
 }
@@ -218,7 +223,7 @@ private fun MainShell(
                                     imageVector = MiuixIcons.Ok,
                                     contentDescription = "权限检查",
                                     modifier = Modifier.size(21.dp),
-                                    tint = if (needsAttention) colors.warning else colors.bridgeActive,
+                                    tint = if (needsAttention) colors.warning else colors.primary,
                                 )
                                 if (needsAttention) {
                                     Box(

@@ -74,14 +74,14 @@ fun WatchTelemetryCard(
     val hasTelemetry = telemetry.hasBatteryLevel || telemetry.updatedAtMs > 0L
     val batteryAccent = when {
         telemetry.isDisconnected -> colors.warning
-        telemetry.isCharging -> colors.bridgeActive
+        telemetry.isCharging -> colors.primary
         telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 -> colors.danger
         telemetry.hasBatteryLevel -> colors.primary
         else -> colors.inkTertiary
     }
     val batteryContainer = when {
         telemetry.isDisconnected -> colors.warningContainer
-        telemetry.isCharging -> colors.bridgeActiveContainer
+        telemetry.isCharging -> colors.primaryContainer
         telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 -> colors.dangerContainer
         telemetry.hasBatteryLevel -> colors.primaryContainer
         else -> colors.well
@@ -166,13 +166,13 @@ fun WatchTelemetryCard(
                                 )
                                 if (telemetry.connectionType != WatchConnectionType.UNKNOWN) {
                                     val connFg = when (telemetry.connectionType) {
-                                        WatchConnectionType.BLUETOOTH -> colors.bridgeActive
+                                        WatchConnectionType.BLUETOOTH -> colors.primary
                                         WatchConnectionType.CLOUD -> colors.primary
                                         WatchConnectionType.DISCONNECTED -> colors.warning
                                         WatchConnectionType.UNKNOWN -> colors.inkTertiary
                                     }
                                     val connBg = when (telemetry.connectionType) {
-                                        WatchConnectionType.BLUETOOTH -> colors.bridgeActiveContainer
+                                        WatchConnectionType.BLUETOOTH -> colors.primaryContainer
                                         WatchConnectionType.CLOUD -> colors.primaryContainer
                                         WatchConnectionType.DISCONNECTED -> colors.warningContainer
                                         WatchConnectionType.UNKNOWN -> colors.well
@@ -211,8 +211,8 @@ fun WatchTelemetryCard(
                         telemetry.isWearing?.let { wearing ->
                             MicroBadge(
                                 text = if (wearing) "已佩戴" else "未佩戴",
-                                contentColor = if (wearing) colors.bridgeActive else colors.inkSecondary,
-                                containerColor = if (wearing) colors.bridgeActiveContainer else colors.well,
+                                contentColor = if (wearing) colors.primary else colors.inkSecondary,
+                                containerColor = if (wearing) colors.primaryContainer else colors.well,
                             )
                         }
                         if (telemetry.isPsm) {
@@ -225,15 +225,15 @@ fun WatchTelemetryCard(
                         if (telemetry.theaterModeEnabled == true) {
                             MicroBadge(
                                 text = "影院模式",
-                                contentColor = colors.watchToPhone,
-                                containerColor = colors.watchToPhoneContainer,
+                                contentColor = colors.primary,
+                                containerColor = colors.primaryContainer,
                             )
                         }
                         if (telemetry.isProtectedFully) {
                             MicroBadge(
                                 text = "充电保护已满",
-                                contentColor = colors.bridgeActive,
-                                containerColor = colors.bridgeActiveContainer,
+                                contentColor = colors.primary,
+                                containerColor = colors.primaryContainer,
                             )
                         }
                     }
@@ -289,7 +289,7 @@ fun WatchTelemetryCard(
                 options = thresholdOptions,
                 selected = config.watchFullChargeThreshold,
                 enabled = config.watchBatteryTelemetry && config.watchFullChargeAlert,
-                accentColor = colors.bridgeActive,
+                accentColor = colors.primary,
                 onSelect = { threshold ->
                     onAction(AppUiAction.SetWatchFullChargeThreshold(threshold))
                 },

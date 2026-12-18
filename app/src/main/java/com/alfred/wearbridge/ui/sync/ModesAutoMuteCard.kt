@@ -49,8 +49,8 @@ fun ModesAutoMuteCard(
         SectionHeader(
             title = "影院模式与戴表静音",
             badgeText = "$enabledCount/2",
-            badgeContentColor = if (enabledCount > 0) colors.watchToPhone else colors.inkTertiary,
-            badgeContainerColor = if (enabledCount > 0) colors.watchToPhoneContainer else colors.well,
+            badgeContentColor = if (enabledCount > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (enabledCount > 0) colors.primaryContainer else colors.well,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {

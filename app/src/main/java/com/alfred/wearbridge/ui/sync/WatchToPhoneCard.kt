@@ -42,8 +42,8 @@ fun WatchToPhoneCard(
         SectionHeader(
             title = "手表 → 手机",
             badgeText = if (active) "已启用" else "已关闭",
-            badgeContentColor = if (active) colors.watchToPhone else colors.inkTertiary,
-            badgeContainerColor = if (active) colors.watchToPhoneContainer else colors.well,
+            badgeContentColor = if (active) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (active) colors.primaryContainer else colors.well,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
@@ -71,7 +71,7 @@ fun WatchToPhoneCard(
                 options = DndLevelOptions,
                 selected = config.dndLevel,
                 enabled = active,
-                accentColor = colors.watchToPhone,
+                accentColor = colors.primary,
                 onSelect = { level ->
                     onAction(AppUiAction.UpdateConfig { it.copy(dndLevel = level) })
                 },
@@ -83,7 +83,7 @@ fun WatchToPhoneCard(
                 options = OffDelayOptions,
                 selected = config.offDelayMs,
                 enabled = active,
-                accentColor = colors.watchToPhone,
+                accentColor = colors.primary,
                 onSelect = { ms ->
                     onAction(AppUiAction.UpdateConfig { it.copy(offDelayMs = ms) })
                 },

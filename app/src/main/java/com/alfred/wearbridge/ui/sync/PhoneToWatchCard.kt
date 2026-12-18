@@ -40,8 +40,8 @@ fun PhoneToWatchCard(
         SectionHeader(
             title = "手机 → 手表",
             badgeText = if (config.phoneDndToWatch) "已启用" else "已关闭",
-            badgeContentColor = if (config.phoneDndToWatch) colors.phoneToWatch else colors.inkTertiary,
-            badgeContainerColor = if (config.phoneDndToWatch) colors.phoneToWatchContainer else colors.well,
+            badgeContentColor = if (config.phoneDndToWatch) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (config.phoneDndToWatch) colors.primaryContainer else colors.well,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
@@ -64,7 +64,7 @@ fun PhoneToWatchCard(
                 options = SuppressWindowOptions,
                 selected = config.suppressWindowMs,
                 enabled = config.phoneDndToWatch,
-                accentColor = colors.phoneToWatch,
+                accentColor = colors.primary,
                 onSelect = { ms ->
                     onAction(AppUiAction.UpdateConfig { it.copy(suppressWindowMs = ms) })
                 },

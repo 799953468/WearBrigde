@@ -23,8 +23,12 @@ import com.alfred.wearbridge.data.shell.ShellResult
 import com.alfred.wearbridge.data.telemetry.DailySyncBucket
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
+import com.alfred.wearbridge.data.update.ApkVerificationResult
 import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateCheckResult
+import com.alfred.wearbridge.data.update.UpdateDownloadResult
+import com.alfred.wearbridge.data.update.UpdateDownloadState
+import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.wifi.WifiSyncStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,9 +41,12 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Unidirectional ViewModel for WearBridge.
@@ -69,6 +76,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val updateRepository = container.updateRepository.apply {
         bindPreferences(app)
     }
+    private val updateDownloader = container.updateDownloader
+    private val updateInstaller = container.updateInstaller
     private val systemGateway = container.systemGateway
 
     private val _environment = MutableStateFlow(EnvironmentState())
@@ -85,6 +94,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
     private var keepAliveRefreshJob: Job? = null
     private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var updateDownloadCancelFlag: AtomicBoolean = AtomicBoolean(false)
+    private var pendingInstallAfterPermission: Boolean = false
 
     private val _effects = MutableSharedFlow<AppUiEffect>(extraBufferCapacity = 16)
     val effects: SharedFlow<AppUiEffect> = _effects.asSharedFlow()
@@ -423,6 +435,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             is AppUiAction.CheckUpdate -> checkUpdate(manual = action.manual)
             is AppUiAction.SetUpdateChannel -> setUpdateChannel(action.channel)
+            is AppUiAction.DownloadUpdate -> downloadUpdate(forceRedownload = action.forceRedownload)
+            AppUiAction.CancelUpdateDownload -> cancelUpdateDownload()
+            AppUiAction.InstallDownloadedUpdate -> installDownloadedUpdate()
             AppUiAction.DismissUpdateBanner -> _update.update { it.copy(dismissedBanner = true) }
             AppUiAction.DismissFailureDialog -> _failureDialog.value = null
         }
@@ -499,6 +514,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshEnvironment() {
         _notificationListenerEnabled.value = liveUpdatesStore.refreshListenerPermission()
+        syncUpdateInstallPermissionOnResume()
         if (_environment.value.isChecking) return
         _environment.update { it.copy(isChecking = true) }
         viewModelScope.launch {
@@ -685,12 +701,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateRepository.setChannel(channel)
         updateCheckJob?.cancel()
         updateCheckJob = null
+        cancelUpdateDownload(silent = true)
         _update.value = UpdateState(
             channel = channel,
             isChecking = false,
             available = null,
             statusMessage = null,
             dismissedBanner = false,
+            download = UpdateDownloadState.Idle,
         )
         checkUpdate(manual = true, channel = channel)
     }
@@ -714,26 +732,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             updateRepository.markChecked()
             when (result) {
                 is UpdateCheckResult.Available -> {
+                    val info = result.info
+                    val currentDownload = _update.value.download
+                    val nextDownload = when {
+                        currentDownload is UpdateDownloadState.Downloading && currentDownload.tag == info.tag ->
+                            currentDownload
+
+                        else -> {
+                            if (currentDownload is UpdateDownloadState.Downloading) {
+                                cancelUpdateDownload(silent = true)
+                            }
+                            withContext(Dispatchers.IO) { resolveCachedDownloadState(info) }
+                        }
+                    }
                     _update.value = UpdateState(
                         channel = channel,
                         isChecking = false,
-                        available = result.info,
+                        available = info,
                         statusMessage = null,
                         dismissedBanner = false,
+                        download = nextDownload,
                     )
                     if (manual) {
-                        val badge = if (result.info.isPrerelease) "测试版 " else ""
-                        emitMessage("发现新版本 ${badge}${result.info.tag}")
+                        val badge = if (info.isPrerelease) "测试版 " else ""
+                        emitMessage("发现新版本 ${badge}${info.tag}")
                     }
                 }
 
                 UpdateCheckResult.UpToDate -> {
+                    cancelUpdateDownload(silent = true)
                     _update.update {
                         it.copy(
                             channel = channel,
                             isChecking = false,
                             available = null,
                             statusMessage = "${channel.label}已是最新版本",
+                            download = UpdateDownloadState.Idle,
                         )
                     }
                     if (manual) emitMessage("${channel.label}已是最新版本 ${BuildConfig.VERSION_NAME}")
@@ -749,6 +783,221 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     if (manual) emitMessage(statusText, isError = true)
+                }
+            }
+        }
+    }
+
+    private fun resolveCachedDownloadState(info: UpdateInfo): UpdateDownloadState {
+        val cached = updateDownloader.findCachedApk(info) ?: return UpdateDownloadState.Idle
+        return when (updateInstaller.verifyApk(cached)) {
+            is ApkVerificationResult.Valid -> UpdateDownloadState.ReadyToInstall(
+                tag = info.tag,
+                filePath = cached.absolutePath,
+                fileSizeBytes = cached.length(),
+                needsInstallPermission = !updateInstaller.canRequestPackageInstalls(),
+            )
+
+            is ApkVerificationResult.Invalid -> {
+                cached.delete()
+                UpdateDownloadState.Idle
+            }
+        }
+    }
+
+    private fun downloadUpdate(forceRedownload: Boolean) {
+        val info = _update.value.available ?: return
+        val currentDownload = _update.value.download
+        if (!forceRedownload &&
+            currentDownload is UpdateDownloadState.Downloading &&
+            currentDownload.tag == info.tag &&
+            updateDownloadJob?.isActive == true
+        ) {
+            return
+        }
+
+        cancelUpdateDownload(silent = true)
+        pendingInstallAfterPermission = false
+
+        val cancelFlag = AtomicBoolean(false)
+        updateDownloadCancelFlag = cancelFlag
+        _update.update {
+            it.copy(
+                download = UpdateDownloadState.Downloading(
+                    tag = info.tag,
+                    downloadedBytes = 0L,
+                    totalBytes = info.apkSizeBytes ?: -1L,
+                    bytesPerSecond = 0L,
+                ),
+            )
+        }
+
+        updateDownloadJob = viewModelScope.launch {
+            if (forceRedownload) {
+                withContext(Dispatchers.IO) { updateDownloader.clearApkForTag(info.tag) }
+            } else {
+                val cachedState = withContext(Dispatchers.IO) { resolveCachedDownloadState(info) }
+                if (cachedState is UpdateDownloadState.ReadyToInstall) {
+                    if (_update.value.available?.tag == info.tag) {
+                        _update.update { it.copy(download = cachedState) }
+                        launchInstallOrRequestPermission(File(cachedState.filePath), info.tag)
+                    }
+                    return@launch
+                }
+            }
+
+            val result = withContext(Dispatchers.IO) {
+                updateDownloader.download(
+                    info = info,
+                    isCancelled = { cancelFlag.get() || !isActive },
+                    onProgress = { downloaded, total, bytesPerSecond ->
+                        if (!cancelFlag.get()) {
+                            _update.update { state ->
+                                if (state.available?.tag != info.tag) return@update state
+                                state.copy(
+                                    download = UpdateDownloadState.Downloading(
+                                        tag = info.tag,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total,
+                                        bytesPerSecond = bytesPerSecond,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+
+            if (_update.value.available?.tag != info.tag) return@launch
+
+            when (result) {
+                is UpdateDownloadResult.Success -> {
+                    val verification = withContext(Dispatchers.IO) {
+                        updateInstaller.verifyApk(result.file)
+                    }
+                    when (verification) {
+                        is ApkVerificationResult.Valid -> {
+                            val canInstall = updateInstaller.canRequestPackageInstalls()
+                            _update.update {
+                                it.copy(
+                                    download = UpdateDownloadState.ReadyToInstall(
+                                        tag = info.tag,
+                                        filePath = result.file.absolutePath,
+                                        fileSizeBytes = result.fileSizeBytes,
+                                        needsInstallPermission = !canInstall,
+                                    ),
+                                )
+                            }
+                            launchInstallOrRequestPermission(result.file, info.tag)
+                        }
+
+                        is ApkVerificationResult.Invalid -> {
+                            withContext(Dispatchers.IO) { result.file.delete() }
+                            _update.update {
+                                it.copy(download = UpdateDownloadState.Failed(info.tag, verification.reason))
+                            }
+                            emitMessage(verification.reason, isError = true)
+                        }
+                    }
+                }
+
+                UpdateDownloadResult.Cancelled -> {
+                    _update.update { state ->
+                        if (state.download is UpdateDownloadState.Downloading) {
+                            state.copy(download = UpdateDownloadState.Idle)
+                        } else {
+                            state
+                        }
+                    }
+                }
+
+                is UpdateDownloadResult.Failed -> {
+                    _update.update {
+                        it.copy(download = UpdateDownloadState.Failed(info.tag, result.message))
+                    }
+                    emitMessage("下载失败：${result.message}", isError = true)
+                }
+            }
+        }
+    }
+
+    private fun cancelUpdateDownload(silent: Boolean = false) {
+        updateDownloadCancelFlag.set(true)
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        pendingInstallAfterPermission = false
+        val wasDownloading = _update.value.download is UpdateDownloadState.Downloading
+        if (wasDownloading) {
+            _update.update { it.copy(download = UpdateDownloadState.Idle) }
+            if (!silent) emitMessage("已取消下载更新")
+        }
+    }
+
+    private fun installDownloadedUpdate() {
+        val ready = _update.value.download as? UpdateDownloadState.ReadyToInstall ?: return
+        val file = File(ready.filePath)
+        if (!file.isFile) {
+            _update.update {
+                it.copy(download = UpdateDownloadState.Failed(ready.tag, "安装包已被清理，请重新下载"))
+            }
+            emitMessage("安装包不存在，请重新下载", isError = true)
+            return
+        }
+        launchInstallOrRequestPermission(file, ready.tag)
+    }
+
+    private fun launchInstallOrRequestPermission(file: File, tag: String) {
+        if (!updateInstaller.canRequestPackageInstalls()) {
+            pendingInstallAfterPermission = true
+            _update.update { state ->
+                val cur = state.download
+                if (cur is UpdateDownloadState.ReadyToInstall && cur.tag == tag) {
+                    state.copy(download = cur.copy(needsInstallPermission = true))
+                } else {
+                    state
+                }
+            }
+            emitMessage("请允许 WearBridge 安装未知应用，授权后返回即可安装")
+            emitIntent("无法打开「安装未知应用」权限设置") { ctx ->
+                updateInstaller.openUnknownSourcesSettings(ctx)
+            }
+            return
+        }
+        pendingInstallAfterPermission = false
+        _update.update { state ->
+            val cur = state.download
+            if (cur is UpdateDownloadState.ReadyToInstall && cur.tag == tag && cur.needsInstallPermission) {
+                state.copy(download = cur.copy(needsInstallPermission = false))
+            } else {
+                state
+            }
+        }
+        emitIntent("无法拉起系统安装器") { ctx ->
+            updateInstaller.launchInstaller(ctx, file)
+        }
+    }
+
+    private fun syncUpdateInstallPermissionOnResume() {
+        val ready = _update.value.download as? UpdateDownloadState.ReadyToInstall ?: return
+        val canInstall = updateInstaller.canRequestPackageInstalls()
+        if (ready.needsInstallPermission != !canInstall) {
+            _update.update { state ->
+                val cur = state.download
+                if (cur is UpdateDownloadState.ReadyToInstall && cur.tag == ready.tag) {
+                    state.copy(download = cur.copy(needsInstallPermission = !canInstall))
+                } else {
+                    state
+                }
+            }
+        }
+        if (pendingInstallAfterPermission) {
+            pendingInstallAfterPermission = false
+            if (canInstall) {
+                val file = File(ready.filePath)
+                if (file.isFile) {
+                    emitIntent("无法拉起系统安装器") { ctx ->
+                        updateInstaller.launchInstaller(ctx, file)
+                    }
                 }
             }
         }

@@ -152,8 +152,8 @@ private fun DndPillarHeader(
             "勿扰双向联动已暂停，不影响闹钟同步、健康桥接与生态解锁"
         },
         icon = MiuixIcons.VolumeOff,
-        accentColor = if (config.syncEnabled) colors.watchToPhone else colors.inkTertiary,
-        accentContainer = if (config.syncEnabled) colors.watchToPhoneContainer else colors.well,
+        accentColor = if (config.syncEnabled) colors.primary else colors.inkTertiary,
+        accentContainer = if (config.syncEnabled) colors.primaryContainer else colors.well,
         borderActive = config.syncEnabled,
         trailing = {
             Switch(
@@ -172,18 +172,18 @@ private fun DndPillarHeader(
             ) {
                 MicroBadge(
                     text = if (config.syncEnabled) "总开关 · 运行中" else "总开关 · 已暂停",
-                    contentColor = if (config.syncEnabled) colors.watchToPhone else colors.inkTertiary,
-                    containerColor = if (config.syncEnabled) colors.watchToPhoneContainer else colors.well,
+                    contentColor = if (config.syncEnabled) colors.primary else colors.inkTertiary,
+                    containerColor = if (config.syncEnabled) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
                     text = if (w2pOn) "手表 → 手机 · 开启" else "手表 → 手机 · 关闭",
-                    contentColor = if (w2pOn) colors.watchToPhone else colors.inkTertiary,
-                    containerColor = if (w2pOn) colors.watchToPhoneContainer else colors.well,
+                    contentColor = if (w2pOn) colors.primary else colors.inkTertiary,
+                    containerColor = if (w2pOn) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
                     text = if (p2wOn) "手机 → 手表 · 开启" else "手机 → 手表 · 关闭",
-                    contentColor = if (p2wOn) colors.phoneToWatch else colors.inkTertiary,
-                    containerColor = if (p2wOn) colors.phoneToWatchContainer else colors.well,
+                    contentColor = if (p2wOn) colors.primary else colors.inkTertiary,
+                    containerColor = if (p2wOn) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
                     text = "级别 · ${config.dndLevel.label}",
@@ -193,15 +193,15 @@ private fun DndPillarHeader(
                 if (config.theaterModeSync) {
                     MicroBadge(
                         text = "影院联动 · 开",
-                        contentColor = colors.watchToPhone,
-                        containerColor = colors.watchToPhoneContainer,
+                        contentColor = colors.primary,
+                        containerColor = colors.primaryContainer,
                     )
                 }
                 if (config.wearingAutoMutePhone) {
                     MicroBadge(
                         text = "戴表静音 · 开",
-                        contentColor = colors.watchToPhone,
-                        containerColor = colors.watchToPhoneContainer,
+                        contentColor = colors.primary,
+                        containerColor = colors.primaryContainer,
                     )
                 }
             }
@@ -229,12 +229,12 @@ private fun ClockCalendarSegment(
             title = "时钟与日历联动",
             subtitle = "小米时钟 ↔ 手表闹钟 / 倒计时 / 世界时钟 · 日历中国节假日增强",
             icon = MiuixIcons.Alarm,
-            accentColor = if (anyActive) colors.phoneToWatch else colors.inkTertiary,
-            accentContainer = if (anyActive) colors.phoneToWatchContainer else colors.well,
+            accentColor = if (anyActive) colors.primary else colors.inkTertiary,
+            accentContainer = if (anyActive) colors.primaryContainer else colors.well,
             badgeText = if (anyActive) "$enabledCount/4 已启用" else "已关闭",
-            badgeContentColor = if (anyActive) colors.phoneToWatch else colors.inkTertiary,
-            badgeContainerColor = if (anyActive) colors.phoneToWatchContainer else colors.well,
-            badgeDotColor = if (anyActive) colors.phoneToWatch else null,
+            badgeContentColor = if (anyActive) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (anyActive) colors.primaryContainer else colors.well,
+            badgeDotColor = if (anyActive) colors.primary else null,
             borderActive = anyActive,
             footer = {
                 FlowRow(
@@ -246,7 +246,7 @@ private fun ClockCalendarSegment(
                         icon = MiuixIcons.Refresh,
                         prominent = config.alarmSync,
                         enabled = config.alarmSync,
-                        accentColor = colors.phoneToWatch,
+                        accentColor = colors.primary,
                         onClick = { onAction(AppUiAction.SyncAlarmsNow) },
                     )
                     if (state.isRootGranted) {

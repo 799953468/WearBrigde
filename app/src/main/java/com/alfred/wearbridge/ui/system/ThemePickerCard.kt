@@ -162,9 +162,8 @@ private fun ThemeSwatchTile(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        Color(0xFF5B93FF),
-                                        Color(0xFF818CF8),
-                                        Color(0xFF34D399),
+                                        colors.primary,
+                                        colors.primarySoft,
                                     ),
                                 ),
                             ),

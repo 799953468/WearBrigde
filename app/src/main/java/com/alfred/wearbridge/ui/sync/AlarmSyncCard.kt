@@ -45,8 +45,8 @@ fun AlarmSyncCard(
             title = "闹钟双向同步",
             subtitle = PackageNames.DESKCLOCK,
             badgeText = "$activeCount/3",
-            badgeContentColor = if (config.alarmSync) colors.phoneToWatch else colors.inkTertiary,
-            badgeContainerColor = if (config.alarmSync) colors.phoneToWatchContainer else colors.well,
+            badgeContentColor = if (config.alarmSync) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (config.alarmSync) colors.primaryContainer else colors.well,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {

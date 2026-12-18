@@ -37,7 +37,6 @@ object WearBridgeTokens {
     val FloatingNavBottomClearance = 104.dp
 
     // Motion
-    const val BridgePulseDurationMs = 3200
     const val QuickFadeDurationMs = 180
 
     fun <T> gentleSpring() = spring<T>(

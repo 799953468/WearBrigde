@@ -74,8 +74,8 @@ fun CompanionToolsSection(
             title = "手表生态工具",
             subtitle = "录音高速导入、遥控小米相机与澎湃 OS 实况通知桥接",
             badgeText = "$activeToolCount/3 已启用",
-            badgeContentColor = if (activeToolCount > 0) colors.unlockAccent else colors.inkTertiary,
-            badgeContainerColor = if (activeToolCount > 0) colors.unlockAccentContainer else colors.well,
+            badgeContentColor = if (activeToolCount > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = if (activeToolCount > 0) colors.primaryContainer else colors.well,
         )
 
         // 1. Watch Voice Recorder Enhancement
@@ -142,16 +142,16 @@ fun CompanionToolsSection(
                 val statusFg = when {
                     !config.liveUpdatesBridgeEnabled -> colors.inkTertiary
                     !listenerGranted -> colors.warning
-                    live.activeCount > 0 -> colors.bridgeActive
+                    live.activeCount > 0 -> colors.primary
                     live.capability == LiveBridgeCapability.PLUGIN_DISCONNECTED -> colors.warning
-                    else -> colors.unlockAccent
+                    else -> colors.primary
                 }
                 val statusBg = when {
                     !config.liveUpdatesBridgeEnabled -> colors.well
                     !listenerGranted -> colors.warningContainer
-                    live.activeCount > 0 -> colors.bridgeActiveContainer
+                    live.activeCount > 0 -> colors.primaryContainer
                     live.capability == LiveBridgeCapability.PLUGIN_DISCONNECTED -> colors.warningContainer
-                    else -> colors.unlockAccentContainer
+                    else -> colors.primaryContainer
                 }
 
                 Row(
@@ -218,7 +218,7 @@ fun CompanionToolsSection(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .background(
-                                            if (live.activeCount > 0) colors.bridgeActive else colors.unlockAccent,
+                                            if (live.activeCount > 0) colors.primary else colors.primarySoft,
                                             CircleShape,
                                         ),
                                 )
@@ -233,8 +233,8 @@ fun CompanionToolsSection(
                                 live.lastBridgedCategory?.let { cat ->
                                     MicroBadge(
                                         text = cat.label,
-                                        contentColor = colors.unlockAccent,
-                                        containerColor = colors.unlockAccentContainer,
+                                        contentColor = colors.primary,
+                                        containerColor = colors.primaryContainer,
                                     )
                                 }
                             }

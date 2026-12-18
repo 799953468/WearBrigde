@@ -108,11 +108,7 @@ fun EventTimelineCard(
         ) {
             EventFilter.entries.forEach { option ->
                 val selected = filter == option
-                val chipColor = when (option) {
-                    EventFilter.ALL -> colors.primary
-                    EventFilter.WATCH_TO_PHONE -> colors.watchToPhone
-                    EventFilter.PHONE_TO_WATCH -> colors.phoneToWatch
-                }
+                val chipColor = colors.primary
                 Box(
                     modifier = Modifier
                         .clip(WearBridgeTokens.PillShape)
@@ -244,8 +240,8 @@ private fun EventRow(record: EventRecord) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
     val dotColor = when (record.direction) {
-        SyncDirection.WATCH_TO_PHONE -> colors.watchToPhone
-        SyncDirection.PHONE_TO_WATCH -> colors.phoneToWatch
+        SyncDirection.WATCH_TO_PHONE -> colors.primary
+        SyncDirection.PHONE_TO_WATCH -> colors.primarySoft
         SyncDirection.SYSTEM -> colors.inkTertiary
     }
 

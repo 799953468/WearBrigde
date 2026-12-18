@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -8,10 +9,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.update.UpdateDownloadState
+import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.presentation.TaskFailure
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -159,12 +165,15 @@ fun ConfirmDialog(
     }
 }
 
-/** Bottom sheet displaying GitHub release notes and download CTA. */
+/** Bottom sheet displaying GitHub release notes and in-app APK download/install controls. */
 @Composable
 fun ReleaseNotesSheet(
     update: UpdateInfo?,
+    downloadState: UpdateDownloadState,
     show: Boolean,
-    onDownload: (String) -> Unit,
+    onDownload: (forceRedownload: Boolean) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstall: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
@@ -176,6 +185,7 @@ fun ReleaseNotesSheet(
         onDismissRequest = onDismiss,
     ) {
         if (update != null) {
+            val accentColor = if (update.isPrerelease) colors.warning else colors.primary
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,8 +199,8 @@ fun ReleaseNotesSheet(
                 ) {
                     StatusPill(
                         text = if (update.isPrerelease) "测试版" else "正式版",
-                        contentColor = if (update.isPrerelease) colors.warning else colors.bridgeActive,
-                        containerColor = if (update.isPrerelease) colors.warningContainer else colors.bridgeActiveContainer,
+                        contentColor = if (update.isPrerelease) colors.warning else colors.primary,
+                        containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
                     StatusPill(
                         text = "当前 ${BuildConfig.VERSION_NAME}",
@@ -199,9 +209,17 @@ fun ReleaseNotesSheet(
                     )
                     StatusPill(
                         text = "最新 ${update.tag}",
-                        contentColor = if (update.isPrerelease) colors.warning else colors.primary,
+                        contentColor = accentColor,
                         containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
+                    val apkSize = update.apkSizeBytes
+                    if (apkSize != null && apkSize > 0L) {
+                        StatusPill(
+                            text = UpdateDownloader.formatByteSize(apkSize),
+                            contentColor = colors.inkSecondary,
+                            containerColor = colors.well,
+                        )
+                    }
                     if (update.publishedAt.isNotBlank()) {
                         Text(
                             text = update.publishedAt.take(10),
@@ -214,28 +232,169 @@ fun ReleaseNotesSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = 240.dp)
                         .clip(WearBridgeTokens.TileShape)
                         .background(colors.well)
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp),
                 ) {
                     Text(
-                        text = update.notes.ifBlank { "此版本通过 GitHub Releases 发布，点击下方按钮前往下载页查看完整更新说明。" },
+                        text = update.notes.ifBlank { "此版本通过 GitHub Releases 发布，点击下方按钮即可在应用内直接下载并安装更新。" },
                         style = type.cardSummary,
                         color = colors.inkPrimary,
                     )
                 }
 
-                TextButton(
-                    text = "前往 GitHub 下载",
-                    onClick = {
-                        onDismiss()
-                        onDownload(update.releaseUrl)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                when (downloadState) {
+                    UpdateDownloadState.Idle -> {
+                        val sizeSuffix = update.apkSizeBytes
+                            ?.takeIf { it > 0L }
+                            ?.let { "（${UpdateDownloader.formatByteSize(it)}）" }
+                            .orEmpty()
+                        TextButton(
+                            text = "立即下载更新$sizeSuffix",
+                            onClick = { onDownload(false) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+
+                    is UpdateDownloadState.Downloading -> {
+                        val targetProgress = downloadState.progress ?: 0f
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = targetProgress,
+                            label = "update_download_progress",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(WearBridgeTokens.TileShape)
+                                .background(colors.well)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (downloadState.downloadedBytes > 0L) {
+                                        "正在应用内下载安装包…"
+                                    } else {
+                                        "正在连接下载服务器…"
+                                    },
+                                    style = type.label,
+                                    color = colors.inkPrimary,
+                                )
+                                val percent = downloadState.percent
+                                if (percent != null) {
+                                    Text(
+                                        text = "$percent%",
+                                        style = type.monoMeta,
+                                        color = accentColor,
+                                    )
+                                } else {
+                                    InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+                                }
+                            }
+
+                            if (downloadState.progress != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(WearBridgeTokens.PillShape)
+                                        .background(colors.divider),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(WearBridgeTokens.PillShape)
+                                            .background(accentColor),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                val downloadedText = UpdateDownloader.formatByteSize(downloadState.downloadedBytes)
+                                val sizeText = if (downloadState.totalBytes > 0L) {
+                                    "$downloadedText / ${UpdateDownloader.formatByteSize(downloadState.totalBytes)}"
+                                } else {
+                                    "已下载 $downloadedText"
+                                }
+                                Text(
+                                    text = sizeText,
+                                    style = type.monoMeta,
+                                    color = colors.inkSecondary,
+                                )
+                                if (downloadState.bytesPerSecond > 0L) {
+                                    Text(
+                                        text = "${UpdateDownloader.formatByteSize(downloadState.bytesPerSecond)}/s",
+                                        style = type.monoMeta,
+                                        color = colors.inkTertiary,
+                                    )
+                                }
+                            }
+                        }
+
+                        TextButton(
+                            text = "取消下载",
+                            onClick = onCancelDownload,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    is UpdateDownloadState.ReadyToInstall -> {
+                        val sizeText = UpdateDownloader.formatByteSize(downloadState.fileSizeBytes)
+                        InlineCallout(
+                            text = if (downloadState.needsInstallPermission) {
+                                "安装包已就绪（$sizeText），请先授予 WearBridge「安装未知应用」权限"
+                            } else {
+                                "安装包已下载完成（$sizeText），点击下方按钮直接安装"
+                            },
+                            tone = if (downloadState.needsInstallPermission) {
+                                CalloutTone.WARNING
+                            } else {
+                                CalloutTone.SUCCESS
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            TextButton(
+                                text = "重新下载",
+                                onClick = { onDownload(true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text = if (downloadState.needsInstallPermission) "授权并安装" else "立即安装",
+                                onClick = onInstall,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
+                        }
+                    }
+
+                    is UpdateDownloadState.Failed -> {
+                        InlineCallout(
+                            text = "下载失败：${downloadState.message}",
+                            tone = CalloutTone.DANGER,
+                        )
+                        TextButton(
+                            text = "重试下载",
+                            onClick = { onDownload(true) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                }
             }
         }
     }

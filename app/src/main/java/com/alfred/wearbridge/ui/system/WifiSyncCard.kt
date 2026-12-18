@@ -64,13 +64,13 @@ fun WifiSyncCard(
     }
     val badgeFg = when {
         wifi.isSyncing -> colors.primary
-        wifi.lastSuccess == true -> colors.bridgeActive
+        wifi.lastSuccess == true -> colors.primary
         wifi.lastSuccess == false -> colors.danger
         else -> colors.inkTertiary
     }
     val badgeBg = when {
         wifi.isSyncing -> colors.primaryContainer
-        wifi.lastSuccess == true -> colors.bridgeActiveContainer
+        wifi.lastSuccess == true -> colors.primaryContainer
         wifi.lastSuccess == false -> colors.dangerContainer
         else -> colors.well
     }
@@ -110,7 +110,7 @@ fun WifiSyncCard(
                     val resultText = wifi.lastResultText?.takeIf { it.isNotBlank() }
                     if (resultText != null) {
                         val statusTint = when (wifi.lastSuccess) {
-                            true -> colors.bridgeActive
+                            true -> colors.primary
                             false -> colors.danger
                             null -> colors.inkSecondary
                         }

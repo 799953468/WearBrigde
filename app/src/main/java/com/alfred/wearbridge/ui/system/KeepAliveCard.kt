@@ -93,9 +93,9 @@ fun KeepAliveCard(
         config.enabled && ka.frozenCount > 0 -> Quad("存在冻结", colors.warning, colors.warningContainer, colors.warning)
         config.enabled && ka.totalCount > 0 && ka.allCoreRunning -> Quad(
             "守护中 · ${ka.runningCount}/${ka.totalCount}",
-            colors.bridgeActive,
-            colors.bridgeActiveContainer,
-            colors.bridgeActive,
+            colors.primary,
+            colors.primaryContainer,
+            colors.primary,
         )
         config.enabled && ka.totalCount > 0 -> Quad(
             "守护中 · ${ka.runningCount}/${ka.totalCount}",
@@ -103,18 +103,18 @@ fun KeepAliveCard(
             colors.primaryContainer,
             colors.primary,
         )
-        config.enabled -> Quad("已开启", colors.bridgeActive, colors.bridgeActiveContainer, colors.bridgeActive)
+        config.enabled -> Quad("已开启", colors.primary, colors.primaryContainer, colors.primary)
         else -> Quad("未开启", colors.inkTertiary, colors.well, null)
     }
 
     val headerAccent = when {
         ka.frozenCount > 0 -> colors.warning
-        config.enabled && rootOk -> colors.bridgeActive
+        config.enabled && rootOk -> colors.primary
         else -> colors.inkTertiary
     }
     val headerContainer = when {
         ka.frozenCount > 0 -> colors.warningContainer
-        config.enabled && rootOk -> colors.bridgeActiveContainer
+        config.enabled && rootOk -> colors.primaryContainer
         else -> colors.well
     }
 
@@ -148,7 +148,7 @@ fun KeepAliveCard(
                         GuardianMiniStat(
                             label = "运行中",
                             value = "${ka.runningCount}/${ka.totalCount}",
-                            valueColor = if (ka.allCoreRunning) colors.bridgeActive else colors.inkPrimary,
+                            valueColor = if (ka.allCoreRunning) colors.primary else colors.inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         GuardianMiniStat(
@@ -160,7 +160,7 @@ fun KeepAliveCard(
                         GuardianMiniStat(
                             label = "已冻结",
                             value = "${ka.frozenCount}",
-                            valueColor = if (ka.frozenCount > 0) colors.warning else colors.bridgeActive,
+                            valueColor = if (ka.frozenCount > 0) colors.warning else colors.primary,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -175,7 +175,7 @@ fun KeepAliveCard(
                         text = "立即执行保活",
                         prominent = rootOk,
                         enabled = canRoot,
-                        accentColor = colors.bridgeActive,
+                        accentColor = colors.primary,
                         onClick = { onAction(AppUiAction.ApplyKeepAliveNow) },
                     )
                     ActionChip(
@@ -211,7 +211,7 @@ fun KeepAliveCard(
                 contentPadding = PaddingValues(16.dp),
                 borderColor = when {
                     ka.frozenCount > 0 -> colors.warning.copy(alpha = 0.35f)
-                    config.enabled && ka.allCoreRunning -> colors.bridgeActive.copy(alpha = 0.3f)
+                    config.enabled && ka.allCoreRunning -> colors.primary.copy(alpha = 0.3f)
                     else -> colors.cardBorder
                 },
             ) {
@@ -252,7 +252,7 @@ fun KeepAliveCard(
 
                 if (ka.lastRunAt > 0L) {
                     val statusTint = when (ka.lastRunOk) {
-                        true -> colors.bridgeActive
+                        true -> colors.primary
                         false -> colors.danger
                         null -> colors.inkSecondary
                     }
@@ -349,7 +349,7 @@ fun KeepAliveCard(
                     options = GuardIntervalOptions,
                     selected = config.guardIntervalMin,
                     enabled = config.enabled,
-                    accentColor = colors.bridgeActive,
+                    accentColor = colors.primary,
                     onSelect = { minutes ->
                         onAction(AppUiAction.UpdateKeepAliveConfig { it.copy(guardIntervalMin = minutes) })
                     },
@@ -370,8 +370,8 @@ fun KeepAliveCard(
                 title = "系统省电与自启动",
                 subtitle = "HyperOS / MIUI 系统级后台策略入口",
                 badgeText = if (batteryOkCount == 2) "已优化" else null,
-                badgeContentColor = colors.bridgeActive,
-                badgeContainerColor = colors.bridgeActiveContainer,
+                badgeContentColor = colors.primary,
+                badgeContainerColor = colors.primaryContainer,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -474,9 +474,9 @@ private fun TargetStatusRow(
         )
         status.isRunning && status.isOomProtected -> Quad(
             "运行 · adj ${status.bestOomAdj}",
-            colors.bridgeActive,
-            colors.bridgeActiveContainer,
-            colors.bridgeActive,
+            colors.primary,
+            colors.primaryContainer,
+            colors.primary,
         )
         status.isRunning -> Quad(
             "运行 · adj ${status.bestOomAdj ?: "?"}",
@@ -545,18 +545,18 @@ private fun TargetStatusRow(
         ) {
             MicroBadge(
                 text = if (status.inDozeWhitelist) "Doze ✓" else "Doze ✗",
-                contentColor = if (status.inDozeWhitelist) colors.bridgeActive else colors.warning,
-                containerColor = if (status.inDozeWhitelist) colors.bridgeActiveContainer else colors.warningContainer,
+                contentColor = if (status.inDozeWhitelist) colors.primary else colors.warning,
+                containerColor = if (status.inDozeWhitelist) colors.primaryContainer else colors.warningContainer,
             )
             MicroBadge(
                 text = "分组 ${status.standbyBucket.label}",
-                contentColor = if (status.standbyBucket.isOptimal) colors.bridgeActive else colors.warning,
-                containerColor = if (status.standbyBucket.isOptimal) colors.bridgeActiveContainer else colors.warningContainer,
+                contentColor = if (status.standbyBucket.isOptimal) colors.primary else colors.warning,
+                containerColor = if (status.standbyBucket.isOptimal) colors.primaryContainer else colors.warningContainer,
             )
             MicroBadge(
                 text = if (status.backgroundAllowed) "后台 ✓" else "后台 ✗",
-                contentColor = if (status.backgroundAllowed) colors.bridgeActive else colors.warning,
-                containerColor = if (status.backgroundAllowed) colors.bridgeActiveContainer else colors.warningContainer,
+                contentColor = if (status.backgroundAllowed) colors.primary else colors.warning,
+                containerColor = if (status.backgroundAllowed) colors.primaryContainer else colors.warningContainer,
             )
             if (status.processes.size > 1) {
                 MicroBadge(

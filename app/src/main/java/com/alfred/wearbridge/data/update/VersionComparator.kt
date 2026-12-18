@@ -11,7 +11,26 @@ data class UpdateInfo(
     val publishedAt: String,
     val isPrerelease: Boolean = false,
     val apkDownloadUrl: String? = null,
-)
+    val apkFileName: String? = null,
+    val apkSizeBytes: Long? = null,
+) {
+    /**
+     * Direct APK download URL for in-app downloading.
+     *
+     * Uses the GitHub Release asset URL when parsed from REST API JSON, and falls back to the
+     * canonical GitHub Release asset URL (`WearBridge-<tag>.apk`) when check fell back to Atom.
+     */
+    val resolvedApkDownloadUrl: String
+        get() = apkDownloadUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: defaultApkDownloadUrl(tag)
+
+    companion object {
+        fun defaultApkDownloadUrl(tag: String): String {
+            val trimmed = tag.trim()
+            return "${PackageNames.REPO_URL}/releases/download/$trimmed/WearBridge-$trimmed.apk"
+        }
+    }
+}
 
 /** Outcome of checking GitHub releases for a newer version. */
 sealed interface UpdateCheckResult {
@@ -91,6 +110,8 @@ object VersionComparator {
         fallbackReleaseUrl: String = PackageNames.RELEASES_URL,
         prerelease: Boolean = false,
         apkDownloadUrl: String? = null,
+        apkFileName: String? = null,
+        apkSizeBytes: Long? = null,
     ): UpdateCheckResult {
         val trimmedTag = tag.trim()
         if (trimmedTag.isEmpty()) return UpdateCheckResult.Failed("响应缺少版本号")
@@ -105,6 +126,8 @@ object VersionComparator {
                 publishedAt = publishedAt.trim(),
                 isPrerelease = prerelease || isPrerelease(trimmedTag),
                 apkDownloadUrl = apkDownloadUrl?.trim()?.takeIf { it.isNotEmpty() },
+                apkFileName = apkFileName?.trim()?.takeIf { it.isNotEmpty() },
+                apkSizeBytes = apkSizeBytes?.takeIf { it > 0L },
             ),
         )
     }

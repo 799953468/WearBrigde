@@ -80,6 +80,9 @@ sealed interface AppUiAction {
     data class CopyText(val label: String, val text: String) : AppUiAction
     data class CheckUpdate(val manual: Boolean = true) : AppUiAction
     data class SetUpdateChannel(val channel: UpdateChannel) : AppUiAction
+    data class DownloadUpdate(val forceRedownload: Boolean = false) : AppUiAction
+    data object CancelUpdateDownload : AppUiAction
+    data object InstallDownloadedUpdate : AppUiAction
     data object DismissUpdateBanner : AppUiAction
     data object DismissFailureDialog : AppUiAction
 }

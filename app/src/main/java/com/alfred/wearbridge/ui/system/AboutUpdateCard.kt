@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.update.UpdateChannel
+import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.VersionComparator
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
@@ -83,8 +84,8 @@ fun AboutUpdateCard(
                             } else {
                                 "检查中"
                             },
-                            contentColor = if (state.isModuleActive) colors.bridgeActive else colors.inkSecondary,
-                            containerColor = if (state.isModuleActive) colors.bridgeActiveContainer else colors.well,
+                            contentColor = if (state.isModuleActive) colors.primary else colors.inkSecondary,
+                            containerColor = if (state.isModuleActive) colors.primaryContainer else colors.well,
                         )
                     }
                     Spacer(Modifier.height(3.dp))
@@ -130,14 +131,28 @@ fun AboutUpdateCard(
 
             CardDivider()
 
+            val downloadState = update.download
             ArrowPreference(
                 title = "检查更新",
                 summary = when {
                     update.isChecking -> "正在从 GitHub 获取${update.channel.label}最新版本…"
-                    update.available != null -> if (update.available.isPrerelease) {
-                        "发现测试版 ${update.available.tag}，点按查看更新说明"
-                    } else {
-                        "发现新版本 ${update.available.tag}，点按查看更新说明"
+                    update.available != null -> when (downloadState) {
+                        is UpdateDownloadState.Downloading -> {
+                            val percentSuffix = downloadState.percent?.let { "（$it%）" }.orEmpty()
+                            "正在应用内下载 ${update.available.tag}$percentSuffix，点按查看进度"
+                        }
+
+                        is UpdateDownloadState.ReadyToInstall ->
+                            "${update.available.tag} 安装包已下载完成，点按立即安装"
+
+                        is UpdateDownloadState.Failed ->
+                            "${update.available.tag} 下载失败，点按查看并重试"
+
+                        UpdateDownloadState.Idle -> if (update.available.isPrerelease) {
+                            "发现测试版 ${update.available.tag}，点按查看说明并下载"
+                        } else {
+                            "发现新版本 ${update.available.tag}，点按查看说明并下载"
+                        }
                     }
 
                     else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME} · ${update.channel.label}通道"
@@ -151,18 +166,47 @@ fun AboutUpdateCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (isBetaUpdate) {
-                                MicroBadge(
-                                    text = "测试版",
-                                    contentColor = colors.warning,
-                                    containerColor = colors.warningContainer,
-                                )
+                            when (downloadState) {
+                                is UpdateDownloadState.Downloading -> {
+                                    InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+                                    StatusPill(
+                                        text = downloadState.percent?.let { "$it%" } ?: "下载中",
+                                        contentColor = if (isBetaUpdate) colors.warning else colors.primary,
+                                        containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
+                                    )
+                                }
+
+                                is UpdateDownloadState.ReadyToInstall -> {
+                                    StatusPill(
+                                        text = "待安装",
+                                        contentColor = colors.primary,
+                                        containerColor = colors.primaryContainer,
+                                    )
+                                }
+
+                                is UpdateDownloadState.Failed -> {
+                                    StatusPill(
+                                        text = "重试下载",
+                                        contentColor = colors.danger,
+                                        containerColor = colors.dangerContainer,
+                                    )
+                                }
+
+                                UpdateDownloadState.Idle -> {
+                                    if (isBetaUpdate) {
+                                        MicroBadge(
+                                            text = "测试版",
+                                            contentColor = colors.warning,
+                                            containerColor = colors.warningContainer,
+                                        )
+                                    }
+                                    StatusPill(
+                                        text = update.available.tag,
+                                        contentColor = if (isBetaUpdate) colors.warning else colors.primary,
+                                        containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
+                                    )
+                                }
                             }
-                            StatusPill(
-                                text = update.available.tag,
-                                contentColor = if (isBetaUpdate) colors.warning else colors.primary,
-                                containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
-                            )
                         }
                     }
                 },

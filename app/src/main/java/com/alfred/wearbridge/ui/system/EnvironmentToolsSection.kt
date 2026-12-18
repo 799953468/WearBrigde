@@ -43,13 +43,13 @@ fun EnvironmentToolsSection(
 
     val readinessAccent = when {
         !state.isChecked -> colors.primary
-        report.allOk -> colors.bridgeActive
+        report.allOk -> colors.primary
         report.requiredOk -> colors.primary
         else -> colors.warning
     }
     val readinessContainer = when {
         !state.isChecked -> colors.primaryContainer
-        report.allOk -> colors.bridgeActiveContainer
+        report.allOk -> colors.primaryContainer
         report.requiredOk -> colors.primaryContainer
         else -> colors.warningContainer
     }
@@ -90,7 +90,7 @@ fun EnvironmentToolsSection(
                         ActionChip(
                             text = "Root 一键修复",
                             enabled = canRoot,
-                            accentColor = colors.bridgeActive,
+                            accentColor = colors.primary,
                             onClick = { onAction(AppUiAction.FixAllWithRoot) },
                         )
                     }
@@ -145,8 +145,8 @@ fun EnvironmentToolsSection(
                     state.isChecked -> "待授予"
                     else -> null
                 },
-                badgeContentColor = if (dndReady) colors.bridgeActive else colors.warning,
-                badgeContainerColor = if (dndReady) colors.bridgeActiveContainer else colors.warningContainer,
+                badgeContentColor = if (dndReady) colors.primary else colors.warning,
+                badgeContainerColor = if (dndReady) colors.primaryContainer else colors.warningContainer,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -178,12 +178,12 @@ fun EnvironmentToolsSection(
                         StatusPill(
                             text = if (state.notificationListenerEnabled) "已授予" else "去开启",
                             contentColor = if (state.notificationListenerEnabled) {
-                                colors.bridgeActive
+                                colors.primary
                             } else {
                                 colors.warning
                             },
                             containerColor = if (state.notificationListenerEnabled) {
-                                colors.bridgeActiveContainer
+                                colors.primaryContainer
                             } else {
                                 colors.warningContainer
                             },

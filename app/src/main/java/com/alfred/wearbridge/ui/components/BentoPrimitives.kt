@@ -266,7 +266,7 @@ fun InlineCallout(
     val colors = WearBridgeTheme.colors
     val (accent, container) = when (tone) {
         CalloutTone.INFO -> colors.primary to colors.primaryContainer.copy(alpha = 0.6f)
-        CalloutTone.SUCCESS -> colors.bridgeActive to colors.bridgeActiveContainer
+        CalloutTone.SUCCESS -> colors.primary to colors.primaryContainer
         CalloutTone.WARNING -> colors.warning to colors.warningContainer
         CalloutTone.DANGER -> colors.danger to colors.dangerContainer
     }

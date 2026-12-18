@@ -73,8 +73,8 @@ fun SyncTrendCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendDot(colors.watchToPhone, "手表 → 手机")
-                    LegendDot(colors.phoneToWatch, "手机 → 手表")
+                    LegendDot(colors.primary, "手表 → 手机")
+                    LegendDot(colors.primarySoft, "手机 → 手表")
                 }
             }
 
@@ -101,8 +101,8 @@ fun SyncTrendCard(
             onSelectIndex = { idx ->
                 selectedIndex = if (selectedIndex == idx) -1 else idx
             },
-            watchColor = colors.watchToPhone,
-            phoneColor = colors.phoneToWatch,
+            watchColor = colors.primary,
+            phoneColor = colors.primarySoft,
             highlightBg = colors.primaryContainer.copy(alpha = 0.55f),
             gridColor = colors.divider,
             labelColor = colors.inkTertiary,

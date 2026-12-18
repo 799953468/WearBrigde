@@ -1,6 +1,9 @@
 package com.alfred.wearbridge.ui.dashboard
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,11 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.data.update.UpdateDownloadState
+import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
@@ -78,8 +85,49 @@ fun DashboardScreen(
         if (updateInfo != null) {
             item(key = "update_card") {
                 val isBetaUpdate = updateInfo.isPrerelease
-                val bannerAccent = if (isBetaUpdate) colors.warning else colors.primary
-                val bannerAccentContainer = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer
+                val downloadState = state.update.download
+                val bannerAccent = when {
+                    downloadState is UpdateDownloadState.ReadyToInstall && !downloadState.needsInstallPermission ->
+                        colors.primary
+                    downloadState is UpdateDownloadState.Failed -> colors.danger
+                    isBetaUpdate -> colors.warning
+                    else -> colors.primary
+                }
+                val bannerAccentContainer = when {
+                    downloadState is UpdateDownloadState.ReadyToInstall && !downloadState.needsInstallPermission ->
+                        colors.primaryContainer
+                    downloadState is UpdateDownloadState.Failed -> colors.dangerContainer
+                    isBetaUpdate -> colors.warningContainer
+                    else -> colors.primaryContainer
+                }
+                val updateSubtitle = when (downloadState) {
+                    is UpdateDownloadState.Downloading -> {
+                        val downloadedText = UpdateDownloader.formatByteSize(downloadState.downloadedBytes)
+                        val percent = downloadState.percent
+                        when {
+                            percent != null && downloadState.totalBytes > 0L ->
+                                "正在应用内下载 $percent% · $downloadedText / ${UpdateDownloader.formatByteSize(downloadState.totalBytes)}"
+                            downloadState.downloadedBytes > 0L ->
+                                "正在应用内下载 · 已下载 $downloadedText"
+                            else -> "正在连接下载服务器…"
+                        }
+                    }
+
+                    is UpdateDownloadState.ReadyToInstall -> {
+                        val sizeText = UpdateDownloader.formatByteSize(downloadState.fileSizeBytes)
+                        if (downloadState.needsInstallPermission) {
+                            "安装包已就绪（$sizeText）· 授权安装未知应用后即可安装"
+                        } else {
+                            "安装包已下载完成（$sizeText）· 点按直接安装"
+                        }
+                    }
+
+                    is UpdateDownloadState.Failed -> "应用内下载失败：${downloadState.message}"
+
+                    UpdateDownloadState.Idle ->
+                        "当前 ${BuildConfig.VERSION_NAME} · ${if (isBetaUpdate) "测试版预发布" else "正式版"} · 支持应用内直接下载"
+                }
+
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.TileRadius,
                     borderColor = bannerAccent.copy(alpha = 0.30f),
@@ -121,29 +169,108 @@ fun DashboardScreen(
                                 }
                             }
                             Text(
-                                text = "当前 ${BuildConfig.VERSION_NAME} · ${if (isBetaUpdate) "测试版预发布" else "正式版"} · 点按查看更新说明",
+                                text = updateSubtitle,
                                 style = type.caption,
-                                color = colors.inkSecondary,
+                                color = if (downloadState is UpdateDownloadState.Failed) colors.danger else colors.inkSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+
+                    if (downloadState is UpdateDownloadState.Downloading && downloadState.progress != null) {
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = downloadState.progress ?: 0f,
+                            label = "dashboard_update_progress",
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(WearBridgeTokens.PillShape)
+                                .background(colors.divider),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(WearBridgeTokens.PillShape)
+                                    .background(bannerAccent),
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     ) {
-                        ActionChip(
-                            text = "忽略",
-                            icon = MiuixIcons.Close,
-                            accentColor = colors.inkSecondary,
-                            onClick = { onAction(AppUiAction.DismissUpdateBanner) },
-                        )
-                        ActionChip(
-                            text = "查看更新",
-                            prominent = true,
-                            accentColor = bannerAccent,
-                            onClick = onOpenReleaseNotes,
-                        )
+                        when (downloadState) {
+                            is UpdateDownloadState.Downloading -> {
+                                ActionChip(
+                                    text = "取消",
+                                    icon = MiuixIcons.Close,
+                                    accentColor = colors.inkSecondary,
+                                    onClick = { onAction(AppUiAction.CancelUpdateDownload) },
+                                )
+                                ActionChip(
+                                    text = "查看详情",
+                                    prominent = true,
+                                    accentColor = bannerAccent,
+                                    onClick = onOpenReleaseNotes,
+                                )
+                            }
+
+                            is UpdateDownloadState.ReadyToInstall -> {
+                                ActionChip(
+                                    text = "更新说明",
+                                    accentColor = colors.inkSecondary,
+                                    onClick = onOpenReleaseNotes,
+                                )
+                                ActionChip(
+                                    text = if (downloadState.needsInstallPermission) "授权安装" else "立即安装",
+                                    prominent = true,
+                                    accentColor = bannerAccent,
+                                    onClick = { onAction(AppUiAction.InstallDownloadedUpdate) },
+                                )
+                            }
+
+                            is UpdateDownloadState.Failed -> {
+                                ActionChip(
+                                    text = "忽略",
+                                    icon = MiuixIcons.Close,
+                                    accentColor = colors.inkSecondary,
+                                    onClick = { onAction(AppUiAction.DismissUpdateBanner) },
+                                )
+                                ActionChip(
+                                    text = "重试下载",
+                                    prominent = true,
+                                    accentColor = bannerAccent,
+                                    onClick = { onAction(AppUiAction.DownloadUpdate(forceRedownload = true)) },
+                                )
+                            }
+
+                            UpdateDownloadState.Idle -> {
+                                ActionChip(
+                                    text = "忽略",
+                                    icon = MiuixIcons.Close,
+                                    accentColor = colors.inkSecondary,
+                                    onClick = { onAction(AppUiAction.DismissUpdateBanner) },
+                                )
+                                ActionChip(
+                                    text = "更新说明",
+                                    accentColor = bannerAccent,
+                                    onClick = onOpenReleaseNotes,
+                                )
+                                ActionChip(
+                                    text = "下载更新",
+                                    prominent = true,
+                                    accentColor = bannerAccent,
+                                    onClick = { onAction(AppUiAction.DownloadUpdate()) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -210,8 +337,8 @@ fun DashboardScreen(
                     value = dndValue,
                     detail = dndDetail,
                     icon = MiuixIcons.VolumeOff,
-                    accentColor = colors.watchToPhone,
-                    accentContainer = colors.watchToPhoneContainer,
+                    accentColor = colors.primary,
+                    accentContainer = colors.primaryContainer,
                     statusText = if (dndActive) "运行中" else "已暂停",
                     statusActive = dndActive,
                     onClick = onOpenDndSync,
@@ -224,8 +351,8 @@ fun DashboardScreen(
                     value = clockValue,
                     detail = "闹钟 · 倒计时 · 世界时钟 · 日历",
                     icon = MiuixIcons.Alarm,
-                    accentColor = colors.phoneToWatch,
-                    accentContainer = colors.phoneToWatchContainer,
+                    accentColor = colors.primary,
+                    accentContainer = colors.primaryContainer,
                     statusText = "$clockEnabledCount/4",
                     statusActive = clockEnabledCount > 0,
                     onClick = onOpenAlarmSync,
@@ -287,8 +414,8 @@ fun DashboardScreen(
                     value = healthValue,
                     detail = healthDetail,
                     icon = MiuixIcons.Favorites,
-                    accentColor = colors.healthAccent,
-                    accentContainer = colors.healthAccentContainer,
+                    accentColor = colors.primary,
+                    accentContainer = colors.primaryContainer,
                     statusText = healthStatusText,
                     statusActive = config.miHealthSync && !healthError,
                     statusWarning = healthError,
@@ -302,8 +429,8 @@ fun DashboardScreen(
                     value = unlockValue,
                     detail = "解锁 · 相机 · 录音 · 实况",
                     icon = MiuixIcons.Unlock,
-                    accentColor = colors.unlockAccent,
-                    accentContainer = colors.unlockAccentContainer,
+                    accentColor = colors.primary,
+                    accentContainer = colors.primaryContainer,
                     statusText = "$ecoEnabledCount/$ecoTotalCount",
                     statusActive = ecoEnabledCount > 0,
                     onClick = onOpenUnlocks,
@@ -332,11 +459,11 @@ fun DashboardScreen(
                 ka.frozenCount > 0 -> KeepAliveBadge("存在冻结", colors.warning, colors.warningContainer, colors.warning)
                 kaActive && ka.totalCount > 0 -> KeepAliveBadge(
                     "守护中 · ${ka.runningCount}/${ka.totalCount}",
-                    colors.bridgeActive,
-                    colors.bridgeActiveContainer,
-                    colors.bridgeActive,
+                    colors.primary,
+                    colors.primaryContainer,
+                    colors.primary,
                 )
-                kaActive -> KeepAliveBadge("守护中", colors.bridgeActive, colors.bridgeActiveContainer, colors.bridgeActive)
+                kaActive -> KeepAliveBadge("守护中", colors.primary, colors.primaryContainer, colors.primary)
                 else -> KeepAliveBadge("未开启", colors.inkTertiary, colors.well, null)
             }
             val kaSubtitle = when {
@@ -351,7 +478,7 @@ fun DashboardScreen(
                 cornerRadius = WearBridgeTokens.TileRadius,
                 borderColor = when {
                     ka.frozenCount > 0 -> colors.warning.copy(alpha = 0.35f)
-                    kaActive -> colors.bridgeActive.copy(alpha = if (colors.isDark) 0.30f else 0.22f)
+                    kaActive -> colors.primary.copy(alpha = if (colors.isDark) 0.30f else 0.22f)
                     else -> colors.cardBorder
                 },
                 contentPadding = PaddingValues(14.dp),
@@ -364,8 +491,8 @@ fun DashboardScreen(
                 ) {
                     IconBadge(
                         icon = MiuixIcons.Background,
-                        contentColor = if (kaActive || !kaWarning) colors.bridgeActive else colors.warning,
-                        containerColor = if (kaActive || !kaWarning) colors.bridgeActiveContainer else colors.warningContainer,
+                        contentColor = if (kaActive || !kaWarning) colors.primary else colors.warning,
+                        containerColor = if (kaActive || !kaWarning) colors.primaryContainer else colors.warningContainer,
                         size = 38.dp,
                         iconSize = 19.dp,
                     )

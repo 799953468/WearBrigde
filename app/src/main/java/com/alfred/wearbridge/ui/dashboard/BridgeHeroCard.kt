@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
-import com.alfred.wearbridge.ui.components.BridgeSignalCanvas
-import com.alfred.wearbridge.ui.components.BridgeVisualState
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -34,7 +31,6 @@ import top.yukonga.miuix.kmp.icon.extended.Ok
 /**
  * Full-suite Galaxy Watch ↔ Android Phone Hero Cockpit card displaying:
  * - Overall suite readiness (module API, watch plugin version, enabled pillar count out of 5)
- * - Live animated Watch ↔ Phone signal canvas reflecting active bridge channels
  * - Real-time node pills (Watch sleep/DND, Phone DND, Keep-Alive/Root state)
  * - Footer telemetry strip with today's sync count and 1-tap environment check CTA
  */
@@ -114,8 +110,8 @@ fun BridgeHeroCard(
             Quadruple(
                 "全功能桥接就绪",
                 "API ${report.moduleApi} · 插件 $ver · 已启用 $activePillars/5 项能力",
-                colors.bridgeActive,
-                colors.bridgeActiveContainer,
+                colors.primary,
+                colors.primaryContainer,
             )
         }
     }
@@ -139,8 +135,8 @@ fun BridgeHeroCard(
         when {
             telemetry.isEffectivelyFull -> Triple(
                 "手表 $level% · 满电",
-                colors.bridgeActive,
-                colors.bridgeActiveContainer,
+                colors.primary,
+                colors.primaryContainer,
             )
             telemetry.isCharging -> Triple(
                 "手表 $level% · 充电中",
@@ -164,8 +160,8 @@ fun BridgeHeroCard(
             )
             else -> Triple(
                 "手表 $level%",
-                colors.bridgeActive,
-                colors.bridgeActiveContainer,
+                colors.primary,
+                colors.primaryContainer,
             )
         }
     } else {
@@ -173,14 +169,14 @@ fun BridgeHeroCard(
     }
 
     val connectionPill: Triple<String, Color, Color>? = when (telemetry.connectionType) {
-        WatchConnectionType.BLUETOOTH -> Triple("蓝牙已连", colors.bridgeActive, colors.bridgeActiveContainer)
+        WatchConnectionType.BLUETOOTH -> Triple("蓝牙已连", colors.primary, colors.primaryContainer)
         WatchConnectionType.CLOUD -> Triple("云端连接", colors.primary, colors.primaryContainer)
         WatchConnectionType.DISCONNECTED -> Triple("蓝牙断连", colors.danger, colors.dangerContainer)
         WatchConnectionType.UNKNOWN -> null
     }
 
     val wearingPill: Triple<String, Color, Color>? = when (telemetry.isWearing) {
-        true -> Triple("已佩戴", colors.watchToPhone, colors.watchToPhoneContainer)
+        true -> Triple("已佩戴", colors.primary, colors.primaryContainer)
         false -> Triple("未佩戴", colors.inkSecondary, colors.well)
         null -> null
     }
@@ -190,15 +186,15 @@ fun BridgeHeroCard(
         ka.frozenCount > 0 -> Triple("保活 · ${ka.frozenCount} 冻结", colors.warning, colors.warningContainer)
         ka.config.enabled && ka.totalCount > 0 -> Triple(
             "保活 · ${ka.runningCount}/${ka.totalCount}",
-            colors.bridgeActive,
-            colors.bridgeActiveContainer,
+            colors.primary,
+            colors.primaryContainer,
         )
-        ka.config.enabled -> Triple("保活 · 已开启", colors.bridgeActive, colors.bridgeActiveContainer)
+        ka.config.enabled -> Triple("保活 · 已开启", colors.primary, colors.primaryContainer)
         else -> Triple("Root 已就绪", colors.primary, colors.primaryContainer)
     }
 
     val washTint = when (visualState) {
-        BridgeVisualState.ACTIVE -> colors.bridgeActive
+        BridgeVisualState.ACTIVE -> colors.primary
         BridgeVisualState.INACTIVE -> if (!state.isModuleActive) colors.danger else colors.warning
         BridgeVisualState.PAUSED -> colors.warning
         BridgeVisualState.CHECKING -> colors.primary
@@ -209,7 +205,7 @@ fun BridgeHeroCard(
         modifier = modifier,
         cornerRadius = WearBridgeTokens.HeroRadius,
         borderColor = when (visualState) {
-            BridgeVisualState.ACTIVE -> colors.bridgeActive.copy(alpha = if (colors.isDark) 0.35f else 0.25f)
+            BridgeVisualState.ACTIVE -> colors.primary.copy(alpha = if (colors.isDark) 0.35f else 0.25f)
             BridgeVisualState.INACTIVE -> washTint.copy(alpha = 0.35f)
             else -> colors.cardBorder
         },
@@ -259,24 +255,6 @@ fun BridgeHeroCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Bespoke Watch ↔ Phone live connection canvas
-            BridgeSignalCanvas(
-                state = visualState,
-                watchSleeping = watchSleeping,
-                watchDndOn = watchDndOn,
-                phoneDndOn = phoneDndOn,
-                watchToPhoneEnabled = config.syncEnabled && config.anyWatchToPhone,
-                phoneToWatchEnabled = config.syncEnabled && config.phoneDndToWatch,
-                suiteChannelsActive = alarmPillarActive || healthPillarActive || unlockPillarActive,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(94.dp)
-                    .clip(WearBridgeTokens.TileShape)
-                    .background(colors.well.copy(alpha = if (colors.isDark) 0.72f else 0.55f)),
-            )
-
-            Spacer(Modifier.height(10.dp))
-
             // Live device, battery telemetry & guard readouts
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -309,20 +287,20 @@ fun BridgeHeroCard(
                 StatusPill(
                     text = watchLabel,
                     contentColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
-                        colors.watchToPhone
+                        colors.primary
                     } else {
                         colors.inkSecondary
                     },
                     containerColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
-                        colors.watchToPhoneContainer
+                        colors.primaryContainer
                     } else {
                         colors.well
                     },
                 )
                 StatusPill(
                     text = phoneLabel,
-                    contentColor = if (phoneDndOn) colors.phoneToWatch else colors.inkSecondary,
-                    containerColor = if (phoneDndOn) colors.phoneToWatchContainer else colors.well,
+                    contentColor = if (phoneDndOn) colors.primary else colors.inkSecondary,
+                    containerColor = if (phoneDndOn) colors.primaryContainer else colors.well,
                 )
                 StatusPill(
                     text = guardLabel,
@@ -363,6 +341,13 @@ fun BridgeHeroCard(
             }
         }
     }
+}
+
+private enum class BridgeVisualState {
+    ACTIVE,
+    PAUSED,
+    INACTIVE,
+    CHECKING,
 }
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

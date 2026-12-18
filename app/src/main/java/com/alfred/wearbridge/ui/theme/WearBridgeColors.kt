@@ -3,14 +3,18 @@ package com.alfred.wearbridge.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /**
- * Domain-specific semantic palette layered on top of Miuix's color scheme.
- * Every signal color carries a consistent meaning across the dashboard, rules,
- * extensions, and setup screens.
+ * Unified single-accent theme palette layered on top of Miuix's color scheme.
+ *
+ * Within any active theme (Light, Dark, or Monet), all feature pillars and active
+ * indicators share one cohesive [primary] hue (with [primarySoft] as a softer same-hue
+ * tone for secondary chart series and directional markers). [warning] and [danger] are
+ * reserved strictly for abnormal status feedback.
  */
 @Immutable
 data class WearBridgeColors(
@@ -24,27 +28,18 @@ data class WearBridgeColors(
     val onPrimary: Color,
     val primaryContainer: Color,
     val onPrimaryContainer: Color,
+    val primarySoft: Color,
     val inkPrimary: Color,
     val inkSecondary: Color,
     val inkTertiary: Color,
     val divider: Color,
-    val bridgeActive: Color,
-    val bridgeActiveContainer: Color,
-    val watchToPhone: Color,
-    val watchToPhoneContainer: Color,
-    val phoneToWatch: Color,
-    val phoneToWatchContainer: Color,
-    val healthAccent: Color,
-    val healthAccentContainer: Color,
-    val unlockAccent: Color,
-    val unlockAccentContainer: Color,
     val warning: Color,
     val warningContainer: Color,
     val danger: Color,
     val dangerContainer: Color,
 )
 
-/** Light palette: "Porcelain & Cobalt Mist". */
+/** Light palette: "Porcelain & Cobalt Mist" (unified Cobalt accent). */
 val LightWearBridgeColors = WearBridgeColors(
     isDark = false,
     canvas = Color(0xFFF3F5F9),
@@ -54,29 +49,20 @@ val LightWearBridgeColors = WearBridgeColors(
     well = Color(0xFFE8EDF5),
     primary = Color(0xFF2B6CF6),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE7FF),
+    primaryContainer = Color(0xFFE3ECFF),
     onPrimaryContainer = Color(0xFF133B8F),
+    primarySoft = Color(0xFF8CB4FC),
     inkPrimary = Color(0xFF0E1525),
     inkSecondary = Color(0xFF546076),
     inkTertiary = Color(0xFF8A95A8),
     divider = Color(0xFFE6EBF3),
-    bridgeActive = Color(0xFF0E9F6E),
-    bridgeActiveContainer = Color(0xFFE3F7EF),
-    watchToPhone = Color(0xFF4F46E5),
-    watchToPhoneContainer = Color(0xFFEBEBFF),
-    phoneToWatch = Color(0xFFD97706),
-    phoneToWatchContainer = Color(0xFFFEF3DC),
-    healthAccent = Color(0xFFE11D48),
-    healthAccentContainer = Color(0xFFFFE7ED),
-    unlockAccent = Color(0xFF0891B2),
-    unlockAccentContainer = Color(0xFFE0F7FA),
-    warning = Color(0xFFEA580C),
-    warningContainer = Color(0xFFFFEFE6),
+    warning = Color(0xFFD97706),
+    warningContainer = Color(0xFFFEF3E2),
     danger = Color(0xFFDC2626),
     dangerContainer = Color(0xFFFEEAEA),
 )
 
-/** Dark palette: "Obsidian Nocturne". */
+/** Dark palette: "Obsidian Nocturne" (unified Luminous Cobalt accent). */
 val DarkWearBridgeColors = WearBridgeColors(
     isDark = true,
     canvas = Color(0xFF0B0E14),
@@ -88,29 +74,20 @@ val DarkWearBridgeColors = WearBridgeColors(
     onPrimary = Color(0xFF06132B),
     primaryContainer = Color(0xFF1C3159),
     onPrimaryContainer = Color(0xFFD3E3FF),
+    primarySoft = Color(0xFF3B63AD),
     inkPrimary = Color(0xFFF0F4FA),
     inkSecondary = Color(0xFF97A3B8),
     inkTertiary = Color(0xFF606C82),
     divider = Color(0xFF202838),
-    bridgeActive = Color(0xFF34D399),
-    bridgeActiveContainer = Color(0xFF11332A),
-    watchToPhone = Color(0xFF818CF8),
-    watchToPhoneContainer = Color(0xFF1F2246),
-    phoneToWatch = Color(0xFFFBBF24),
-    phoneToWatchContainer = Color(0xFF3A2D12),
-    healthAccent = Color(0xFFFB7185),
-    healthAccentContainer = Color(0xFF3B1823),
-    unlockAccent = Color(0xFF22D3EE),
-    unlockAccentContainer = Color(0xFF10343D),
-    warning = Color(0xFFFB923C),
-    warningContainer = Color(0xFF3A2313),
+    warning = Color(0xFFF59E0B),
+    warningContainer = Color(0xFF382A14),
     danger = Color(0xFFF87171),
     dangerContainer = Color(0xFF3B1A1D),
 )
 
 /**
- * Derives a Monet-adapted [WearBridgeColors] from the active Miuix dynamic scheme while
- * keeping semantic signal hues readable and consistent.
+ * Derives a fully Monet-adapted [WearBridgeColors] from the active Miuix dynamic scheme
+ * so every surface, primary accent, and tonal chart shade follows the wallpaper cohesively.
  */
 fun monetWearBridgeColors(miuix: Colors, isDark: Boolean): WearBridgeColors {
     val base = if (isDark) DarkWearBridgeColors else LightWearBridgeColors
@@ -125,10 +102,13 @@ fun monetWearBridgeColors(miuix: Colors, isDark: Boolean): WearBridgeColors {
         onPrimary = miuix.onPrimary,
         primaryContainer = miuix.tertiaryContainer,
         onPrimaryContainer = miuix.onTertiaryContainer,
+        primarySoft = lerp(miuix.primary, miuix.surfaceContainer, if (isDark) 0.48f else 0.52f),
         inkPrimary = miuix.onSurface,
         inkSecondary = miuix.onSurfaceVariantSummary,
         inkTertiary = miuix.onSurfaceContainerVariant,
         divider = miuix.dividerLine,
+        danger = miuix.error,
+        dangerContainer = miuix.errorContainer,
     )
 }
 

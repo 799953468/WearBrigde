@@ -196,12 +196,8 @@ fun SetupScreen(
                                     if (report.isChecked) {
                                         StatusPill(
                                             text = "${report.readyCount}/${report.totalCount} 通过",
-                                            contentColor = if (report.allOk) colors.bridgeActive else colors.primary,
-                                            containerColor = if (report.allOk) {
-                                                colors.bridgeActiveContainer
-                                            } else {
-                                                colors.primaryContainer
-                                            },
+                                            contentColor = colors.primary,
+                                            containerColor = colors.primaryContainer,
                                         )
                                     }
                                 }
@@ -218,11 +214,11 @@ fun SetupScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            MicroBadge("勿扰 · 影院 · 静音", colors.watchToPhone, colors.watchToPhoneContainer)
-                            MicroBadge("闹钟 · 倒计时 · 日历", colors.phoneToWatch, colors.phoneToWatchContainer)
-                            MicroBadge("21 类健康桥接", colors.healthAccent, colors.healthAccentContainer)
-                            MicroBadge("解锁 · 实况 · 相机", colors.unlockAccent, colors.unlockAccentContainer)
-                            MicroBadge("Root 保活 · Wi-Fi", colors.bridgeActive, colors.bridgeActiveContainer)
+                            MicroBadge("勿扰 · 影院 · 静音", colors.primary, colors.primaryContainer)
+                            MicroBadge("闹钟 · 倒计时 · 日历", colors.primary, colors.primaryContainer)
+                            MicroBadge("21 类健康桥接", colors.primary, colors.primaryContainer)
+                            MicroBadge("解锁 · 实况 · 相机", colors.primary, colors.primaryContainer)
+                            MicroBadge("Root 保活 · Wi-Fi", colors.primary, colors.primaryContainer)
                         }
                     }
                 }
@@ -317,8 +313,8 @@ private fun CheckGroupCard(
             title = title,
             subtitle = subtitle,
             badgeText = badgeText,
-            badgeContentColor = if (badgeOk) colors.bridgeActive else colors.warning,
-            badgeContainerColor = if (badgeOk) colors.bridgeActiveContainer else colors.warningContainer,
+            badgeContentColor = if (badgeOk) colors.primary else colors.warning,
+            badgeContainerColor = if (badgeOk) colors.primaryContainer else colors.warningContainer,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
@@ -363,10 +359,10 @@ private fun CheckGroupCard(
                         ok == true -> Row(
                             modifier = Modifier
                                 .clip(WearBridgeTokens.PillShape)
-                                .background(colors.bridgeActiveContainer)
+                                .background(colors.primaryContainer)
                                 .border(
                                     WearBridgeTokens.HairlineBorder,
-                                    colors.bridgeActive.copy(alpha = 0.25f),
+                                    colors.primary.copy(alpha = 0.25f),
                                     WearBridgeTokens.PillShape,
                                 )
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -377,12 +373,12 @@ private fun CheckGroupCard(
                                 imageVector = MiuixIcons.Ok,
                                 contentDescription = "通过",
                                 modifier = Modifier.size(14.dp),
-                                tint = colors.bridgeActive,
+                                tint = colors.primary,
                             )
                             Text(
                                 text = "就绪",
                                 style = type.chip,
-                                color = colors.bridgeActive,
+                                color = colors.primary,
                             )
                         }
                         else -> ActionChip(

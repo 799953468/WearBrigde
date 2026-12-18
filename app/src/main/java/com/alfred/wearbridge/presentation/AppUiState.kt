@@ -13,6 +13,7 @@ import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.EventRecord
 import com.alfred.wearbridge.data.telemetry.SyncStatus
 import com.alfred.wearbridge.data.update.UpdateChannel
+import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateInfo
 
 /** Environment readiness snapshot plus active refresh flag. */
@@ -75,13 +76,14 @@ val BridgedHealthCategoryCatalog: List<HealthCategoryItem> = listOf(
     HealthCategoryItem(HealthCategory.ABNORMAL_ALERT, "异常告警", HealthCategoryGroup.SLEEP_AND_ALERTS),
 )
 
-/** GitHub release check status, selected update channel, and banner dismissal flag. */
+/** GitHub release check status, selected update channel, download state, and banner dismissal flag. */
 data class UpdateState(
     val channel: UpdateChannel = UpdateChannel.STABLE,
     val isChecking: Boolean = false,
     val available: UpdateInfo? = null,
     val statusMessage: String? = null,
     val dismissedBanner: Boolean = false,
+    val download: UpdateDownloadState = UpdateDownloadState.Idle,
 )
 
 /** Failed Root or health operation details shown in the global failure dialog. */
