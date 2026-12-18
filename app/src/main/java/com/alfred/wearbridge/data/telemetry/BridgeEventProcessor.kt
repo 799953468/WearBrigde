@@ -16,7 +16,6 @@ import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.core.dnd.WearingMuteResult
 import com.alfred.wearbridge.core.live.LiveBridgeCapability
 import com.alfred.wearbridge.core.live.LiveBridgeContract
-import com.alfred.wearbridge.core.sreminder.SReminderBridgeContract
 import com.alfred.wearbridge.core.telemetry.WatchBatterySample
 import com.alfred.wearbridge.core.telemetry.WatchChargingState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
@@ -27,7 +26,6 @@ import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.live.LiveUpdatesStore
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
-import com.alfred.wearbridge.data.sreminder.SReminderBridgeStore
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
 /**
@@ -44,7 +42,6 @@ class BridgeEventProcessor(
     private val wearingMuteController: WearingMuteController? = null,
     private val wifiSyncRepository: WifiSyncRepository? = null,
     private val liveUpdatesStore: LiveUpdatesStore? = null,
-    private val sreminderBridgeStore: SReminderBridgeStore? = null,
     private val cameraBridgeController: CameraBridgeController? = null,
     private val voiceRecorderBridge: VoiceRecorderBridge? = null,
 ) {
@@ -60,7 +57,6 @@ class BridgeEventProcessor(
             BridgeActions.WATCH_THEATER_MODE -> onWatchTheaterMode(context, intent)
             BridgeActions.WIFI_SYNC_RESULT -> onWifiSyncResult(intent)
             LiveBridgeContract.ACTION_LIVE_BRIDGE_STATUS -> onLiveBridgeStatus(intent)
-            SReminderBridgeContract.ACTION_STATUS_REPORT -> onSReminderStatus(intent)
             MediaBridgeContract.ACTION_CAMERA_COMMAND -> onCameraCommand(intent)
             MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED -> onRecorderFileReceived(intent)
             Intent.ACTION_SCREEN_ON -> onScreenInteractiveChanged(screenOn = true)
@@ -445,35 +441,6 @@ class BridgeEventProcessor(
         if (delivered && configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
             eventLogStore.add(
                 message = "实况桥接：$detail",
-                direction = SyncDirection.PHONE_TO_WATCH,
-                time = time,
-            )
-        }
-    }
-
-    private fun onSReminderStatus(intent: Intent) {
-        val time = intent.getLongExtra(SReminderBridgeContract.EXTRA_TIMESTAMP_MS, System.currentTimeMillis())
-        val watchConnected = intent.getBooleanExtra(SReminderBridgeContract.EXTRA_WATCH_CONNECTED, false)
-        val nodeName = intent.getStringExtra(SReminderBridgeContract.EXTRA_NODE_NAME)
-        val expressCount = intent.getIntExtra(SReminderBridgeContract.EXTRA_EXPRESS_COUNT, 0)
-        val trainCount = intent.getIntExtra(SReminderBridgeContract.EXTRA_TRAIN_COUNT, 0)
-        val flightCount = intent.getIntExtra(SReminderBridgeContract.EXTRA_FLIGHT_COUNT, 0)
-        val taxiCount = intent.getIntExtra(SReminderBridgeContract.EXTRA_TAXI_COUNT, 0)
-        val detail = intent.getStringExtra(SReminderBridgeContract.EXTRA_DETAIL)
-
-        sreminderBridgeStore?.updateFromHookReport(
-            watchConnected = watchConnected,
-            nodeName = nodeName,
-            expressCount = expressCount,
-            trainCount = trainCount,
-            flightCount = flightCount,
-            taxiCount = taxiCount,
-            detail = detail,
-            timestampMs = time,
-        )
-        if (configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
-            eventLogStore.add(
-                message = "生活助手：$detail",
                 direction = SyncDirection.PHONE_TO_WATCH,
                 time = time,
             )

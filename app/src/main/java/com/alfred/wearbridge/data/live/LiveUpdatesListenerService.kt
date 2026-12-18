@@ -15,7 +15,6 @@ import com.alfred.wearbridge.core.live.LiveUpdateBridgeGate
 import com.alfred.wearbridge.core.live.LiveUpdateClassifier
 import com.alfred.wearbridge.core.live.LiveUpdatePayload
 import com.alfred.wearbridge.core.live.RawNotificationInput
-import com.alfred.wearbridge.core.sreminder.HyperOsAssistantParser
 
 /**
  * Captures active Xiaomi HyperOS Focus Notifications (`miui.focus.*`) and Android 16/17 Promoted
@@ -36,16 +35,15 @@ class LiveUpdatesListenerService : NotificationListenerService() {
         container.liveUpdatesStore.updateListenerConnected(connected = true)
         Log.i(TAG, "LiveUpdatesListenerService connected")
 
-        val config = container.configRepository.currentSyncConfig()
-        if (!config.liveUpdatesBridgeEnabled) {
+        if (!container.configRepository.currentSyncConfig().liveUpdatesBridgeEnabled) {
             container.liveUpdatesStore.updateCapability(
                 capability = LiveBridgeCapability.DISABLED,
                 detail = "实况通知桥接开关已关闭",
             )
-            if (!config.sreminderBridgeEnabled) return
+            return
         }
 
-        // Seed currently active HyperOS Focus / Live Updates / Express / Trip cards when listener binds.
+        // Seed currently active HyperOS Focus / Live Updates when listener binds.
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         for (sbn in active) {
             processPosted(sbn)
@@ -84,21 +82,6 @@ class LiveUpdatesListenerService : NotificationListenerService() {
 
         val container = runCatching { WearBridgeApp.from(this) }.getOrNull() ?: return
         val config = container.configRepository.currentSyncConfig()
-        val input = toRawInput(sbn)
-        val nowMs = System.currentTimeMillis()
-
-        // 1. Feed structured HyperOS express/train/flight/taxi cards into Samsung Assistant CN.
-        if (config.sreminderBridgeEnabled) {
-            try {
-                HyperOsAssistantParser.parse(input, nowMs)?.let { entry ->
-                    container.sreminderBridgeStore.upsertAndDispatch(entry)
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "parse/dispatch SReminder card failed", t)
-            }
-        }
-
-        // 2. Feed HyperOS Focus / Live Updates into Watch Now Bar.
         if (!config.liveUpdatesBridgeEnabled) {
             if (bridgeGate.activeCount() > 0) {
                 val keys = bridgeGate.activeKeys()
@@ -125,6 +108,8 @@ class LiveUpdatesListenerService : NotificationListenerService() {
             return
         }
 
+        val input = toRawInput(sbn)
+        val nowMs = System.currentTimeMillis()
         val payload = LiveUpdateClassifier.classify(
             input = input,
             nowMs = nowMs,

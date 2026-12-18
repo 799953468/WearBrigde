@@ -16,7 +16,6 @@ import com.alfred.wearbridge.hook.health.MiHealthSinkHook
 import com.alfred.wearbridge.hook.health.SHealthDumpHook
 import com.alfred.wearbridge.hook.live.WatchNowBarHook
 import com.alfred.wearbridge.hook.recorder.WatchVoiceRecorderHook
-import com.alfred.wearbridge.hook.sreminder.SReminderHook
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -91,10 +90,6 @@ class HookEntry : XposedModule() {
             PackageNames.MI_HEALTH -> {
                 safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
                 afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
-            }
-            PackageNames.SREMINDER -> {
-                safely("SReminder early") { SReminderHook.installEarly(target) }
-                afterAppCreate(target) { app -> SReminderHook.install(target, app) }
             }
         }
     }

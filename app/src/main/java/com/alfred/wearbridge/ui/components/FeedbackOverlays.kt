@@ -297,12 +297,6 @@ private val ScopeEntries = listOf(
         "后台无头接收并写入 21 类手表健康、运动与睡眠数据",
         false,
     ),
-    ScopeEntry(
-        "三星生活助手",
-        PackageNames.SREMINDER,
-        "解锁非三星与 GMS 限制，将 HyperOS 快递/取件码、高铁、航班与打车信息注入手表原生生活助手",
-        false,
-    ),
 )
 
 /** Bottom sheet listing all LSPosed scope packages with 1-tap copy actions. */

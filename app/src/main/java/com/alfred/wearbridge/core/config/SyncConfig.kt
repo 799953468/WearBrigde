@@ -101,8 +101,6 @@ data class SyncConfig(
     val cameraControllerEnabled: Boolean = false,
     /** Bridge Xiaomi HyperOS Focus Notifications / Live Updates to Galaxy Watch Now Bar. */
     val liveUpdatesBridgeEnabled: Boolean = true,
-    /** Unlock Samsung Assistant CN (`com.samsung.android.app.sreminder`) and inject HyperOS express/trip cards. */
-    val sreminderBridgeEnabled: Boolean = true,
 ) {
     /** True when at least one watch -> phone channel is enabled. */
     val anyWatchToPhone: Boolean
@@ -172,7 +170,6 @@ data class SyncConfig(
         .putBoolean(KEY_VOICE_RECORDER_MI_IMPORT, voiceRecorderMiImport)
         .putBoolean(KEY_CAMERA_CONTROLLER_ENABLED, cameraControllerEnabled)
         .putBoolean(KEY_LIVE_UPDATES_BRIDGE_ENABLED, liveUpdatesBridgeEnabled)
-        .putBoolean(KEY_SREMINDER_BRIDGE_ENABLED, sreminderBridgeEnabled)
 
     companion object {
         const val PREFS_NAME = "config"
@@ -216,7 +213,6 @@ data class SyncConfig(
         const val KEY_VOICE_RECORDER_MI_IMPORT = "voice_recorder_mi_import"
         const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
         const val KEY_LIVE_UPDATES_BRIDGE_ENABLED = "live_updates_bridge_enabled"
-        const val KEY_SREMINDER_BRIDGE_ENABLED = "sreminder_bridge_enabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -345,10 +341,6 @@ data class SyncConfig(
             liveUpdatesBridgeEnabled = prefs.getBoolean(
                 KEY_LIVE_UPDATES_BRIDGE_ENABLED,
                 DEFAULT.liveUpdatesBridgeEnabled,
-            ),
-            sreminderBridgeEnabled = prefs.getBoolean(
-                KEY_SREMINDER_BRIDGE_ENABLED,
-                DEFAULT.sreminderBridgeEnabled,
             ),
         )
     }
