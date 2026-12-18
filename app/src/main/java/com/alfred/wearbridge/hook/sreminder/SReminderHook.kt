@@ -6,9 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.sreminder.SReminderBridgeContract
 import com.alfred.wearbridge.core.sreminder.SReminderEntryCodec
@@ -70,6 +73,60 @@ internal object SReminderHook {
     private const val SYNC_ITEM_CLASS = "eo.b"
     private const val DEVICE_STATUS_MANAGER_CLASS =
         "com.samsung.android.app.sreminder.wearable.message.node.WearableDeviceStatusManager"
+    private const val SEM_VERSION_UTIL_CLASS =
+        "com.samsung.android.app.sreminder.common.util.y"
+    private const val AI_FEATURE_UTIL_CLASS = "bk.b"
+    private const val GOODLOCK_MINI_ASSISTANT_CLASS = "yl.a"
+    private const val SEM_SA_SYS_PROPS_CLASS =
+        "com.samsung.android.app.sreminder.se.widget.SemSASystemProperties"
+    private const val APP_ICON_UTIL_CLASS =
+        "com.samsung.android.app.sreminder.common.util.d"
+    private const val AUDIO_UTIL_CLASS =
+        "com.samsung.android.app.sreminder.common.util.g0"
+    private const val QR_UTIL_CLASS =
+        "com.samsung.android.qrcodescankit.utils.Util"
+    private const val LIFE_SERVICE_MANAGER_CLASS =
+        "com.samsung.android.reminder.service.lifeservice.b"
+    private const val SEC_CALENDAR_FEATURES_CLASS =
+        "com.samsung.android.calendar.secfeature.SECCalendarFeatures"
+    private const val CHN_SEC_CALENDAR_FEATURES_CLASS =
+        "com.samsung.android.calendar.secfeature.CHN_SECCalendarFeatures"
+    private const val BAIDU_WALK_HELPER_CLASS =
+        "com.samsung.android.app.sreminder.common.baidu.walk.a\$a"
+    private const val MY_PAGE_BADGE_HELPER_CLASS =
+        "com.samsung.android.app.sreminder.mypage.q"
+    private const val RECORD_NOTI_PERM_CLASS =
+        "com.samsung.android.app.sreminder.miniassistant.record.i"
+    private const val NFC_CAST_UTIL_CLASS =
+        "com.samsung.android.app.sreminder.nfc.cast.e"
+
+    private val hasSemPlatformInt: Boolean by lazy {
+        try {
+            Build.VERSION::class.java.getDeclaredField("SEM_PLATFORM_INT")
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private val hasSemFloatingFeature: Boolean by lazy {
+        runOrNull { Class.forName("com.samsung.android.feature.SemFloatingFeature") } != null
+    }
+
+    private val hasSemCscFeature: Boolean by lazy {
+        runOrNull { Class.forName("com.samsung.android.feature.SemCscFeature") } != null
+    }
+
+    private val hasSemSystemProperties: Boolean by lazy {
+        runOrNull { Class.forName("android.os.SemSystemProperties") } != null
+    }
+
+    private val hasSemWindowManager: Boolean by lazy {
+        runOrNull { Class.forName("com.samsung.android.view.SemWindowManager") } != null
+    }
+
+    @Volatile
+    private var cachedChnCalendarFeatures: Any? = null
 
     private val FEATURE_CLASS_MAP: Map<String, String> = linkedMapOf(
         SReminderBridgeContract.FEATURE_EXPRESS to
@@ -119,6 +176,7 @@ internal object SReminderHook {
         if (!earlyInstalled.compareAndSet(false, true)) return
 
         val cl = target.classLoader
+        hookNonSamsungCompatibility(cl)
         hookChinaCscSpoof(cl)
         hookGmsWearableAvailability(cl)
         hookActivationAndFeatureGates(cl)
@@ -155,6 +213,278 @@ internal object SReminderHook {
             )
         }
         HookLog.i("SReminderHook initialized in ${target.processName}")
+    }
+
+    /**
+     * Guards direct Samsung One UI / SEM framework references (`Build.VERSION.SEM_PLATFORM_INT`,
+     * `SemFloatingFeature`, `SemSystemProperties`, `SemWindowManager`, `sem*` APIs) that throw
+     * `NoSuchFieldError` / `NoClassDefFoundError` / `NoSuchMethodError` on non-Samsung ROMs such
+     * as HyperOS. Runs unconditionally whenever Samsung Assistant is in LSPosed scope so the app
+     * remains stable even when the bridge toggle is off.
+     */
+    private fun hookNonSamsungCompatibility(cl: ClassLoader) {
+        // 1. common.util.y: b() & c() read Build.VERSION.SEM_PLATFORM_INT directly; d() calls
+        //    LayoutParams.semAddExtensionFlags() while only catching Exception (not Error).
+        Reflect.loadClassOrNull(SEM_VERSION_UTIL_CLASS, cl)?.let { cls ->
+            if (!hasSemPlatformInt) {
+                for (methodName in listOf("b", "c")) {
+                    safely("hook common.util.y.$methodName() SEM_PLATFORM_INT guard") {
+                        val method = Reflect.findMatchingMethod(cls) { m ->
+                            m.name == methodName &&
+                                Modifier.isStatic(m.modifiers) &&
+                                m.parameterCount == 0 &&
+                                Reflect.isBooleanType(m.returnType)
+                        } ?: return@safely
+                        HookRuntime.hook(method).intercept { false }
+                    }
+                }
+            }
+            safely("hook common.util.y.d(LayoutParams) semAddExtensionFlags guard") {
+                val method = Reflect.findMethodExact(cls, "d", WindowManager.LayoutParams::class.java)
+                HookRuntime.hook(method).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (e: LinkageError) {
+                        HookLog.i("SReminderHook: suppressed LinkageError in common.util.y.d: ${e.message}")
+                        null
+                    }
+                }
+            }
+        }
+
+        // 2. bk.b (AI / TranslationAssistant feature checks): calls y.b() and SemFloatingFeature.
+        if (!hasSemPlatformInt || !hasSemFloatingFeature) {
+            Reflect.loadClassOrNull(AI_FEATURE_UTIL_CLASS, cl)?.let { cls ->
+                for (methodName in listOf("b", "c", "d")) {
+                    safely("hook bk.b.$methodName() SemFloatingFeature guard") {
+                        val method = Reflect.findMatchingMethod(cls) { m ->
+                            m.name == methodName &&
+                                Modifier.isStatic(m.modifiers) &&
+                                m.parameterCount == 0 &&
+                                Reflect.isBooleanType(m.returnType)
+                        } ?: return@safely
+                        HookRuntime.hook(method).intercept { false }
+                    }
+                }
+            }
+        }
+
+        // 3. yl.a.h() (GoodLock mini assistant check): reads Build.VERSION.SEM_PLATFORM_INT directly.
+        if (!hasSemPlatformInt) {
+            Reflect.loadClassOrNull(GOODLOCK_MINI_ASSISTANT_CLASS, cl)?.let { cls ->
+                safely("hook yl.a.h() SEM_PLATFORM_INT guard") {
+                    val method = Reflect.findMatchingMethod(cls) { m ->
+                        m.name == "h" &&
+                            Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 0 &&
+                            Reflect.isBooleanType(m.returnType)
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept { false }
+                }
+            }
+        }
+
+        // 4. SemSASystemProperties.get(String): fallback to android.os.SystemProperties when absent.
+        if (!hasSemSystemProperties) {
+            Reflect.loadClassOrNull(SEM_SA_SYS_PROPS_CLASS, cl)?.let { cls ->
+                safely("hook SemSASystemProperties.get(String)") {
+                    val method = Reflect.findMethodExact(cls, "get", String::class.java)
+                    HookRuntime.hook(method).intercept { chain ->
+                        val key = chain.args.getOrNull(0) as? String ?: return@intercept ""
+                        readSystemPropertyFallback(key)
+                    }
+                }
+            }
+        }
+
+        // 5. common.util.d.a(PackageManager, String): catches Exception only, misses NoSuchMethodError
+        //    on PackageManager.semGetApplicationIconForIconTray.
+        Reflect.loadClassOrNull(APP_ICON_UTIL_CLASS, cl)?.let { cls ->
+            safely("hook common.util.d.a(PackageManager, String)") {
+                val method = Reflect.findMethodExact(
+                    cls,
+                    "a",
+                    PackageManager::class.java,
+                    String::class.java,
+                )
+                HookRuntime.hook(method).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (_: LinkageError) {
+                        val pm = chain.args.getOrNull(0) as? PackageManager
+                        val pkg = chain.args.getOrNull(1) as? String
+                        if (pm != null && pkg != null) runOrNull { pm.getApplicationIcon(pkg) } else null
+                    }
+                }
+            }
+        }
+
+        // 6. common.util.g0.a(Context): catches NoSuchMethodException (not Error) on semGetRingerModeInternal.
+        Reflect.loadClassOrNull(AUDIO_UTIL_CLASS, cl)?.let { cls ->
+            safely("hook common.util.g0.a(Context)") {
+                val method = Reflect.findMethodExact(cls, "a", Context::class.java)
+                HookRuntime.hook(method).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (_: LinkageError) {
+                        val ctx = chain.args.getOrNull(0) as? Context
+                        (ctx?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode ?: -1
+                    }
+                }
+            }
+        }
+
+        // 7. qrcodescankit.utils.Util: SemFloatingFeature / SemSystemProperties / SemWindowManager.
+        Reflect.loadClassOrNull(QR_UTIL_CLASS, cl)?.let { cls ->
+            val guards = listOf(
+                Triple("isDeviceForFoldable", !hasSemFloatingFeature, false),
+                Triple("isDeviceForTablet", !hasSemSystemProperties, false),
+                Triple("isFolded", !hasSemWindowManager, false),
+            )
+            for ((name, shouldGuard, fallback) in guards) {
+                if (!shouldGuard) continue
+                safely("hook qrcodescankit.Util.$name()") {
+                    val method = Reflect.findMatchingMethod(cls) { m ->
+                        m.name == name &&
+                            Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 0 &&
+                            Reflect.isBooleanType(m.returnType)
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept { fallback }
+                }
+            }
+        }
+
+        // 8. lifeservice.b.h(Context, LifeServiceInfo, boolean): directly accesses SemFloatingFeature
+        //    and Build.VERSION.SEM_PLATFORM_INT while loading the life service catalog.
+        if (!hasSemPlatformInt || !hasSemFloatingFeature) {
+            Reflect.loadClassOrNull(LIFE_SERVICE_MANAGER_CLASS, cl)?.let { cls ->
+                safely("hook lifeservice.b.h() LinkageError guard") {
+                    val method = Reflect.findMatchingMethod(cls) { m ->
+                        m.name == "h" &&
+                            !Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 3 &&
+                            m.parameterTypes[0] == Context::class.java &&
+                            Reflect.isBooleanType(m.parameterTypes[2])
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (e: LinkageError) {
+                            HookLog.i("SReminderHook: suppressed LinkageError in lifeservice.b.h: ${e.message}")
+                            null
+                        }
+                    }
+                }
+            }
+        }
+
+        // 9. SECCalendarFeatures.getInstance(): calls SemCscFeature directly; return CHN features on non-Samsung.
+        if (!hasSemCscFeature) {
+            Reflect.loadClassOrNull(SEC_CALENDAR_FEATURES_CLASS, cl)?.let { baseCls ->
+                safely("hook SECCalendarFeatures.getInstance()") {
+                    val method = Reflect.findMatchingMethod(baseCls) { m ->
+                        m.name == "getInstance" &&
+                            Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 0
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept {
+                        cachedChnCalendarFeatures ?: synchronized(this@SReminderHook) {
+                            cachedChnCalendarFeatures ?: (
+                                runOrNull {
+                                    Reflect.loadClassOrNull(CHN_SEC_CALENDAR_FEATURES_CLASS, cl)
+                                        ?.getDeclaredConstructor()
+                                        ?.apply { isAccessible = true }
+                                        ?.newInstance()
+                                } ?: runOrNull {
+                                    baseCls.getDeclaredConstructor()
+                                        .apply { isAccessible = true }
+                                        .newInstance()
+                                }
+                            ).also { instance ->
+                                cachedChnCalendarFeatures = instance
+                                if (instance != null) {
+                                    ignoreErrors { Reflect.setStaticObjectField(baseCls, "sInstance", instance) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 10. common.baidu.walk.a$a.b(): calls SemWindowManager.getInstance() directly.
+        if (!hasSemWindowManager) {
+            Reflect.loadClassOrNull(BAIDU_WALK_HELPER_CLASS, cl)?.let { cls ->
+                safely("hook baidu.walk.a\$a.b() SemWindowManager guard") {
+                    val method = Reflect.findMatchingMethod(cls) { m ->
+                        m.name == "b" &&
+                            Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 0 &&
+                            Reflect.isBooleanType(m.returnType)
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept { false }
+                }
+            }
+        }
+
+        // 11. mypage.q.b(): references dk.a whose <clinit> calls SemSystemProperties.get() directly.
+        if (!hasSemSystemProperties) {
+            Reflect.loadClassOrNull(MY_PAGE_BADGE_HELPER_CLASS, cl)?.let { cls ->
+                safely("hook mypage.q.b() dk.a SemSystemProperties guard") {
+                    val method = Reflect.findMatchingMethod(cls) { m ->
+                        m.name == "b" &&
+                            !Modifier.isStatic(m.modifiers) &&
+                            m.parameterCount == 0
+                    } ?: return@safely
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (e: LinkageError) {
+                            HookLog.i("SReminderHook: suppressed LinkageError in mypage.q.b: ${e.message}")
+                            null
+                        }
+                    }
+                }
+            }
+        }
+
+        // 12. miniassistant.record.i.c(Context): calls PackageManager.semGetPermissionFlags().
+        Reflect.loadClassOrNull(RECORD_NOTI_PERM_CLASS, cl)?.let { cls ->
+            safely("hook miniassistant.record.i.c(Context) semGetPermissionFlags guard") {
+                val method = Reflect.findMethodExact(cls, "c", Context::class.java)
+                HookRuntime.hook(method).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (_: LinkageError) {
+                        true
+                    }
+                }
+            }
+        }
+
+        // 13. nfc.cast.e.b/c(Context): catches Exception only, misses LinkageError on SemDesktopModeManager / semGetWifiDisplayStatus.
+        Reflect.loadClassOrNull(NFC_CAST_UTIL_CLASS, cl)?.let { cls ->
+            for (methodName in listOf("b", "c")) {
+                safely("hook nfc.cast.e.$methodName(Context)") {
+                    val method = Reflect.findMethodExact(cls, methodName, Context::class.java)
+                    HookRuntime.hook(method).intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (_: LinkageError) {
+                            false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readSystemPropertyFallback(key: String): String {
+        return runOrNull {
+            val cls = Class.forName("android.os.SystemProperties")
+            Reflect.callStaticMethod(cls, "get", key, "") as? String
+        } ?: ""
     }
 
     private fun hookChinaCscSpoof(cl: ClassLoader) {
