@@ -7,22 +7,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** Notification recording preferences and quick fallback-path sleep simulation strip. */
+/** Event telemetry preferences and quick fallback-path sleep simulation strip. */
 @Composable
 fun SyncExtrasCard(
     config: SyncConfig,
@@ -33,24 +32,20 @@ fun SyncExtrasCard(
     val type = WearBridgeTheme.typography
 
     Column(modifier = modifier) {
-        SectionHeader(title = "通知与事件记录")
+        SectionHeader(title = "联动记录与提示")
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
             SwitchPreference(
-                title = "记录同步事件",
-                summary = "在概览页时间线与趋势图中追踪每次同步",
+                title = "记录联动事件",
+                summary = "在概览页时间线与趋势图中追踪每次状态联动",
                 checked = config.reportEvents,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = checked) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             SwitchPreference(
-                title = "同步时弹出提示",
+                title = "切换勿扰时弹出提示",
                 summary = "后台自动切换勿扰时在手机屏幕弹出 Toast",
                 checked = config.syncToast,
                 onCheckedChange = { checked ->
@@ -86,7 +81,7 @@ fun SyncExtrasCard(
             if (!config.syncEnabled) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "当前总开关已暂停，模拟睡眠事件将被忽略。",
+                    text = "当前勿扰联动总开关已暂停，模拟睡眠事件将被忽略。",
                     style = type.caption,
                     color = colors.warning,
                 )

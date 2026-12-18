@@ -85,7 +85,7 @@ fun EventTimelineCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "同步事件时间线",
+                text = "联动事件时间线",
                 style = type.cardTitle,
                 color = colors.inkPrimary,
             )
@@ -153,9 +153,9 @@ fun EventTimelineCard(
                 )
                 Text(
                     text = if (reportEventsEnabled) {
-                        "手表进入/退出睡眠、手机勿扰同步到手表后，记录会实时出现在这里。"
+                        "手表睡眠、勿扰切换或闹钟同步触发后，记录会实时出现在这里。"
                     } else {
-                        "当前已关闭「记录同步事件」，开启后可在此追踪每次同步。"
+                        "当前已关闭「记录同步事件」，开启后可在此追踪每次联动。"
                     },
                     style = type.cardSummary,
                     color = colors.inkSecondary,

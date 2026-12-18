@@ -44,6 +44,11 @@ data class WearBridgeTypography(
         lineHeight = 21.sp,
         fontWeight = FontWeight.SemiBold,
     ),
+    val tileTitle: TextStyle = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
     val cardSummary: TextStyle = TextStyle(
         fontSize = 12.5.sp,
         lineHeight = 17.5.sp,
@@ -62,6 +67,12 @@ data class WearBridgeTypography(
     val chip: TextStyle = TextStyle(
         fontSize = 12.sp,
         lineHeight = 15.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum",
+    ),
+    val microBadge: TextStyle = TextStyle(
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
         fontWeight = FontWeight.Medium,
         fontFeatureSettings = "tnum",
     ),

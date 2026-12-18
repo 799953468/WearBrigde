@@ -13,11 +13,15 @@ object WearBridgeTokens {
     val CardRadius = 22.dp
     val TileRadius = 16.dp
     val ChipRadius = 12.dp
+    val BadgeRadius = 11.dp
+    val MicroBadgeRadius = 7.dp
 
     val HeroShape = RoundedCornerShape(HeroRadius)
     val CardShape = RoundedCornerShape(CardRadius)
     val TileShape = RoundedCornerShape(TileRadius)
     val ChipShape = RoundedCornerShape(ChipRadius)
+    val BadgeShape = RoundedCornerShape(BadgeRadius)
+    val MicroBadgeShape = RoundedCornerShape(MicroBadgeRadius)
     val PillShape = CircleShape
 
     // Borders

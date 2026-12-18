@@ -38,7 +38,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * Visual 4-mode miniature UI swatch picker allowing 1-tap theme switching
- * right inside the System tab (no buried sub-page).
+ * right inside the System Environment tab.
  */
 @Composable
 fun ThemePickerCard(
@@ -52,6 +52,9 @@ fun ThemePickerCard(
         SectionHeader(
             title = "外观与主题",
             subtitle = "即刻预览浅色、星夜深色或壁纸莫奈取色",
+            badgeText = selected.label,
+            badgeContentColor = colors.primary,
+            badgeContainerColor = colors.primaryContainer,
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard(contentPadding = PaddingValues(14.dp)) {
@@ -68,13 +71,6 @@ fun ThemePickerCard(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "当前：${selected.label}",
-                style = WearBridgeTheme.typography.caption,
-                color = colors.inkTertiary,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
         }
     }
 }

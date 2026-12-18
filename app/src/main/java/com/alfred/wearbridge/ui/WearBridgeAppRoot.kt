@@ -54,9 +54,9 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Layers
+import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
 
 private enum class MainTab(
     val label: String,
@@ -64,9 +64,9 @@ private enum class MainTab(
     val icon: ImageVector,
 ) {
     DASHBOARD("概览", "WearBridge", MiuixIcons.GridView),
-    SYNC("同步", "同步规则", MiuixIcons.Tune),
-    EXTENSIONS("扩展", "扩展与健康", MiuixIcons.Layers),
-    SYSTEM("系统", "系统设置", MiuixIcons.Settings),
+    LINK("联动", "设备联动", MiuixIcons.Link),
+    ECOLOGY("生态", "健康与解锁", MiuixIcons.Layers),
+    SYSTEM("系统", "系统与守护", MiuixIcons.Settings),
 }
 
 /**
@@ -180,17 +180,23 @@ private fun MainShell(
 ) {
     val colors = WearBridgeTheme.colors
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var linkSegment by rememberSaveable { mutableIntStateOf(0) }
+    var ecologySegment by rememberSaveable { mutableIntStateOf(0) }
+    var systemSegment by rememberSaveable { mutableIntStateOf(0) }
     val current = MainTab.entries[selectedTab]
     val scrollBehaviors = List(MainTab.entries.size) { MiuixScrollBehavior() }
     val activeScroll = scrollBehaviors[selectedTab]
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
+    val systemHasAlert = needsAttention ||
+        state.update.available != null ||
+        state.keepAlive.frozenCount > 0
 
-    val destinations = remember(needsAttention, state.update.available) {
+    val destinations = remember(systemHasAlert) {
         MainTab.entries.map { tab ->
             NavDestination(
                 label = tab.label,
                 icon = tab.icon,
-                showBadge = (tab == MainTab.SYSTEM && (needsAttention || state.update.available != null)),
+                showBadge = (tab == MainTab.SYSTEM && systemHasAlert),
             )
         }
     }
@@ -200,7 +206,11 @@ private fun MainShell(
             if (current == MainTab.DASHBOARD) {
                 SmallTopAppBar(
                     title = current.title,
-                    subtitle = if (state.isModuleActive) "Galaxy Watch 桥接" else "",
+                    subtitle = when {
+                        !state.isChecked -> "正在检测手表套件…"
+                        state.isModuleActive -> "Galaxy Watch 全功能套件"
+                        else -> "模块待激活"
+                    },
                     actions = {
                         IconButton(onClick = onOpenSetup) {
                             Box {
@@ -250,24 +260,46 @@ private fun MainShell(
                 scrollBehavior = activeScroll,
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
-                onOpenSyncTab = { selectedTab = MainTab.SYNC.ordinal },
-                onOpenExtensionsTab = { selectedTab = MainTab.EXTENSIONS.ordinal },
+                onOpenDndSync = {
+                    linkSegment = 0
+                    selectedTab = MainTab.LINK.ordinal
+                },
+                onOpenAlarmSync = {
+                    linkSegment = 1
+                    selectedTab = MainTab.LINK.ordinal
+                },
+                onOpenUnlocks = {
+                    ecologySegment = 0
+                    selectedTab = MainTab.ECOLOGY.ordinal
+                },
+                onOpenHealthBridge = {
+                    ecologySegment = 1
+                    selectedTab = MainTab.ECOLOGY.ordinal
+                },
+                onOpenKeepAlive = {
+                    systemSegment = 1
+                    selectedTab = MainTab.SYSTEM.ordinal
+                },
                 onOpenReleaseNotes = onOpenReleaseNotes,
             )
 
-            MainTab.SYNC -> SyncRulesScreen(
+            MainTab.LINK -> SyncRulesScreen(
                 state = state,
                 contentPadding = padding,
                 scrollBehavior = activeScroll,
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
+                selectedSegment = linkSegment,
+                onSelectSegment = { linkSegment = it },
             )
 
-            MainTab.EXTENSIONS -> ExtensionsScreen(
+            MainTab.ECOLOGY -> ExtensionsScreen(
                 state = state,
                 contentPadding = padding,
                 scrollBehavior = activeScroll,
                 onAction = onAction,
+                selectedSegment = ecologySegment,
+                onSelectSegment = { ecologySegment = it },
             )
 
             MainTab.SYSTEM -> SystemScreen(
@@ -277,6 +309,8 @@ private fun MainShell(
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
                 onOpenReleaseNotes = onOpenReleaseNotes,
+                selectedSegment = systemSegment,
+                onSelectSegment = { systemSegment = it },
             )
         }
     }

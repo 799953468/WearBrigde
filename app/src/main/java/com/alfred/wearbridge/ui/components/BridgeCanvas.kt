@@ -55,9 +55,12 @@ fun BridgeSignalCanvas(
     watchToPhoneEnabled: Boolean,
     phoneToWatchEnabled: Boolean,
     modifier: Modifier = Modifier,
+    suiteChannelsActive: Boolean = false,
 ) {
     val colors = WearBridgeTheme.colors
-    val shouldPulse = state == BridgeVisualState.ACTIVE && (watchToPhoneEnabled || phoneToWatchEnabled)
+    val topActive = watchToPhoneEnabled || suiteChannelsActive
+    val bottomActive = phoneToWatchEnabled || suiteChannelsActive
+    val shouldPulse = state == BridgeVisualState.ACTIVE && (topActive || bottomActive)
     val phase = if (shouldPulse) {
         val transition = rememberInfiniteTransition(label = "bridge_pulse")
         val animated by transition.animateFloat(
@@ -150,11 +153,13 @@ fun BridgeSignalCanvas(
                     colors.danger.copy(alpha = 0.45f)
                 } else if (watchToPhoneEnabled) {
                     colors.watchToPhone
+                } else if (suiteChannelsActive) {
+                    colors.bridgeActive
                 } else {
                     colors.inkTertiary.copy(alpha = 0.35f)
                 },
-                dashed = dashed || !watchToPhoneEnabled,
-                pulsePhase = if (shouldPulse && watchToPhoneEnabled) phase else null,
+                dashed = dashed || !topActive,
+                pulsePhase = if (shouldPulse && topActive) phase else null,
                 pointRight = true,
             )
 
@@ -166,11 +171,13 @@ fun BridgeSignalCanvas(
                     colors.danger.copy(alpha = 0.35f)
                 } else if (phoneToWatchEnabled) {
                     colors.phoneToWatch
+                } else if (suiteChannelsActive) {
+                    colors.primary
                 } else {
                     colors.inkTertiary.copy(alpha = 0.35f)
                 },
-                dashed = dashed || !phoneToWatchEnabled,
-                pulsePhase = if (shouldPulse && phoneToWatchEnabled) (phase + 0.5f) % 1f else null,
+                dashed = dashed || !bottomActive,
+                pulsePhase = if (shouldPulse && bottomActive) (phase + 0.5f) % 1f else null,
                 pointRight = false,
             )
 

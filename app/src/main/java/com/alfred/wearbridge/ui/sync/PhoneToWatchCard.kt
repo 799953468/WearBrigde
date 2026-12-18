@@ -10,13 +10,13 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -53,11 +53,7 @@ fun PhoneToWatchCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(phoneDndToWatch = checked) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             ChoiceChipsRow(
                 title = "回写回声过滤时长",
                 summary = if (config.suppressWindowMs <= 0L) {

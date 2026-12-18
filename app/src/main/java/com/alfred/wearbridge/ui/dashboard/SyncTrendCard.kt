@@ -67,7 +67,7 @@ fun SyncTrendCard(
         ) {
             Column {
                 Text(
-                    text = "近 7 天同步趋势",
+                    text = "近 7 天联动趋势",
                     style = type.cardTitle,
                     color = colors.inkPrimary,
                 )

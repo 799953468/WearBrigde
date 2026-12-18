@@ -4,7 +4,7 @@ import android.app.NotificationManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.BridgeSignalCanvas
 import com.alfred.wearbridge.ui.components.BridgeVisualState
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -23,19 +26,20 @@ import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Ok
 
 /**
- * Live Watch ↔ Phone Bridge Hero card displaying:
- * - Precision animated signal canvas reflecting watch sleep/DND and phone DND in real time
- * - Node state pills for Watch (left) and Phone (right)
- * - Footer bar with clickable module readiness badge + inline master sync toggle
+ * Full-suite Galaxy Watch ↔ Android Phone Hero Cockpit card displaying:
+ * - Overall suite readiness (module API, watch plugin version, enabled pillar count out of 5)
+ * - Live animated Watch ↔ Phone signal canvas reflecting active bridge channels
+ * - Real-time node pills (Watch sleep/DND, Phone DND, Keep-Alive/Root state)
+ * - Footer telemetry strip with today's sync count and 1-tap environment check CTA
  */
 @Composable
 fun BridgeHeroCard(
     state: AppUiState,
-    onToggleSync: (Boolean) -> Unit,
     onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -44,47 +48,61 @@ fun BridgeHeroCard(
     val report = state.environment.report
     val status = state.syncStatus
     val config = state.config
+    val ka = state.keepAlive
+
+    val dndPillarActive = config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch)
+    val alarmPillarActive = config.alarmSync
+    val healthPillarActive = config.miHealthSync
+    val unlockPillarActive = state.enabledUnlockCount > 0
+    val keepAlivePillarActive = ka.config.enabled && state.isRootGranted
+    val activePillars = listOf(
+        dndPillarActive,
+        alarmPillarActive,
+        healthPillarActive,
+        unlockPillarActive,
+        keepAlivePillarActive,
+    ).count { it }
 
     val visualState = when {
         !state.isChecked -> BridgeVisualState.CHECKING
         !state.isModuleActive || !report.requiredOk -> BridgeVisualState.INACTIVE
-        !config.syncEnabled -> BridgeVisualState.PAUSED
+        activePillars == 0 -> BridgeVisualState.PAUSED
         else -> BridgeVisualState.ACTIVE
     }
 
     val (headline, subtitle, badgeColor, badgeBg) = when (visualState) {
         BridgeVisualState.CHECKING -> Quadruple(
-            "正在检测桥接状态",
-            "读取框架激活、插件版本与勿扰通道…",
+            "正在检测手表套件",
+            "读取框架激活、手表插件与系统权限…",
             colors.inkSecondary,
             colors.well,
         )
         BridgeVisualState.INACTIVE -> if (!state.isModuleActive) {
             Quadruple(
                 "模块未激活",
-                "在 LSPosed 启用模块并重启手机，点按检查详情",
+                "在 LSPosed 启用模块并重启手机，点按查看详情",
                 colors.danger,
                 colors.dangerContainer,
             )
         } else {
             Quadruple(
-                "权限待配置",
-                "有必需的权限或插件尚未就绪，点按前往修复",
+                "环境待完善",
+                "必需权限或手表插件尚未就绪，点按前往修复",
                 colors.warning,
                 colors.warningContainer,
             )
         }
         BridgeVisualState.PAUSED -> Quadruple(
-            "自动同步已暂停",
-            "Hook 正常运行中 · 手动开关勿扰不受影响",
+            "功能均已暂停",
+            "核心框架正常 · 可在下方能力矩阵按需开启",
             colors.warning,
             colors.warningContainer,
         )
         BridgeVisualState.ACTIVE -> {
             val ver = report.pluginVersion ?: status.pluginVersion ?: "未知"
             Quadruple(
-                "桥接工作中",
-                "libxposed API ${report.moduleApi} · 插件 $ver",
+                "全功能桥接就绪",
+                "API ${report.moduleApi} · 插件 $ver · 已启用 $activePillars/5 项能力",
                 colors.bridgeActive,
                 colors.bridgeActiveContainer,
             )
@@ -100,124 +118,155 @@ fun BridgeHeroCard(
         watchSleeping -> "手表 · 睡眠中"
         watchDndOn -> "手表 · 勿扰开"
         status.watchBedtimeState == false || status.watchDndState == false -> "手表 · 清醒"
-        else -> "手表 · 等待信号"
+        else -> "手表 · 待机"
     }
     val phoneLabel = "手机 · ${dndFilterShortLabel(report.dndFilter)}"
+
+    val (guardLabel, guardFg, guardBg) = when {
+        !state.isRootGranted -> Triple("无 Root", colors.inkTertiary, colors.well)
+        ka.frozenCount > 0 -> Triple("保活 · ${ka.frozenCount} 冻结", colors.warning, colors.warningContainer)
+        ka.config.enabled && ka.totalCount > 0 -> Triple(
+            "保活 · ${ka.runningCount}/${ka.totalCount}",
+            colors.bridgeActive,
+            colors.bridgeActiveContainer,
+        )
+        ka.config.enabled -> Triple("保活 · 已开启", colors.bridgeActive, colors.bridgeActiveContainer)
+        else -> Triple("Root 已就绪", colors.primary, colors.primaryContainer)
+    }
+
+    val washTint = when (visualState) {
+        BridgeVisualState.ACTIVE -> colors.bridgeActive
+        BridgeVisualState.INACTIVE -> if (!state.isModuleActive) colors.danger else colors.warning
+        BridgeVisualState.PAUSED -> colors.warning
+        BridgeVisualState.CHECKING -> colors.primary
+    }
+    val washAlpha = if (colors.isDark) 0.14f else 0.08f
 
     SurfaceCard(
         modifier = modifier,
         cornerRadius = WearBridgeTokens.HeroRadius,
         borderColor = when (visualState) {
             BridgeVisualState.ACTIVE -> colors.bridgeActive.copy(alpha = if (colors.isDark) 0.35f else 0.25f)
-            BridgeVisualState.INACTIVE -> colors.danger.copy(alpha = 0.35f)
+            BridgeVisualState.INACTIVE -> washTint.copy(alpha = 0.35f)
             else -> colors.cardBorder
         },
-        contentPadding = PaddingValues(18.dp),
         onClick = onOpenSetup,
     ) {
-        // Top status headline & readiness badge
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = headline,
-                    style = type.heroTitle,
-                    color = colors.inkPrimary,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = type.cardSummary,
-                    color = colors.inkSecondary,
-                )
-            }
-            StatusPill(
-                text = when (visualState) {
-                    BridgeVisualState.ACTIVE -> "运行中"
-                    BridgeVisualState.PAUSED -> "已暂停"
-                    BridgeVisualState.INACTIVE -> "需处理"
-                    BridgeVisualState.CHECKING -> "检查中"
-                },
-                contentColor = badgeColor,
-                containerColor = badgeBg,
-                dotColor = badgeColor,
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Bespoke Watch ↔ Phone live connection canvas
-        BridgeSignalCanvas(
-            state = visualState,
-            watchSleeping = watchSleeping,
-            watchDndOn = watchDndOn,
-            phoneDndOn = phoneDndOn,
-            watchToPhoneEnabled = config.anyWatchToPhone,
-            phoneToWatchEnabled = config.phoneDndToWatch,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(98.dp)
-                .clip(WearBridgeTokens.TileShape)
-                .background(colors.well.copy(alpha = if (colors.isDark) 0.72f else 0.55f)),
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        // Live node readouts aligned directly beneath watch & phone nodes
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StatusPill(
-                text = watchLabel,
-                contentColor = if (watchSleeping) colors.watchToPhone else colors.inkSecondary,
-                containerColor = if (watchSleeping) colors.watchToPhoneContainer else colors.well,
-            )
-            StatusPill(
-                text = phoneLabel,
-                contentColor = if (phoneDndOn) colors.phoneToWatch else colors.inkSecondary,
-                containerColor = if (phoneDndOn) colors.phoneToWatchContainer else colors.well,
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-        Spacer(Modifier.height(12.dp))
-
-        // Inline master sync switch strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = "自动勿扰同步",
-                    style = type.cardTitle,
-                    color = colors.inkPrimary,
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(washTint.copy(alpha = washAlpha), Color.Transparent),
+                    ),
                 )
-                Text(
-                    text = if (config.syncEnabled) {
-                        val dirs = buildList {
-                            if (config.anyWatchToPhone) add("手表 → 手机")
-                            if (config.phoneDndToWatch) add("手机 → 手表")
-                        }
-                        if (dirs.isEmpty()) "所有同步方向已关闭" else dirs.joinToString(" · ")
-                    } else {
-                        "已暂停所有自动同步"
+                .padding(18.dp),
+        ) {
+            // Top status headline & readiness badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = headline,
+                        style = type.heroTitle,
+                        color = colors.inkPrimary,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = subtitle,
+                        style = type.cardSummary,
+                        color = colors.inkSecondary,
+                    )
+                }
+                StatusPill(
+                    text = when (visualState) {
+                        BridgeVisualState.ACTIVE -> "运行中"
+                        BridgeVisualState.PAUSED -> "已暂停"
+                        BridgeVisualState.INACTIVE -> "需处理"
+                        BridgeVisualState.CHECKING -> "检查中"
                     },
-                    style = type.caption,
-                    color = colors.inkSecondary,
+                    contentColor = badgeColor,
+                    containerColor = badgeBg,
+                    dotColor = badgeColor,
                 )
             }
-            Switch(
-                checked = config.syncEnabled,
-                onCheckedChange = onToggleSync,
+
+            Spacer(Modifier.height(14.dp))
+
+            // Bespoke Watch ↔ Phone live connection canvas
+            BridgeSignalCanvas(
+                state = visualState,
+                watchSleeping = watchSleeping,
+                watchDndOn = watchDndOn,
+                phoneDndOn = phoneDndOn,
+                watchToPhoneEnabled = config.syncEnabled && config.anyWatchToPhone,
+                phoneToWatchEnabled = config.syncEnabled && config.phoneDndToWatch,
+                suiteChannelsActive = alarmPillarActive || healthPillarActive || unlockPillarActive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(94.dp)
+                    .clip(WearBridgeTokens.TileShape)
+                    .background(colors.well.copy(alpha = if (colors.isDark) 0.72f else 0.55f)),
             )
+
+            Spacer(Modifier.height(10.dp))
+
+            // Live device & guard readouts
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    text = watchLabel,
+                    contentColor = if (watchSleeping) colors.watchToPhone else colors.inkSecondary,
+                    containerColor = if (watchSleeping) colors.watchToPhoneContainer else colors.well,
+                )
+                StatusPill(
+                    text = phoneLabel,
+                    contentColor = if (phoneDndOn) colors.phoneToWatch else colors.inkSecondary,
+                    containerColor = if (phoneDndOn) colors.phoneToWatchContainer else colors.well,
+                )
+                StatusPill(
+                    text = guardLabel,
+                    contentColor = guardFg,
+                    containerColor = guardBg,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+            Spacer(Modifier.height(12.dp))
+
+            // Bottom telemetry summary + quick environment wizard entry
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "今日联动 ${status.todayTotalCount} 次",
+                        style = type.cardTitle,
+                        color = colors.inkPrimary,
+                    )
+                    Text(
+                        text = "手表→手机 ${status.w2pCount} · 手机→手表 ${status.p2wCount}",
+                        style = type.caption,
+                        color = colors.inkSecondary,
+                    )
+                }
+                ActionChip(
+                    text = if (state.isChecked && !report.requiredOk) "去修复" else "环境检查",
+                    icon = MiuixIcons.Ok,
+                    prominent = state.isChecked && !report.requiredOk,
+                    accentColor = if (state.isChecked && !report.requiredOk) colors.warning else colors.primary,
+                    onClick = onOpenSetup,
+                )
+            }
         }
     }
 }

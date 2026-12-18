@@ -12,24 +12,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * About WearBridge card: sculpted brand emblem, build metadata, update checker,
- * LSPosed scope reference sheet trigger, and GitHub repository link.
+ * 7-package LSPosed scope reference sheet trigger, and GitHub repository link.
  */
 @Composable
 fun AboutUpdateCard(
@@ -62,8 +63,11 @@ fun AboutUpdateCard(
                     ) {
                         Text(
                             text = "WearBridge",
+                            modifier = Modifier.weight(1f, fill = false),
                             style = type.cardTitle,
                             color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         StatusPill(
                             text = if (state.isModuleActive) {
@@ -79,6 +83,12 @@ fun AboutUpdateCard(
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
+                        text = "Galaxy Watch 全功能桥接套件",
+                        style = type.caption,
+                        color = colors.inkSecondary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
                         text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${PackageNames.MODULE}",
                         style = type.monoMeta,
                         color = colors.inkTertiary,
@@ -86,7 +96,7 @@ fun AboutUpdateCard(
                 }
             }
 
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+            CardDivider()
 
             ArrowPreference(
                 title = "检查更新",
@@ -115,15 +125,15 @@ fun AboutUpdateCard(
                 },
             )
 
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+            CardDivider()
 
             ArrowPreference(
                 title = "LSPosed 作用域清单",
-                summary = "查看 5 个目标包名与功能说明（支持一键复制）",
+                summary = "查看 7 个目标包名与功能说明（支持一键复制）",
                 onClick = onOpenScopeSheet,
             )
 
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+            CardDivider()
 
             ArrowPreference(
                 title = "GitHub 仓库",

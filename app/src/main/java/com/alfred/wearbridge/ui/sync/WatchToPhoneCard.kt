@@ -3,19 +3,18 @@ package com.alfred.wearbridge.ui.sync
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.DndLevel
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private val DndLevelOptions = DndLevel.entries.map { ChoiceOption(it, it.label) }
@@ -56,11 +55,7 @@ fun WatchToPhoneCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(sleepToDnd = checked) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             SwitchPreference(
                 title = "手表勿扰同步到手机",
                 summary = "在手表上手动开关勿扰时，手机跟随切换",
@@ -69,11 +64,7 @@ fun WatchToPhoneCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(watchDndToDnd = checked) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             ChoiceChipsRow(
                 title = "手机勿扰级别",
                 summary = "同步开启时手机进入的勿扰强度",
@@ -85,11 +76,7 @@ fun WatchToPhoneCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(dndLevel = level) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             ChoiceChipsRow(
                 title = "退出防抖延迟",
                 summary = "手表退出睡眠后稍作等待再关闭勿扰，避免状态抖动闪断",
@@ -101,11 +88,7 @@ fun WatchToPhoneCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(offDelayMs = ms) })
                 },
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                thickness = 0.5.dp,
-                color = colors.divider,
-            )
+            CardDivider()
             SwitchPreference(
                 title = "只关闭本模块开启的勿扰",
                 summary = if (config.onlyRestoreOwn) {

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -123,7 +124,9 @@ fun FloatingNavCapsule(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = dest.label,
-                        style = WearBridgeTheme.typography.caption,
+                        style = WearBridgeTheme.typography.caption.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
                         color = contentTint,
                         maxLines = 1,
                     )

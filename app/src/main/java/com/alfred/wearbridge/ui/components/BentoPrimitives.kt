@@ -22,8 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,7 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -110,8 +114,11 @@ fun SectionHeader(
             ) {
                 Text(
                     text = title,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = type.sectionHeader,
                     color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (badgeText != null) {
                     StatusPill(
@@ -199,7 +206,11 @@ fun ActionChip(
         prominent -> accentColor
         else -> accentColor.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
     }
-    val contentColor = if (prominent) colors.onPrimary else accentColor
+    val contentColor = if (prominent) {
+        if (accentColor.luminance() > 0.45f) Color(0xFF06132B) else Color.White
+    } else {
+        accentColor
+    }
     val borderColor = if (prominent) Color.Transparent else accentColor.copy(alpha = 0.25f)
 
     Row(
@@ -228,65 +239,6 @@ fun ActionChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-/**
- * Compact Bento KPI tile displaying a headline metric, label, and optional micro-detail.
- */
-@Composable
-fun MetricTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    accentColor: Color = WearBridgeTheme.colors.primary,
-    onClick: (() -> Unit)? = null,
-) {
-    val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
-
-    SurfaceCard(
-        modifier = modifier,
-        cornerRadius = WearBridgeTokens.TileRadius,
-        contentPadding = PaddingValues(WearBridgeTokens.TilePadding),
-        onClick = onClick,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .background(accentColor, CircleShape),
-            )
-            Text(
-                text = label,
-                style = type.label,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = value,
-            style = type.metricCompact,
-            color = colors.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (detail != null) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = detail,
-                style = type.caption,
-                color = colors.inkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -350,6 +302,261 @@ fun InlineCallout(
                 enabled = actionEnabled,
                 accentColor = accent,
             )
+        }
+    }
+}
+
+/** Standard inset hairline divider used between preference rows inside a [SurfaceCard]. */
+@Composable
+fun CardDivider(
+    modifier: Modifier = Modifier,
+    inset: Dp = 16.dp,
+) {
+    HorizontalDivider(
+        modifier = modifier.padding(horizontal = inset),
+        thickness = 0.5.dp,
+        color = WearBridgeTheme.colors.divider,
+    )
+}
+
+/** Rounded-square pillar icon container with subtle tonal tint. */
+@Composable
+fun IconBadge(
+    icon: ImageVector,
+    contentColor: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    iconSize: Dp = 18.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(WearBridgeTokens.BadgeShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
+            tint = contentColor,
+        )
+    }
+}
+
+/** Ultra-compact badge for process telemetry flags (e.g. Doze, standby bucket, OOM adj). */
+@Composable
+fun MicroBadge(
+    text: String,
+    contentColor: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(WearBridgeTokens.MicroBadgeShape)
+            .background(containerColor)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            style = WearBridgeTheme.typography.microBadge,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Interactive Bento capability tile for the 5-pillar Galaxy Watch suite on the Dashboard.
+ */
+@Composable
+fun CapabilityTile(
+    title: String,
+    value: String,
+    detail: String,
+    icon: ImageVector,
+    accentColor: Color,
+    accentContainer: Color,
+    statusText: String,
+    statusActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    statusWarning: Boolean = false,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    val pillFg = when {
+        statusWarning -> colors.warning
+        statusActive -> accentColor
+        else -> colors.inkTertiary
+    }
+    val pillBg = when {
+        statusWarning -> colors.warningContainer
+        statusActive -> accentContainer
+        else -> colors.well
+    }
+    val border = when {
+        statusWarning -> colors.warning.copy(alpha = 0.32f)
+        statusActive -> accentColor.copy(alpha = if (colors.isDark) 0.28f else 0.20f)
+        else -> colors.cardBorder
+    }
+
+    SurfaceCard(
+        modifier = modifier,
+        cornerRadius = WearBridgeTokens.TileRadius,
+        borderColor = border,
+        contentPadding = PaddingValues(WearBridgeTokens.TilePadding),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            IconBadge(
+                icon = icon,
+                contentColor = if (statusActive || statusWarning) accentColor else colors.inkTertiary,
+                containerColor = if (statusActive || statusWarning) accentContainer else colors.well,
+                size = 34.dp,
+                iconSize = 18.dp,
+            )
+            Spacer(Modifier.weight(1f))
+            StatusPill(
+                text = statusText,
+                contentColor = pillFg,
+                containerColor = pillBg,
+                dotColor = if (statusActive || statusWarning) pillFg else null,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = title,
+            style = type.tileTitle,
+            color = colors.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            style = type.label.copy(fontWeight = FontWeight.SemiBold),
+            color = if (statusActive) accentColor else colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = detail,
+            style = type.caption,
+            color = colors.inkTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Cohesive top overview/studio banner card used across feature tabs (DND, Alarm, Unlocks,
+ * Health Bridge, System Environment, and Root Keep-Alive).
+ */
+@Composable
+fun PillarHeaderCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    accentContainer: Color,
+    modifier: Modifier = Modifier,
+    badgeText: String? = null,
+    badgeContentColor: Color = accentColor,
+    badgeContainerColor: Color = accentContainer,
+    badgeDotColor: Color? = null,
+    borderActive: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val washAlpha = if (colors.isDark) 0.14f else 0.08f
+    val border = if (borderActive) {
+        accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
+    } else {
+        colors.cardBorder
+    }
+
+    SurfaceCard(
+        modifier = modifier,
+        cornerRadius = WearBridgeTokens.CardRadius,
+        borderColor = border,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (borderActive) washAlpha else 0f),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
+                .padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                IconBadge(
+                    icon = icon,
+                    contentColor = accentColor,
+                    containerColor = accentContainer,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = type.cardTitle,
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (badgeText != null && trailing == null) {
+                            StatusPill(
+                                text = badgeText,
+                                contentColor = badgeContentColor,
+                                containerColor = badgeContainerColor,
+                                dotColor = badgeDotColor,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = type.cardSummary,
+                        color = colors.inkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (trailing != null) {
+                    trailing()
+                }
+            }
+            if (footer != null) {
+                Spacer(Modifier.height(12.dp))
+                footer()
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -30,8 +32,10 @@ import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -40,7 +44,6 @@ import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -159,42 +162,67 @@ fun SetupScreen(
             item(key = "welcome_hero") {
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.HeroRadius,
-                    contentPadding = PaddingValues(18.dp),
+                    borderColor = colors.primary.copy(alpha = if (colors.isDark) 0.30f else 0.22f),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        WatchMoonEmblem(size = 54.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "WearBridge",
-                                    style = type.heroTitle,
-                                    color = colors.inkPrimary,
-                                )
-                                if (report.isChecked) {
-                                    StatusPill(
-                                        text = "${report.readyCount}/${report.totalCount} 通过",
-                                        contentColor = if (report.allOk) colors.bridgeActive else colors.primary,
-                                        containerColor = if (report.allOk) {
-                                            colors.bridgeActiveContainer
-                                        } else {
-                                            colors.primaryContainer
-                                        },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "让 Galaxy Watch 在非三星手机上实现双向勿扰/睡眠同步与健康桥接。点按未通过项即可直接处理。",
-                                style = type.cardSummary,
-                                color = colors.inkSecondary,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
+                                        Color.Transparent,
+                                    ),
+                                ),
                             )
+                            .padding(18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            WatchMoonEmblem(size = 54.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "WearBridge",
+                                        style = type.heroTitle,
+                                        color = colors.inkPrimary,
+                                    )
+                                    if (report.isChecked) {
+                                        StatusPill(
+                                            text = "${report.readyCount}/${report.totalCount} 通过",
+                                            contentColor = if (report.allOk) colors.bridgeActive else colors.primary,
+                                            containerColor = if (report.allOk) {
+                                                colors.bridgeActiveContainer
+                                            } else {
+                                                colors.primaryContainer
+                                            },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "为非三星安卓手机补全 Galaxy Watch 全套能力。点按未通过项即可直接配置或授权。",
+                                    style = type.cardSummary,
+                                    color = colors.inkSecondary,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MicroBadge("勿扰与睡眠", colors.watchToPhone, colors.watchToPhoneContainer)
+                            MicroBadge("闹钟同步", colors.phoneToWatch, colors.phoneToWatchContainer)
+                            MicroBadge("健康桥接", colors.healthAccent, colors.healthAccentContainer)
+                            MicroBadge("生态解锁", colors.unlockAccent, colors.unlockAccentContainer)
+                            MicroBadge("Root 保活", colors.bridgeActive, colors.bridgeActiveContainer)
                         }
                     }
                 }
@@ -249,7 +277,7 @@ fun SetupScreen(
 
             item(key = "scope_hint") {
                 InlineCallout(
-                    text = "LSPosed 作用域至少勾选 ${report.pluginPackage}；扩展功能还需勾选三星健康 / 健康监测器 / 智能卡 / 小米运动健康，修改后请重启手机。",
+                    text = "LSPosed 作用域必需勾选 ${report.pluginPackage}；按需勾选系统时钟 (${PackageNames.DESKCLOCK})、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )
@@ -296,7 +324,7 @@ private fun CheckGroupCard(
         SurfaceCard {
             items.forEachIndexed { index, item ->
                 if (index > 0) {
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                    CardDivider()
                 }
                 val ok = report[item]
                 val rootMissing = item.needsRoot && report[CheckItem.ROOT] != true

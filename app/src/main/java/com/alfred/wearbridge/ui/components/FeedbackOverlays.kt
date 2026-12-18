@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -241,12 +242,13 @@ private data class ScopeEntry(
 )
 
 private val ScopeEntries = listOf(
-    ScopeEntry("Galaxy Watch 插件 (Watch8+)", PackageNames.PLUGIN, "双向勿扰/睡眠同步、厂商伪装、穿戴设备/地区解锁", true),
-    ScopeEntry("Galaxy Watch7 插件", PackageNames.PLUGIN_WATCH7, "Watch7 双向勿扰/睡眠同步、厂商伪装、穿戴设备/地区解锁", true),
-    ScopeEntry("三星健康", PackageNames.SHEALTH, "中国区账号限制解锁、手表健康数据导出", false),
-    ScopeEntry("三星健康监测器", PackageNames.SHM, "ECG/血压地区解锁", false),
-    ScopeEntry("三星智能卡 (Gear)", PackageNames.SPAY_GEAR, "设备解锁、跳过更新检测与账号验证", false),
-    ScopeEntry("小米运动健康", PackageNames.MI_HEALTH, "接收并写入手表健康数据", false),
+    ScopeEntry("Galaxy Watch 插件 (Watch8+)", PackageNames.PLUGIN, "双向勿扰/睡眠与闹钟同步、厂商伪装、穿戴设备/地区解锁", true),
+    ScopeEntry("Galaxy Watch7 插件", PackageNames.PLUGIN_WATCH7, "Watch7 双向勿扰/睡眠与闹钟同步、厂商伪装、穿戴设备/地区解锁", true),
+    ScopeEntry("系统时钟 (小米时钟)", PackageNames.DESKCLOCK, "手机闹钟同步、响铃提醒推送与手表端控制", false),
+    ScopeEntry("三星健康", PackageNames.SHEALTH, "中国区账号限制解锁、手表健康数据无头导出", false),
+    ScopeEntry("三星健康监测器", PackageNames.SHM, "ECG 心电图与血压监测地区解锁", false),
+    ScopeEntry("三星智能卡 (Gear)", PackageNames.SPAY_GEAR, "设备解锁、跳过更新检测与账号令牌修复", false),
+    ScopeEntry("小米运动健康", PackageNames.MI_HEALTH, "无头接收并写入手表健康数据", false),
 )
 
 /** Bottom sheet listing all LSPosed scope packages with 1-tap copy actions. */
@@ -267,6 +269,8 @@ fun ScopeInfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 500.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 20.dp),
         ) {
             Text(
@@ -296,8 +300,11 @@ fun ScopeInfoSheet(
                         ) {
                             Text(
                                 text = entry.name,
+                                modifier = Modifier.weight(1f, fill = false),
                                 style = type.cardTitle,
                                 color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             StatusPill(
                                 text = if (entry.required) "必需" else "扩展",

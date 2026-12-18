@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui.extensions
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,27 +13,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
+import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.extended.Unlock
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * Unlock & spoof suite grouped by target host app:
- * 1. Galaxy Wearable & Watch Plugin
- * 2. Samsung Health & Samsung Health Monitor
- * 3. Samsung Pay / Smart Card (Gear) + database repair tool
+ * 1. Galaxy Wearable & Watch Plugin (3 switches)
+ * 2. Samsung Health & Samsung Health Monitor (2 switches)
+ * 3. Samsung Pay / Smart Card (Gear) (2 switches + database repair tool)
  */
 @Composable
 fun UnlockSuiteSection(
@@ -47,15 +53,67 @@ fun UnlockSuiteSection(
     val canRoot = state.canRunRoot
     var showRepairConfirm by remember { mutableStateOf(false) }
 
+    val wearableCount = listOf(
+        config.watchVendorSpoof,
+        config.wearableDeviceUnlock,
+        config.wearableRegionUnlock,
+    ).count { it }
+    val healthUnlockCount = listOf(
+        config.shmRegionUnlock,
+        config.shealthRegionUnlock,
+    ).count { it }
+    val spayCount = listOf(
+        config.spayUpdateCheckDisabled,
+        config.spaySkipAccountCheck,
+    ).count { it }
+    val totalEnabled = state.enabledUnlockCount
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Overview Pillar Header Card
+        PillarHeaderCard(
+            title = "三星生态功能解锁",
+            subtitle = "解除非三星手机在穿戴插件、健康监测与智能卡上的机型与地区限制",
+            icon = MiuixIcons.Unlock,
+            accentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
+            accentContainer = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
+            badgeText = "$totalEnabled/${SyncConfig.TOTAL_UNLOCK_SWITCHES} 已解锁",
+            badgeContentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
+            badgeContainerColor = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
+            badgeDotColor = if (totalEnabled > 0) colors.unlockAccent else null,
+            borderActive = totalEnabled > 0,
+            footer = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ActionChip(
+                        text = "重启插件",
+                        icon = MiuixIcons.Refresh,
+                        prominent = rootOk,
+                        enabled = canRoot,
+                        accentColor = colors.unlockAccent,
+                        onClick = { onAction(AppUiAction.RestartPlugin) },
+                    )
+                    ActionChip(
+                        text = "打开 Wearable",
+                        accentColor = colors.inkSecondary,
+                        onClick = { onAction(AppUiAction.OpenWearable) },
+                    )
+                }
+            },
+        )
+
         // Group 1: Galaxy Wearable & Watch Plugin
         Column {
             SectionHeader(
                 title = "Galaxy Wearable 与手表插件",
                 subtitle = state.environment.report.pluginPackage,
+                badgeText = "$wearableCount/3",
+                badgeContentColor = if (wearableCount > 0) colors.unlockAccent else colors.inkTertiary,
+                badgeContainerColor = if (wearableCount > 0) colors.unlockAccentContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -67,7 +125,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(watchVendorSpoof = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 SwitchPreference(
                     title = "三星智能穿戴设备解锁",
                     summary = "按三星手机逻辑运行，并解锁手表端钱包与智能卡入口",
@@ -76,7 +134,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(wearableDeviceUnlock = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 SwitchPreference(
                     title = "三星智能穿戴地区解锁",
                     summary = "按非中国机型处理，表盘与商店走全球内容",
@@ -85,7 +143,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(wearableRegionUnlock = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 ArrowPreference(
                     title = "重启手表插件并拉起 Wearable",
                     summary = if (rootOk) "让厂商伪装与穿戴解锁立即生效（Root）" else "需要 Root 权限",
@@ -100,6 +158,9 @@ fun UnlockSuiteSection(
             SectionHeader(
                 title = "三星健康与健康监测器",
                 subtitle = "${PackageNames.SHEALTH} · ${PackageNames.SHM}",
+                badgeText = "$healthUnlockCount/2",
+                badgeContentColor = if (healthUnlockCount > 0) colors.unlockAccent else colors.inkTertiary,
+                badgeContainerColor = if (healthUnlockCount > 0) colors.unlockAccentContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -111,7 +172,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(shmRegionUnlock = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 SwitchPreference(
                     title = "三星健康地区解锁",
                     summary = "忽略中国区三星账号限制并隐藏功能受限提示；重启三星健康后生效",
@@ -134,6 +195,9 @@ fun UnlockSuiteSection(
             SectionHeader(
                 title = "三星智能卡 (Samsung Pay Gear)",
                 subtitle = PackageNames.SPAY_GEAR,
+                badgeText = "$spayCount/2",
+                badgeContentColor = if (spayCount > 0) colors.unlockAccent else colors.inkTertiary,
+                badgeContainerColor = if (spayCount > 0) colors.unlockAccentContainer else colors.well,
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
@@ -145,7 +209,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(spayUpdateCheckDisabled = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 SwitchPreference(
                     title = "修复智能卡账号登录与令牌刷新",
                     summary = "修复非三星手机国行认证域名缺失，以及已缓存账号时无回调导致的转圈问题",
@@ -154,7 +218,7 @@ fun UnlockSuiteSection(
                         onAction(AppUiAction.UpdateConfig { it.copy(spaySkipAccountCheck = v) })
                     },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, colors.divider)
+                CardDivider()
                 ArrowPreference(
                     title = "初始化智能卡数据库（修复 5.x 闪退）",
                     summary = if (rootOk) {
