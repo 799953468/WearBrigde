@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -181,10 +182,16 @@ fun ReleaseNotesSheet(
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
+                    StatusPill(
+                        text = if (update.isPrerelease) "测试版" else "正式版",
+                        contentColor = if (update.isPrerelease) colors.warning else colors.bridgeActive,
+                        containerColor = if (update.isPrerelease) colors.warningContainer else colors.bridgeActiveContainer,
+                    )
                     StatusPill(
                         text = "当前 ${BuildConfig.VERSION_NAME}",
                         contentColor = colors.inkSecondary,
@@ -192,8 +199,8 @@ fun ReleaseNotesSheet(
                     )
                     StatusPill(
                         text = "最新 ${update.tag}",
-                        contentColor = colors.primary,
-                        containerColor = colors.primaryContainer,
+                        contentColor = if (update.isPrerelease) colors.warning else colors.primary,
+                        containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
                     if (update.publishedAt.isNotBlank()) {
                         Text(

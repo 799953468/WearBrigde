@@ -9,6 +9,7 @@ import com.alfred.wearbridge.data.keepalive.KeepAliveState
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.EventRecord
 import com.alfred.wearbridge.data.telemetry.SyncStatus
+import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateInfo
 
 /** Environment readiness snapshot plus active refresh flag. */
@@ -17,8 +18,9 @@ data class EnvironmentState(
     val isChecking: Boolean = false,
 )
 
-/** GitHub release check status and banner dismissal flag. */
+/** GitHub release check status, selected update channel, and banner dismissal flag. */
 data class UpdateState(
+    val channel: UpdateChannel = UpdateChannel.STABLE,
     val isChecking: Boolean = false,
     val available: UpdateInfo? = null,
     val statusMessage: String? = null,
@@ -71,4 +73,7 @@ data class AppUiState(
 
     val enabledUnlockCount: Int
         get() = config.enabledUnlockCount
+
+    val updateChannel: UpdateChannel
+        get() = update.channel
 }

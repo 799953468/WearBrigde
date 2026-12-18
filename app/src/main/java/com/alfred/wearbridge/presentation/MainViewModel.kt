@@ -17,6 +17,7 @@ import com.alfred.wearbridge.data.shell.ShellResult
 import com.alfred.wearbridge.data.telemetry.DailySyncBucket
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
+import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,16 +54,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val healthSyncScheduler = container.healthSyncScheduler
     private val keepAliveRepository = container.keepAliveRepository
     private val keepAliveScheduler = container.keepAliveScheduler
-    private val updateRepository = container.updateRepository
+    private val updateRepository = container.updateRepository.apply {
+        bindPreferences(app)
+    }
     private val systemGateway = container.systemGateway
 
     private val _environment = MutableStateFlow(EnvironmentState())
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
     private val _keepAlive = MutableStateFlow(keepAliveRepository.cachedState())
-    private val _update = MutableStateFlow(UpdateState())
+    private val _update = MutableStateFlow(
+        UpdateState(channel = updateRepository.currentChannel()),
+    )
     private val _busyTask = MutableStateFlow<String?>(null)
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
     private var keepAliveRefreshJob: Job? = null
+    private var updateCheckJob: Job? = null
 
     private val _effects = MutableSharedFlow<AppUiEffect>(extraBufferCapacity = 16)
     val effects: SharedFlow<AppUiEffect> = _effects.asSharedFlow()
@@ -136,6 +142,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             events = eventLogStore.events.value,
             healthBridge = _healthBridge.value,
             keepAlive = _keepAlive.value,
+            update = _update.value,
         ),
     )
 
@@ -264,6 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             is AppUiAction.CheckUpdate -> checkUpdate(manual = action.manual)
+            is AppUiAction.SetUpdateChannel -> setUpdateChannel(action.channel)
             AppUiAction.DismissUpdateBanner -> _update.update { it.copy(dismissedBanner = true) }
             AppUiAction.DismissFailureDialog -> _failureDialog.value = null
         }
@@ -483,43 +491,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         checkUpdate(manual = false)
     }
 
-    private fun checkUpdate(manual: Boolean) {
-        if (_update.value.isChecking) return
+    private fun setUpdateChannel(channel: UpdateChannel) {
+        if (_update.value.channel == channel) return
+        updateRepository.setChannel(channel)
+        updateCheckJob?.cancel()
+        updateCheckJob = null
+        _update.value = UpdateState(
+            channel = channel,
+            isChecking = false,
+            available = null,
+            statusMessage = null,
+            dismissedBanner = false,
+        )
+        checkUpdate(manual = true, channel = channel)
+    }
+
+    private fun checkUpdate(
+        manual: Boolean,
+        channel: UpdateChannel = _update.value.channel,
+    ) {
+        if (_update.value.isChecking && updateCheckJob?.isActive == true) return
         _update.update {
             it.copy(
+                channel = channel,
                 isChecking = true,
-                statusMessage = if (manual) "正在检查…" else it.statusMessage,
+                statusMessage = if (manual) "正在检查${channel.label}更新…" else it.statusMessage,
             )
         }
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { updateRepository.check() }
+        updateCheckJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { updateRepository.check(channel = channel) }
+            // Ignore stale result if the user switched channels while the request was in flight.
+            if (_update.value.channel != channel) return@launch
             updateRepository.markChecked()
             when (result) {
                 is UpdateCheckResult.Available -> {
                     _update.value = UpdateState(
+                        channel = channel,
                         isChecking = false,
                         available = result.info,
                         statusMessage = null,
                         dismissedBanner = false,
                     )
-                    if (manual) emitMessage("发现新版本 ${result.info.tag}")
+                    if (manual) {
+                        val badge = if (result.info.isPrerelease) "测试版 " else ""
+                        emitMessage("发现新版本 ${badge}${result.info.tag}")
+                    }
                 }
 
                 UpdateCheckResult.UpToDate -> {
                     _update.update {
                         it.copy(
+                            channel = channel,
                             isChecking = false,
                             available = null,
-                            statusMessage = "已是最新版本",
+                            statusMessage = "${channel.label}已是最新版本",
                         )
                     }
-                    if (manual) emitMessage("已是最新版本 ${BuildConfig.VERSION_NAME}")
+                    if (manual) emitMessage("${channel.label}已是最新版本 ${BuildConfig.VERSION_NAME}")
                 }
 
                 is UpdateCheckResult.Failed -> {
                     val statusText = "检查失败：${result.message}"
                     _update.update {
                         it.copy(
+                            channel = channel,
                             isChecking = false,
                             statusMessage = statusText,
                         )

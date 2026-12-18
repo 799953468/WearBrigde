@@ -1,27 +1,230 @@
 name: Release
 
-# Push a tag like v0.3.0 to build a release APK and publish a GitHub Release.
+# Publish a Stable or Beta / Pre-release APK to GitHub Releases.
+#
+# Supported triggers:
+# 1. Push a SemVer tag:
+#    - Stable:      vX.Y.Z                 (e.g. v0.9.0        -> prerelease=false)
+#    - Pre-release: vX.Y.Z-<prerelease>    (e.g. v0.9.0-beta.1 -> prerelease=true, latest=false)
+# 2. Manual dispatch (workflow_dispatch) from GitHub Actions UI:
+#    - Beta:   choose channel=beta and leave tag empty to auto-compute the next vX.Y.Z-beta.N tag,
+#              or provide an explicit prerelease tag (e.g. v0.9.0-beta.1 / v0.9.0-rc.1).
+#    - Stable: choose channel=stable and provide an explicit vX.Y.Z tag.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing tag to (re)build, e.g. v0.3.0
+      channel:
+        description: Release channel (beta = pre-release, stable = latest release)
+        type: choice
         required: true
+        default: beta
+        options:
+          - beta
+          - stable
+      tag:
+        description: >-
+          Tag to release (e.g. v0.9.0-beta.1 or v0.9.0). For beta, leave empty to
+          auto-compute the next -beta.N tag from the latest version.
+        type: string
+        required: false
+        default: ''
+      version_code:
+        description: Optional Android versionCode override (positive integer; empty = use app/build.gradle.kts)
+        type: string
+        required: false
+        default: ''
+      notes:
+        description: Optional custom release notes (prepended above auto-generated GitHub notes)
+        type: string
+        required: false
+        default: ''
+      overwrite_existing:
+        description: Allow re-uploading the APK to an already existing GitHub Release
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve and validate release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_OVERWRITE: ${{ inputs.overwrite_existing }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          trim() {
+            local s="$1"
+            s="${s#"${s%%[![:space:]]*}"}"
+            s="${s%"${s##*[![:space:]]}"}"
+            printf '%s' "$s"
+          }
+
+          STABLE_RE='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+          PRERELEASE_RE='^v([0-9]+)\.([0-9]+)\.([0-9]+)-([0-9A-Za-z]+([.-][0-9A-Za-z]+)*)$'
+
+          INPUT_TAG="$(trim "${INPUT_TAG:-}")"
+          INPUT_VERSION_CODE="$(trim "${INPUT_VERSION_CODE:-}")"
+
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            if ! [[ "$INPUT_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Invalid version_code '${INPUT_VERSION_CODE}': expected a positive integer."
+              exit 1
+            fi
+          fi
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            if [[ "$TAG" =~ $STABLE_RE ]]; then
+              CHANNEL="stable"
+              IS_PRERELEASE="false"
+            elif [[ "$TAG" =~ $PRERELEASE_RE ]]; then
+              CHANNEL="beta"
+              IS_PRERELEASE="true"
+            else
+              echo "::error::Invalid release tag '${TAG}'. Expected vX.Y.Z (stable) or vX.Y.Z-<prerelease> (e.g. v0.9.0-beta.1)."
+              exit 1
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            CHANNEL="${INPUT_CHANNEL:-beta}"
+            if [ "$CHANNEL" = "stable" ]; then
+              if [ -z "$INPUT_TAG" ]; then
+                echo "::error::For stable releases, you must explicitly specify 'tag' (e.g. v0.9.0)."
+                exit 1
+              fi
+              if ! [[ "$INPUT_TAG" =~ $STABLE_RE ]]; then
+                echo "::error::Invalid stable tag '${INPUT_TAG}'. Expected vX.Y.Z without a prerelease suffix (use channel=beta for pre-releases)."
+                exit 1
+              fi
+              TAG="$INPUT_TAG"
+              IS_PRERELEASE="false"
+            elif [ "$CHANNEL" = "beta" ]; then
+              IS_PRERELEASE="true"
+              if [ -n "$INPUT_TAG" ]; then
+                if ! [[ "$INPUT_TAG" =~ $PRERELEASE_RE ]]; then
+                  echo "::error::Invalid beta/pre-release tag '${INPUT_TAG}'. Expected vX.Y.Z-<prerelease> (e.g. v0.9.0-beta.1, v0.9.0-alpha.1, v0.9.0-rc.1)."
+                  exit 1
+                fi
+                TAG="$INPUT_TAG"
+              else
+                BASE_VER="$(sed -nE 's/.*versionName[[:space:]]*=.*"([0-9]+\.[0-9]+\.[0-9]+)(-[^"]*)?".*/\1/p' app/build.gradle.kts | head -n 1 || true)"
+                LATEST_STABLE_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+                LATEST_STABLE_VER="${LATEST_STABLE_TAG#v}"
+
+                if [ -z "$BASE_VER" ] && [ -z "$LATEST_STABLE_VER" ]; then
+                  echo "::error::Unable to infer base version from app/build.gradle.kts or git tags; please specify 'tag' explicitly."
+                  exit 1
+                fi
+
+                if [ -z "$BASE_VER" ]; then
+                  BASE_VER="$LATEST_STABLE_VER"
+                fi
+
+                if [ -n "$LATEST_STABLE_VER" ] && [ "$(printf '%s\n%s\n' "$BASE_VER" "$LATEST_STABLE_VER" | sort -V | tail -n 1)" = "$LATEST_STABLE_VER" ]; then
+                  IFS='.' read -r MAJOR MINOR _ <<< "$LATEST_STABLE_VER"
+                  TARGET_BASE="${MAJOR}.$((MINOR + 1)).0"
+                else
+                  TARGET_BASE="$BASE_VER"
+                fi
+
+                MAX_BETA=0
+                while IFS= read -r existing_tag; do
+                  [ -z "$existing_tag" ] && continue
+                  num="${existing_tag#v${TARGET_BASE}-beta.}"
+                  if [[ "$num" =~ ^[0-9]+$ ]] && [ "$num" -gt "$MAX_BETA" ]; then
+                    MAX_BETA="$num"
+                  fi
+                done < <(git tag -l "v${TARGET_BASE}-beta.*")
+
+                TAG="v${TARGET_BASE}-beta.$((MAX_BETA + 1))"
+              fi
+            else
+              echo "::error::Unsupported channel '${CHANNEL}'."
+              exit 1
+            fi
+          else
+            echo "::error::Unsupported event '${EVENT_NAME}'."
+            exit 1
+          fi
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_EXISTS="true"
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              git checkout --detach "refs/tags/${TAG}"
+            fi
+          else
+            TAG_EXISTS="false"
+          fi
+          TARGET_SHA="$(git rev-parse HEAD)"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            RELEASE_EXISTS="true"
+            if [ "${INPUT_OVERWRITE:-false}" != "true" ]; then
+              echo "::error::GitHub Release '${TAG}' already exists. Refusing to overwrite it. Choose a new tag or re-run via workflow_dispatch with overwrite_existing=true."
+              exit 1
+            fi
+          else
+            RELEASE_EXISTS="false"
+          fi
+
+          VERSION_NAME="${TAG#v}"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_SUFFIX="${VERSION_NAME#*-}"
+            case "$PRERELEASE_SUFFIX" in
+              alpha|alpha.*) PRERELEASE_LABEL="Alpha Pre-release" ;;
+              beta|beta.*)   PRERELEASE_LABEL="Beta Pre-release" ;;
+              rc|rc.*)       PRERELEASE_LABEL="RC Pre-release" ;;
+              *)             PRERELEASE_LABEL="Pre-release" ;;
+            esac
+            RELEASE_TITLE="WearBridge ${TAG} (${PRERELEASE_LABEL})"
+          else
+            RELEASE_TITLE="WearBridge ${TAG}"
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version_name=${VERSION_NAME}"
+            echo "version_code=${INPUT_VERSION_CODE}"
+            echo "channel=${CHANNEL}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "release_title=${RELEASE_TITLE}"
+            echo "tag_exists=${TAG_EXISTS}"
+            echo "release_exists=${RELEASE_EXISTS}"
+            echo "target_sha=${TARGET_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release Plan"
+            echo "- **Tag**: \`${TAG}\` (existing tag: \`${TAG_EXISTS}\`)"
+            echo "- **Channel**: \`${CHANNEL}\` (prerelease: \`${IS_PRERELEASE}\`)"
+            echo "- **Title**: ${RELEASE_TITLE}"
+            echo "- **versionName**: \`${VERSION_NAME}\`"
+            echo "- **versionCode**: \`${INPUT_VERSION_CODE:-default from app/build.gradle.kts}\`"
+            echo "- **Target commit**: \`${TARGET_SHA}\`"
+            echo "- **Existing release**: \`${RELEASE_EXISTS}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@v4
         with:
@@ -52,17 +255,96 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
-          ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "WearBridge-${TAG}.apk"
+          set -euo pipefail
+          GRADLE_ARGS=("-PappVersionName=${APP_VERSION_NAME}")
+          if [ -n "${APP_VERSION_CODE}" ]; then
+            GRADLE_ARGS+=("-PappVersionCode=${APP_VERSION_CODE}")
+          fi
+
+          ./gradlew --no-daemon "${GRADLE_ARGS[@]}" assembleRelease
+
+          METADATA_FILE="app/build/outputs/apk/release/output-metadata.json"
+          if [ -f "$METADATA_FILE" ]; then
+            if ! grep -Fq "\"versionName\": \"${APP_VERSION_NAME}\"" "$METADATA_FILE"; then
+              echo "::error::Built APK versionName in ${METADATA_FILE} does not match expected '${APP_VERSION_NAME}'."
+              cat "$METADATA_FILE"
+              exit 1
+            fi
+          fi
+
+          APK_NAME="WearBridge-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
+          TAG_EXISTS: ${{ steps.meta.outputs.tag_exists }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+          TARGET_SHA: ${{ steps.meta.outputs.target_sha }}
+          CUSTOM_NOTES: ${{ inputs.notes }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "WearBridge-${TAG}.apk" --clobber
-          else
-            gh release create "$TAG" "WearBridge-${TAG}.apk" \
-              --title "WearBridge ${TAG}" --generate-notes --verify-tag
+          set -euo pipefail
+
+          trim() {
+            local s="$1"
+            s="${s#"${s%%[![:space:]]*}"}"
+            s="${s%"${s##*[![:space:]]}"}"
+            printf '%s' "$s"
+          }
+
+          APK_NAME="WearBridge-${TAG}.apk"
+
+          if [ "$RELEASE_EXISTS" = "true" ]; then
+            gh release upload "$TAG" "$APK_NAME" --clobber
+            exit 0
           fi
+
+          NOTES=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            NOTES="$(printf '%s\n' \
+              '> [!WARNING]' \
+              "> **Pre-release / 测试版构建 (${TAG})**" \
+              '> This is a pre-release build for early testing and may contain unfinished features or bugs. For daily use, install the latest stable release.' \
+              '> 此版本为测试版预发布构建，仅用于提前体验与问题反馈；如需稳定体验请安装正式版（在 App「系统 -> 关于与更新」中可切换正式版 / 测试版更新通道）。')"
+          fi
+
+          TRIMMED_CUSTOM_NOTES="$(trim "${CUSTOM_NOTES:-}")"
+          if [ -n "$TRIMMED_CUSTOM_NOTES" ]; then
+            if [ -n "$NOTES" ]; then
+              NOTES="$(printf '%s\n\n%s' "$NOTES" "$TRIMMED_CUSTOM_NOTES")"
+            else
+              NOTES="$TRIMMED_CUSTOM_NOTES"
+            fi
+          fi
+
+          CREATE_ARGS=(
+            "$TAG"
+            "$APK_NAME"
+            --title "$RELEASE_TITLE"
+            --generate-notes
+          )
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            CREATE_ARGS+=(--prerelease --latest=false)
+          else
+            CREATE_ARGS+=(--prerelease=false)
+          fi
+
+          if [ "$TAG_EXISTS" = "true" ]; then
+            CREATE_ARGS+=(--verify-tag)
+          else
+            CREATE_ARGS+=(--target "$TARGET_SHA")
+          fi
+
+          if [ -n "$NOTES" ]; then
+            CREATE_ARGS+=(--notes "$NOTES")
+          fi
+
+          gh release create "${CREATE_ARGS[@]}"

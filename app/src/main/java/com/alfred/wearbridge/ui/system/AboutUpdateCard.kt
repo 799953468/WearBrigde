@@ -16,9 +16,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.update.UpdateChannel
+import com.alfred.wearbridge.data.update.VersionComparator
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.CardDivider
+import com.alfred.wearbridge.ui.components.ChoiceChipsRow
+import com.alfred.wearbridge.ui.components.ChoiceOption
+import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
@@ -43,6 +48,7 @@ fun AboutUpdateCard(
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
     val update = state.update
+    val isCurrentPrerelease = VersionComparator.isPrerelease(BuildConfig.VERSION_NAME)
 
     Column(modifier = modifier) {
         SectionHeader(title = "关于与更新")
@@ -88,32 +94,76 @@ fun AboutUpdateCard(
                         color = colors.inkSecondary,
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${PackageNames.MODULE}",
-                        style = type.monoMeta,
-                        color = colors.inkTertiary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${PackageNames.MODULE}",
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = type.monoMeta,
+                            color = colors.inkTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isCurrentPrerelease) {
+                            MicroBadge(
+                                text = "测试版",
+                                contentColor = colors.warning,
+                                containerColor = colors.warningContainer,
+                            )
+                        }
+                    }
                 }
             }
+
+            CardDivider()
+
+            ChoiceChipsRow(
+                title = "更新通道",
+                summary = "正式版仅接收稳定发布；测试版可提前体验 Beta 预发布并在正式版发布后自动升级",
+                options = UpdateChannel.entries.map { ChoiceOption(it, it.label) },
+                selected = update.channel,
+                onSelect = { channel -> onAction(AppUiAction.SetUpdateChannel(channel)) },
+                accentColor = if (update.channel == UpdateChannel.BETA) colors.warning else colors.primary,
+            )
 
             CardDivider()
 
             ArrowPreference(
                 title = "检查更新",
                 summary = when {
-                    update.isChecking -> "正在从 GitHub 获取最新版本…"
-                    update.available != null -> "发现新版本 ${update.available.tag}，点按查看更新说明"
-                    else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME}"
+                    update.isChecking -> "正在从 GitHub 获取${update.channel.label}最新版本…"
+                    update.available != null -> if (update.available.isPrerelease) {
+                        "发现测试版 ${update.available.tag}，点按查看更新说明"
+                    } else {
+                        "发现新版本 ${update.available.tag}，点按查看更新说明"
+                    }
+
+                    else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME} · ${update.channel.label}通道"
                 },
                 endActions = {
                     if (update.isChecking) {
                         InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
                     } else if (update.available != null) {
-                        StatusPill(
-                            text = update.available.tag,
-                            contentColor = colors.primary,
-                            containerColor = colors.primaryContainer,
-                        )
+                        val isBetaUpdate = update.available.isPrerelease
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (isBetaUpdate) {
+                                MicroBadge(
+                                    text = "测试版",
+                                    contentColor = colors.warning,
+                                    containerColor = colors.warningContainer,
+                                )
+                            }
+                            StatusPill(
+                                text = update.available.tag,
+                                contentColor = if (isBetaUpdate) colors.warning else colors.primary,
+                                containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
+                            )
+                        }
                     }
                 },
                 onClick = {

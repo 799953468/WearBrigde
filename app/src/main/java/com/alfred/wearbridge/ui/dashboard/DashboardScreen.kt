@@ -22,6 +22,7 @@ import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CapabilityTile
 import com.alfred.wearbridge.ui.components.IconBadge
+import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -77,9 +78,12 @@ fun DashboardScreen(
     ) {
         if (updateInfo != null) {
             item(key = "update_card") {
+                val isBetaUpdate = updateInfo.isPrerelease
+                val bannerAccent = if (isBetaUpdate) colors.warning else colors.primary
+                val bannerAccentContainer = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.TileRadius,
-                    borderColor = colors.primary.copy(alpha = 0.30f),
+                    borderColor = bannerAccent.copy(alpha = 0.30f),
                     containerColor = colors.cardTinted,
                     contentPadding = PaddingValues(14.dp),
                     onClick = onOpenReleaseNotes,
@@ -91,19 +95,34 @@ fun DashboardScreen(
                     ) {
                         IconBadge(
                             icon = MiuixIcons.Update,
-                            contentColor = colors.primary,
-                            containerColor = colors.primaryContainer,
+                            contentColor = bannerAccent,
+                            containerColor = bannerAccentContainer,
                             size = 36.dp,
                             iconSize = 18.dp,
                         )
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "发现新版本 ${updateInfo.tag}",
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = type.tileTitle,
+                                    color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isBetaUpdate) {
+                                    MicroBadge(
+                                        text = "测试版",
+                                        contentColor = colors.warning,
+                                        containerColor = colors.warningContainer,
+                                    )
+                                }
+                            }
                             Text(
-                                text = "发现新版本 ${updateInfo.tag}",
-                                style = type.tileTitle,
-                                color = colors.inkPrimary,
-                            )
-                            Text(
-                                text = "当前 ${BuildConfig.VERSION_NAME} · 点按查看更新说明",
+                                text = "当前 ${BuildConfig.VERSION_NAME} · ${if (isBetaUpdate) "测试版预发布" else "正式版"} · 点按查看更新说明",
                                 style = type.caption,
                                 color = colors.inkSecondary,
                             )
@@ -123,7 +142,7 @@ fun DashboardScreen(
                         ActionChip(
                             text = "查看更新",
                             prominent = true,
-                            accentColor = colors.primary,
+                            accentColor = bannerAccent,
                             onClick = onOpenReleaseNotes,
                         )
                     }

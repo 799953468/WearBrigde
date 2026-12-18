@@ -4,6 +4,7 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
+import com.alfred.wearbridge.data.update.UpdateChannel
 
 /** All user intents dispatched from the Compose UI into [MainViewModel.onAction]. */
 sealed interface AppUiAction {
@@ -52,6 +53,7 @@ sealed interface AppUiAction {
     data object ClearSyncStats : AppUiAction
     data class CopyText(val label: String, val text: String) : AppUiAction
     data class CheckUpdate(val manual: Boolean = true) : AppUiAction
+    data class SetUpdateChannel(val channel: UpdateChannel) : AppUiAction
     data object DismissUpdateBanner : AppUiAction
     data object DismissFailureDialog : AppUiAction
 }

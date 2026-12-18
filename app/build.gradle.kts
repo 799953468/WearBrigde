@@ -13,8 +13,24 @@ android {
         applicationId = "cn.com.nameidi.wearbridge"
         minSdk = 34
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.8.0"
+        val overrideVersionCode = providers.gradleProperty("appVersionCode")
+            .orElse(providers.environmentVariable("APP_VERSION_CODE"))
+            .orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { raw ->
+                raw.toIntOrNull()?.takeIf { it > 0 }
+                    ?: throw org.gradle.api.GradleException(
+                        "Invalid appVersionCode '$raw': expected a positive integer."
+                    )
+            }
+        val overrideVersionName = providers.gradleProperty("appVersionName")
+            .orElse(providers.environmentVariable("APP_VERSION_NAME"))
+            .orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        versionCode = overrideVersionCode ?: 10
+        versionName = overrideVersionName ?: "0.8.0"
     }
 
     // Optional release signing, read from environment variables (used by GitHub Actions).
