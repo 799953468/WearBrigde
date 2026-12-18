@@ -52,6 +52,7 @@ data class TimerLiveCardSpec(
     val chronometerCountDown: Boolean,
     val whenMs: Long,
     val isPaused: Boolean,
+    val needsShortCountdownTicker: Boolean = false,
     val primaryActionCmd: String,
     val primaryActionTitle: String,
     val secondaryActionCmd: String,
@@ -73,6 +74,15 @@ object TimerProtocolCodec {
     /** Matches Xiaomi `TimerDao.TIMER_MIN_LENGTH` and `TimerDao.TIMER_MAX_LENGTH`. */
     const val MIN_TIMER_DURATION_MS = 1_000L
     const val MAX_TIMER_DURATION_MS = 86_400_000L
+
+    /**
+     * Samsung One UI Watch `SecClockworkSysUi` (`wh/a.setupLiveUpdateChronometer`) checks
+     * `(when - now) / 60_000L > 0` with integer division. Adding a 5-second margin guarantees
+     * that a 1-minute timer arriving after BLE latency (~59.7s) uses our live short-text ticker
+     * instead of showing no time at all, while >= 65s timers use the watch's native zero-traffic
+     * `%tH:%tM:%tS` chronometer.
+     */
+    const val NATIVE_WATCH_CHRONOMETER_MIN_REMAINING_MS = 65_000L
 
     fun parseWatchPath(path: String?): WatchTimerCommand? = when (path) {
         PATH_WATCH_TIMER_DISMISS -> WatchTimerCommand.DISMISS
@@ -199,12 +209,11 @@ object TimerProtocolCodec {
                 val remainingMs = (effectiveEndMs - nowMs).coerceAtLeast(0L)
                 val totalMs = state.durationMs.takeIf { it > 0L } ?: remainingMs
                 val totalLabel = formatDurationLabel(totalMs)
-                // Samsung One UI Watch Now Bar (`wh.a.fillLiveUpdateContents`) skips its live
-                // ticking `%tH:%tM:%tS` chronometer whenever `shortCriticalText` is non-empty,
-                // and only activates the chronometer when remaining time >= 60s. Leave it blank
-                // for >= 60s timers so the watch renders the live countdown, and provide a concise
-                // fallback label for < 60s timers.
-                val shortText = if (remainingMs >= 60_000L) {
+                val useNativeChronometer = remainingMs >= NATIVE_WATCH_CHRONOMETER_MIN_REMAINING_MS
+                // Leave `shortCriticalText` blank for >= 65s timers so `SecClockworkSysUi` activates
+                // its native live ticking `%tH:%tM:%tS` chronometer; for < 65s timers provide live
+                // `MM:SS` text refreshed by `WatchTimerHook`'s short ticker.
+                val shortText = if (useNativeChronometer) {
                     ""
                 } else {
                     formatDurationLabel(remainingMs)
@@ -217,6 +226,7 @@ object TimerProtocolCodec {
                     chronometerCountDown = true,
                     whenMs = effectiveEndMs,
                     isPaused = false,
+                    needsShortCountdownTicker = !useNativeChronometer && remainingMs > 0L,
                     primaryActionCmd = ClockBridgeContract.CMD_TIMER_PAUSE,
                     primaryActionTitle = "暂停",
                     secondaryActionCmd = ClockBridgeContract.CMD_TIMER_CANCEL,

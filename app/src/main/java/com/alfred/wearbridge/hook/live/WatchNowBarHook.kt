@@ -28,9 +28,13 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import org.json.JSONArray
+import org.json.JSONObject
+import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -70,6 +74,8 @@ internal object WatchNowBarHook {
         "com.samsung.android.companionservice.nowbar.NowbarManager"
     private const val NOWBAR_SENDER_CLASS =
         "com.samsung.android.companionservice.nowbar.message.NowbarMessageSender"
+    private const val NOWBAR_RECEIVER_CLASS =
+        "com.samsung.android.companionservice.nowbar.message.NowbarMessageReceiver"
     private const val NOTIFICATION_UTIL_CLASS =
         "com.samsung.android.companionservice.notificationbridge.utils.NotificationUtil"
     private const val NOTIFICATION_CHECKER_CLASS =
@@ -100,6 +106,9 @@ internal object WatchNowBarHook {
     private val nowbarSenderRef = AtomicReference<Any?>(null)
     private val connectedNodeIdRef = AtomicReference<String?>(null)
     private val liveUpdatesSdkDetected = AtomicBoolean(false)
+    private val watchPluginIconTextEnsured = AtomicBoolean(false)
+    private val lastListRequestAtMs = AtomicLong(0L)
+    private const val LIST_REQUEST_COOLDOWN_MS = 15_000L
 
     private val activeNotifIds = ConcurrentHashMap<String, Int>()
 
@@ -370,6 +379,134 @@ internal object WatchNowBarHook {
                 }
             }
         }
+
+        val receiverCls = Reflect.loadClassOrNull(NOWBAR_RECEIVER_CLASS, cl)
+        if (receiverCls != null) {
+            for (method in Reflect.findMethods(receiverCls, "onMessageReceived")) {
+                safely("hook NowbarMessageReceiver.onMessageReceived for iconText auto-enable") {
+                    HookRuntime.hook(method).intercept { chain ->
+                        val event = chain.args.firstOrNull()
+                        val result = chain.proceed()
+                        if ((isEnabled || isTimerSyncEnabled) && event != null) {
+                            safely("inspect watch NowBar package list") {
+                                onWatchNowBarListReceived(event)
+                            }
+                        }
+                        result
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Ensures the watch Now Bar app-list style for our watch plugin is set to `iconText = true`
+     * (icon + live countdown/text) rather than Samsung's icon-only default for bridged live updates.
+     */
+    fun ensureWatchPluginIconTextEnabled() {
+        if (watchPluginIconTextEnsured.get()) return
+        val now = System.currentTimeMillis()
+        val prev = lastListRequestAtMs.get()
+        if (now - prev < LIST_REQUEST_COOLDOWN_MS) return
+        if (!lastListRequestAtMs.compareAndSet(prev, now)) return
+        val manager = nowbarManagerRef.get() ?: return
+        worker.execute {
+            safely("request watch NowBar package list to enable iconText") {
+                Reflect.callMethod(manager, "requestListUpdate")
+                HookLog.i("WatchNowBarHook requested watch NowBar list to verify iconText=true")
+            }
+        }
+    }
+
+    private fun onWatchNowBarListReceived(messageEvent: Any) {
+        val rawBytes = runOrNull { Reflect.callMethod(messageEvent, "getData") as? ByteArray } ?: return
+        val rawJson = String(rawBytes, Charsets.UTF_8)
+        val root = runOrNull { JSONObject(rawJson) } ?: return
+        if (root.optString("msgId") != "update_package_list_to_phone") return
+        val data = root.optJSONObject("data") ?: return
+
+        var foundPlugin = false
+        var needsUpdate = false
+        for (listKey in listOf("NonSamsungAppList", "SamsungAppList")) {
+            val arr: JSONArray = data.optJSONArray(listKey) ?: continue
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val pkg = item.optString("packageName")
+                if (PackageNames.isWatchPlugin(pkg)) {
+                    foundPlugin = true
+                    val iconText = item.optBoolean("iconText", false)
+                    val onOffState = if (item.has("onOffState") && !item.isNull("onOffState")) {
+                        item.optBoolean("onOffState", true)
+                    } else {
+                        true
+                    }
+                    if (!iconText || !onOffState) {
+                        item.put("iconText", true)
+                        item.put("onOffState", true)
+                        needsUpdate = true
+                    }
+                }
+            }
+        }
+
+        if (foundPlugin && !needsUpdate) {
+            watchPluginIconTextEnsured.set(true)
+            return
+        }
+        if (!needsUpdate) return
+
+        val updateMsg = JSONObject().apply {
+            put("msgId", "update_package_list_to_watch")
+            put("sender", "mobile")
+            put("msgType", 1)
+            put("data", data)
+        }
+        val sourceNodeId = runOrNull { Reflect.callMethod(messageEvent, "getSourceNodeId") as? String }
+            ?.takeIf { it.isNotBlank() }
+        if (sourceNodeId != null) {
+            connectedNodeIdRef.compareAndSet(null, sourceNodeId)
+        }
+        worker.execute {
+            safely("push iconText=true NowBar settings to watch") {
+                val sent = sendNowBarSettingsToWatch(updateMsg, sourceNodeId)
+                HookLog.i("WatchNowBarHook auto-enabled watch NowBar iconText=true sent=$sent")
+                if (sent) {
+                    watchPluginIconTextEnsured.set(true)
+                }
+            }
+        }
+    }
+
+    private fun sendNowBarSettingsToWatch(updateMsg: JSONObject, explicitNodeId: String?): Boolean {
+        val sender = nowbarSenderRef.get() ?: nowbarManagerRef.get()?.let { manager ->
+            runOrNull { Reflect.getObjectField(manager, "nowbarSender") }
+                ?.also { nowbarSenderRef.set(it) }
+        }
+        if (sender != null) {
+            val res = runOrNull { Reflect.callMethod(sender, "sendMessage", updateMsg) as? String }
+            if (res == "success") return true
+            // Fallback directly to sender.messageClient with explicit nodeId if sender.nodeId was unset.
+            val nodeId = explicitNodeId ?: connectedNodeIdRef.get()?.takeIf { it.isNotBlank() }
+            val messageClient = runOrNull { Reflect.getObjectField(sender, "messageClient") }
+            if (nodeId != null && messageClient != null) {
+                val sendMethod = Reflect.findMatchingMethod(messageClient.javaClass) { m ->
+                    m.parameterCount == 3 &&
+                        m.parameterTypes[0] == String::class.java &&
+                        m.parameterTypes[1] == String::class.java &&
+                        m.parameterTypes[2] == ByteArray::class.java
+                }
+                if (sendMethod != null) {
+                    sendMethod.invoke(
+                        messageClient,
+                        nodeId,
+                        LiveBridgeContract.WEAR_DATALAYER_NOWBAR_SETTINGS_PATH,
+                        updateMsg.toString().toByteArray(Charsets.UTF_8),
+                    )
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun registerLiveUpdateReceiver(context: Context) {
@@ -521,6 +658,7 @@ internal object WatchNowBarHook {
 
         return try {
             nm.notify(LiveBridgeContract.LIVE_NOTIFICATION_TAG, notifId, builder.build())
+            ensureWatchPluginIconTextEnabled()
             true
         } catch (t: Throwable) {
             HookLog.e("post live-update bridge notification failed", t)

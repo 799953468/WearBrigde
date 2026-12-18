@@ -21,6 +21,7 @@ import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.live.LiveBridgeContract
+import com.alfred.wearbridge.hook.live.WatchNowBarHook
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -30,7 +31,10 @@ import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Galaxy Wearable plugin (`watchuniteplugin` / `watch7plugin` / `waterplugin`) timer sync bridge.
@@ -75,9 +79,14 @@ internal object WatchTimerHook {
     private val earlyInstalled = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
     private val liveCardActive = AtomicBoolean(false)
+    private val shortTickerFuture = AtomicReference<ScheduledFuture<*>?>(null)
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "WearBridge-WatchTimer").apply { isDaemon = true }
+    }
+
+    private val shortTickerExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "WearBridge-WatchTimerTick").apply { isDaemon = true }
     }
 
     private val isEnabled: Boolean
@@ -304,9 +313,15 @@ internal object WatchTimerHook {
             }
 
             val posted = postLiveTimerNotification(context, spec)
+            if (posted && spec.needsShortCountdownTicker) {
+                startShortCountdownTicker(context, state)
+            } else {
+                stopShortCountdownTicker()
+            }
             HookLog.i(
                 "watch live timer card posted=$posted reason=$reason state=${state.state} " +
-                    "title='${spec.title}' text='${spec.text}' whenMs=${spec.whenMs}",
+                    "title='${spec.title}' text='${spec.text}' short='${spec.shortCriticalText}' " +
+                    "ticker=${spec.needsShortCountdownTicker} whenMs=${spec.whenMs}",
             )
             if (posted) {
                 val statusMsg = when (state.state) {
@@ -454,11 +469,55 @@ internal object WatchTimerHook {
         return try {
             nm.notify(LiveBridgeContract.LIVE_NOTIFICATION_TAG, TIMER_LIVE_NOTIF_ID, builder.build())
             liveCardActive.set(true)
+            WatchNowBarHook.ensureWatchPluginIconTextEnabled()
             true
         } catch (t: Throwable) {
             HookLog.e("post live timer notification failed", t)
             false
         }
+    }
+
+    private fun startShortCountdownTicker(context: Context, state: BridgeTimerState) {
+        stopShortCountdownTicker()
+        val appContext = context.applicationContext ?: context
+        val endTimeMs = state.endTimeMs.takeIf { it > System.currentTimeMillis() }
+            ?: (System.currentTimeMillis() + state.remainMs.coerceAtLeast(0L))
+        if (endTimeMs <= System.currentTimeMillis()) return
+
+        val future = shortTickerExecutor.scheduleAtFixedRate(
+            {
+                safely("short timer countdown tick") {
+                    if (!isEnabled || !liveCardActive.get()) {
+                        stopShortCountdownTicker()
+                        return@safely
+                    }
+                    val now = System.currentTimeMillis()
+                    val remaining = endTimeMs - now
+                    if (remaining < 1_000L) {
+                        stopShortCountdownTicker()
+                        return@safely
+                    }
+                    val tickState = state.copy(
+                        remainMs = remaining,
+                        endTimeMs = endTimeMs,
+                    )
+                    val tickSpec = TimerProtocolCodec.buildLiveCardSpec(tickState, nowMs = now)
+                    if (tickSpec != null) {
+                        postLiveTimerNotification(appContext, tickSpec)
+                    } else {
+                        stopShortCountdownTicker()
+                    }
+                }
+            },
+            1_000L,
+            1_000L,
+            TimeUnit.MILLISECONDS,
+        )
+        shortTickerFuture.getAndSet(future)?.cancel(false)
+    }
+
+    private fun stopShortCountdownTicker() {
+        shortTickerFuture.getAndSet(null)?.cancel(false)
     }
 
     private fun buildControlAction(
@@ -494,6 +553,7 @@ internal object WatchTimerHook {
     }
 
     private fun cancelLiveTimerNotification(context: Context): Boolean {
+        stopShortCountdownTicker()
         val wasActive = liveCardActive.getAndSet(false)
         runOrNull {
             val nm = context.getSystemService(NotificationManager::class.java)

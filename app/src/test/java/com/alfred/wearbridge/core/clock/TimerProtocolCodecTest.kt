@@ -133,32 +133,34 @@ class TimerProtocolCodecTest {
         assertNotNull(running)
         assertEquals("煮面", running!!.title)
         assertEquals("计时中 · 共 05:00", running.text)
-        // >= 60s leaves shortCriticalText blank so Watch Now Bar activates its live ticking chronometer.
+        // >= 65s leaves shortCriticalText blank so Watch Now Bar activates its live ticking chronometer.
         assertEquals("", running.shortCriticalText)
         assertEquals(true, running.showChronometer)
         assertEquals(true, running.chronometerCountDown)
         assertEquals(nowMs + 299_500L, running.whenMs)
         assertEquals(false, running.isPaused)
+        assertEquals(false, running.needsShortCountdownTicker)
         assertEquals(ClockBridgeContract.CMD_TIMER_PAUSE, running.primaryActionCmd)
         assertEquals("暂停", running.primaryActionTitle)
         assertEquals(ClockBridgeContract.CMD_TIMER_CANCEL, running.secondaryActionCmd)
         assertEquals("取消", running.secondaryActionTitle)
 
-        // Running < 60s without label or explicit endTimeMs falls back to remainMs + formatted short text.
-        val runningShort = TimerProtocolCodec.buildLiveCardSpec(
+        // Running <= 60s (e.g. a 1-minute timer after BLE transit latency) enables the live short-text ticker.
+        val runningOneMin = TimerProtocolCodec.buildLiveCardSpec(
             BridgeTimerState(
                 state = BridgeTimerState.STATE_RUNNING,
-                durationMs = 45_000L,
-                remainMs = 45_000L,
-                endTimeMs = 0L,
+                durationMs = 60_000L,
+                remainMs = 59_800L,
+                endTimeMs = nowMs + 59_800L,
                 label = "   ",
             ),
             nowMs = nowMs,
         )
-        assertNotNull(runningShort)
-        assertEquals("倒计时", runningShort!!.title)
-        assertEquals("00:45", runningShort.shortCriticalText)
-        assertEquals(nowMs + 45_000L, runningShort.whenMs)
+        assertNotNull(runningOneMin)
+        assertEquals("倒计时", runningOneMin!!.title)
+        assertEquals("01:00", runningOneMin.shortCriticalText)
+        assertEquals(true, runningOneMin.needsShortCountdownTicker)
+        assertEquals(nowMs + 59_800L, runningOneMin.whenMs)
 
         // Paused card disables chronometer and switches primary action to Resume.
         val paused = TimerProtocolCodec.buildLiveCardSpec(
