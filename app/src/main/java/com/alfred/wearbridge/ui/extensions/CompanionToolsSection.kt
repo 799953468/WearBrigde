@@ -57,6 +57,7 @@ fun CompanionToolsSection(
     val type = WearBridgeTheme.typography
     val config = state.config
     val live = state.liveUpdates
+    val sreminder = state.sreminderBridge
     val listenerGranted = state.notificationListenerEnabled
 
     val recorderEnabled = config.voiceRecorderEnhanceEnabled || config.voiceRecorderMiImport
@@ -64,6 +65,7 @@ fun CompanionToolsSection(
         recorderEnabled,
         config.cameraControllerEnabled,
         config.liveUpdatesBridgeEnabled,
+        config.sreminderBridgeEnabled,
     ).count { it }
 
     Column(
@@ -72,8 +74,8 @@ fun CompanionToolsSection(
     ) {
         SectionHeader(
             title = "手表生态工具",
-            subtitle = "录音高速导入、遥控小米相机与澎湃 OS 实况通知桥接",
-            badgeText = "$activeToolCount/3 已启用",
+            subtitle = "录音高速导入、遥控小米相机、澎湃 OS 实况通知与生活助手桥接",
+            badgeText = "$activeToolCount/4 已启用",
             badgeContentColor = if (activeToolCount > 0) colors.unlockAccent else colors.inkTertiary,
             badgeContainerColor = if (activeToolCount > 0) colors.unlockAccentContainer else colors.well,
         )
@@ -264,6 +266,122 @@ fun CompanionToolsSection(
                             style = type.caption,
                             color = colors.inkTertiary,
                         )
+                    }
+                }
+            }
+        }
+
+        // 4. Samsung Assistant CN (`com.samsung.android.app.sreminder`) <-> HyperOS Express & Trip Bridge
+        SurfaceCard {
+            SwitchPreference(
+                title = "三星生活助手 ↔ HyperOS 快递与行程",
+                summary = "解锁三星生活助手国行/GMS 限制，自动捕获澎湃 OS 快递取件码、高铁、航班与打车通知并注入手表原生生活助手",
+                checked = config.sreminderBridgeEnabled,
+                onCheckedChange = { enabled ->
+                    onAction(AppUiAction.ToggleSReminderBridge(enabled))
+                },
+            )
+            CardDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val srStatusLabel = when {
+                    !config.sreminderBridgeEnabled -> "已关闭"
+                    !sreminder.sreminderInstalled -> "未安装生活助手"
+                    !listenerGranted -> "未授予通知使用权"
+                    sreminder.watchConnected -> "手表已连接 · ${sreminder.totalActiveCount} 条"
+                    sreminder.hookConnected -> "Hook 已就绪 · 待手表连接"
+                    else -> "待激活 Hook"
+                }
+                val srFg = when {
+                    !config.sreminderBridgeEnabled -> colors.inkTertiary
+                    !sreminder.sreminderInstalled || !listenerGranted -> colors.warning
+                    sreminder.watchConnected -> colors.bridgeActive
+                    else -> colors.unlockAccent
+                }
+                val srBg = when {
+                    !config.sreminderBridgeEnabled -> colors.well
+                    !sreminder.sreminderInstalled || !listenerGranted -> colors.warningContainer
+                    sreminder.watchConnected -> colors.bridgeActiveContainer
+                    else -> colors.unlockAccentContainer
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "生活助手桥接状态",
+                        modifier = Modifier.weight(1f),
+                        style = type.label,
+                        color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusPill(
+                        text = srStatusLabel,
+                        contentColor = srFg,
+                        containerColor = srBg,
+                        dotColor = if (config.sreminderBridgeEnabled && sreminder.sreminderInstalled) srFg else null,
+                    )
+                }
+
+                if (!sreminder.sreminderInstalled) {
+                    InlineCallout(
+                        text = "请先在手机安装官方版三星生活助手（com.samsung.android.app.sreminder），并在 LSPosed 勾选其作用域；同时确保手表端生活助手已启用。",
+                        tone = CalloutTone.WARNING,
+                        icon = MiuixIcons.Info,
+                    )
+                } else {
+                    val countSummary = "快递 ${sreminder.expressCount} · 高铁 ${sreminder.trainCount} · 航班 ${sreminder.flightCount} · 打车 ${sreminder.taxiCount}"
+                    val detailLine = listOfNotNull(
+                        sreminder.watchNodeName?.takeIf { it.isNotBlank() }?.let { "手表：$it" },
+                        sreminder.statusDetail?.takeIf { it.isNotBlank() },
+                        sreminder.lastSummary?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+
+                    Text(
+                        text = if (detailLine.isNotBlank()) "$countSummary\n$detailLine" else countSummary,
+                        style = type.caption,
+                        color = colors.inkSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!listenerGranted) {
+                            ActionChip(
+                                text = "通知使用权",
+                                icon = MiuixIcons.Settings,
+                                prominent = true,
+                                accentColor = colors.warning,
+                                onClick = { onAction(AppUiAction.OpenNotificationListenerSettings) },
+                            )
+                        }
+                        ActionChip(
+                            text = "立即同步",
+                            accentColor = colors.unlockAccent,
+                            onClick = { onAction(AppUiAction.SyncSReminderNow) },
+                        )
+                        ActionChip(
+                            text = "推送测试卡",
+                            accentColor = colors.primary,
+                            onClick = { onAction(AppUiAction.SendSReminderTestCards) },
+                        )
+                        if (sreminder.totalActiveCount > 0) {
+                            ActionChip(
+                                text = "清空卡片",
+                                accentColor = colors.inkSecondary,
+                                onClick = { onAction(AppUiAction.ClearSReminderCards) },
+                            )
+                        }
                     }
                 }
             }

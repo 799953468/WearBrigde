@@ -13,6 +13,7 @@ import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.live.LiveUpdatesSnapshot
+import com.alfred.wearbridge.core.sreminder.SReminderBridgeSnapshot
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -61,6 +62,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
     private val liveUpdatesStore = container.liveUpdatesStore
+    private val sreminderBridgeStore = container.sreminderBridgeStore
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -109,6 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val watchTelemetry: WatchTelemetryState,
         val wifiSync: WifiSyncUiState,
         val liveUpdates: LiveUpdatesSnapshot,
+        val sreminderBridge: SReminderBridgeSnapshot,
         val notificationListenerEnabled: Boolean,
     )
 
@@ -139,17 +142,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         keepAlive.copy(config = keepAliveConfig)
     }
 
+    private val liveAndSReminderFlow = combine(
+        liveUpdatesStore.snapshot,
+        sreminderBridgeStore.snapshot,
+        _notificationListenerEnabled,
+    ) { liveUpdates, sreminderBridge, listenerEnabled ->
+        Triple(liveUpdates, sreminderBridge, listenerEnabled)
+    }
+
     private val companionFlow = combine(
         watchTelemetryStore.state,
         wifiSyncRepository.status,
         _wifiSyncing,
-        liveUpdatesStore.snapshot,
-        _notificationListenerEnabled,
-    ) { watchTelemetry, wifiStatus, wifiSyncing, liveUpdates, listenerEnabled ->
+        liveAndSReminderFlow,
+    ) { watchTelemetry, wifiStatus, wifiSyncing, (liveUpdates, sreminderBridge, listenerEnabled) ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
             liveUpdates = liveUpdates,
+            sreminderBridge = sreminderBridge,
             notificationListenerEnabled = listenerEnabled,
         )
     }
@@ -174,6 +185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             watchTelemetry = companion.watchTelemetry,
             wifiSync = companion.wifiSync,
             liveUpdates = companion.liveUpdates,
+            sreminderBridge = companion.sreminderBridge,
             notificationListenerEnabled = companion.notificationListenerEnabled,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
@@ -194,6 +206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             watchTelemetry = watchTelemetryStore.state.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
             liveUpdates = liveUpdatesStore.snapshot.value,
+            sreminderBridge = sreminderBridgeStore.snapshot.value,
             notificationListenerEnabled = _notificationListenerEnabled.value,
             update = _update.value,
         ),
@@ -369,6 +382,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
+            is AppUiAction.ToggleSReminderBridge -> {
+                updateSyncConfig { it.copy(sreminderBridgeEnabled = action.enabled) }
+                val installed = sreminderBridgeStore.refreshInstalledStatus()
+                if (action.enabled) {
+                    if (!installed) {
+                        emitMessage("请先在手机安装三星生活助手（com.samsung.android.app.sreminder）")
+                    } else if (!liveUpdatesStore.refreshListenerPermission()) {
+                        _notificationListenerEnabled.value = false
+                        emitMessage("请授予「通知使用权」以抓取 HyperOS 快递与行程通知")
+                    } else {
+                        sreminderBridgeStore.triggerResyncAll()
+                    }
+                }
+            }
+
+            AppUiAction.SyncSReminderNow -> {
+                val installed = sreminderBridgeStore.refreshInstalledStatus()
+                if (!installed) {
+                    emitMessage("未检测到三星生活助手（com.samsung.android.app.sreminder）", isError = true)
+                } else {
+                    val sent = sreminderBridgeStore.triggerResyncAll()
+                    emitMessage(
+                        if (sent) "已向三星生活助手发送重连与同步指令" else "发送同步指令失败",
+                        isError = !sent,
+                    )
+                }
+            }
+
+            AppUiAction.SendSReminderTestCards -> {
+                val installed = sreminderBridgeStore.refreshInstalledStatus()
+                if (!installed) {
+                    emitMessage("未检测到三星生活助手（com.samsung.android.app.sreminder）", isError = true)
+                } else {
+                    val sent = sreminderBridgeStore.pushSampleCards()
+                    emitMessage(
+                        if (sent) "已推送测试快递与高铁行程卡片，请检查手表生活助手" else "推送测试卡片失败",
+                        isError = !sent,
+                    )
+                }
+            }
+
+            AppUiAction.ClearSReminderCards -> {
+                sreminderBridgeStore.clearAllAndSync()
+                emitMessage("已清空生活助手桥接卡片")
+            }
+
             // Extended unlock suite toggles
             is AppUiAction.ToggleUnlockShmAgeGate -> {
                 updateSyncConfig { it.copy(unlockShmAgeGate = action.enabled) }
@@ -499,6 +558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshEnvironment() {
         _notificationListenerEnabled.value = liveUpdatesStore.refreshListenerPermission()
+        sreminderBridgeStore.refreshInstalledStatus()
         if (_environment.value.isChecking) return
         _environment.update { it.copy(isChecking = true) }
         viewModelScope.launch {

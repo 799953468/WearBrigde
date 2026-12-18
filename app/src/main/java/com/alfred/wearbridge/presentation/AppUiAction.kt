@@ -55,6 +55,10 @@ sealed interface AppUiAction {
     data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
     data class ToggleCameraController(val enabled: Boolean) : AppUiAction
     data class ToggleLiveUpdatesBridge(val enabled: Boolean) : AppUiAction
+    data class ToggleSReminderBridge(val enabled: Boolean) : AppUiAction
+    data object SyncSReminderNow : AppUiAction
+    data object SendSReminderTestCards : AppUiAction
+    data object ClearSReminderCards : AppUiAction
 
     // Extended unlock suite actions
     data class ToggleUnlockShmAgeGate(val enabled: Boolean) : AppUiAction
