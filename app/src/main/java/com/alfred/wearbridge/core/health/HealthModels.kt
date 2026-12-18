@@ -132,6 +132,161 @@ data class StressRecord(
     val score: Int,
 )
 
+/** Daily calories burned summary from `com_samsung_shealth_calories__burned`. */
+data class DailyCalorieSummary(
+    val dayIndex: Long,
+    val dayStartSec: Long,
+    val activeCaloriesKcal: Double,
+    val restCaloriesKcal: Double = 0.0,
+    val exerciseCaloriesKcal: Double = 0.0,
+)
+
+/** Raw daytime nap interval from `com_samsung_shealth_vitality_nap__data` (epoch ms). */
+data class NapInput(
+    val startMs: Long,
+    val endMs: Long,
+    val tzOffsetSec: Long,
+)
+
+/** Single GPS track coordinate (epoch seconds + WGS-84 degrees). */
+data class GpsPoint(
+    val timeSec: Long,
+    val lat: Float,
+    val lon: Float,
+)
+
+/** Workout session bridged from `com_samsung_health_exercise` to Mi Health `SportBasicReport`. */
+data class WorkoutRecord(
+    val id: String,
+    val startSec: Long,
+    val endSec: Long,
+    val durationSec: Int,
+    val tzOffsetSec: Long,
+    val samsungExerciseType: Int,
+    val miSportType: Int,
+    val miProtoType: Int,
+    val distanceMeters: Int? = null,
+    val caloriesKcal: Int? = null,
+    val totalCaloriesKcal: Int? = null,
+    val steps: Int? = null,
+    val avgHr: Int? = null,
+    val maxHr: Int? = null,
+    val minHr: Int? = null,
+    val avgSpeedKmh: Float? = null,
+    val maxSpeedKmh: Float? = null,
+    val avgPaceSec: Int? = null,
+    val maxPaceSec: Int? = null,
+    val avgCadence: Int? = null,
+    val maxCadence: Int? = null,
+    val riseHeightMeters: Float? = null,
+    val fallHeightMeters: Float? = null,
+    val maxHeightMeters: Float? = null,
+    val minHeightMeters: Float? = null,
+    val vo2Max: Int? = null,
+    val poolWidthMeters: Int? = null,
+    val strokeCount: Int? = null,
+    val turnCount: Int? = null,
+    val gpsPoints: List<GpsPoint> = emptyList(),
+)
+
+/** Weight & BIA body composition measurement bridged to Mi Health `WeightItem`. */
+data class WeightRecord(
+    val timeSec: Long,
+    val weightKg: Float,
+    val heightCm: Float? = null,
+    val bmi: Float? = null,
+    val bodyFatRate: Float? = null,
+    val fatMassKg: Float? = null,
+    val skeletalMuscleMassKg: Float? = null,
+    val muscleMassKg: Float? = null,
+    val muscleRate: Float? = null,
+    val bodyWaterMassKg: Float? = null,
+    val moistureRate: Float? = null,
+    val fatFreeMassKg: Float? = null,
+    val basalMetabolism: Int? = null,
+    val visceralFat: Float? = null,
+)
+
+/** Blood pressure measurement bridged to Mi Health `BloodPressureItem`. */
+data class BloodPressureRecord(
+    val timeSec: Long,
+    val systolic: Int,
+    val diastolic: Int,
+    val pulse: Int? = null,
+)
+
+/** Nightly/measured skin temperature bridged to Mi Health `TemperatureItem`. */
+data class SkinTempRecord(
+    val timeSec: Long,
+    val skinTempC: Float,
+    val bodyTempC: Float? = null,
+)
+
+/** Daily skin temperature baseline trend bridged to Mi Health `TemperatureTrendItem`. */
+data class TempTrendRecord(
+    val timeSec: Long,
+    val baseTempC: Float,
+    val baseLineC: Float,
+    val diffTempC: Float,
+    val status: Int,
+)
+
+/** Daily resting heart rate bridged to Mi Health `RestHrItem`. */
+data class RestHrRecord(
+    val timeSec: Long,
+    val bpm: Int,
+)
+
+/** Daily training load bridged to Mi Health `TrainingLoadItem`. */
+data class TrainingLoadRecord(
+    val timeSec: Long,
+    val wtlSum: Int,
+    val currentDayTl: Int? = null,
+    val optimalMin: Int? = null,
+    val optimalMax: Int? = null,
+    val overreaching: Int? = null,
+)
+
+/** VO2 max measurement bridged to Mi Health `Vo2MaxItem`. */
+data class Vo2MaxRecord(
+    val timeSec: Long,
+    val vo2Max: Int,
+)
+
+/** Daily vitality / energy score bridged to Mi Health `EnergyItem`. */
+data class EnergyScoreRecord(
+    val timeSec: Long,
+    val score: Int,
+    val state: Int? = null,
+    val stateValue: Int? = null,
+)
+
+/** Daytime nap record bridged to Mi Health `DayNightSleepReport` via `recordDaytimeSleep`. */
+data class DaytimeSleepRecord(
+    val bedSec: Long,
+    val wakeSec: Long,
+    val durationMin: Int,
+    val tzOffsetSec: Long,
+    val stages: List<MiSleepStage> = emptyList(),
+)
+
+/** Alert subtypes carried in [AbnormalAlertRecord.type]. */
+object AbnormalAlertType {
+    const val STRESS = "stress"
+    const val HR_HIGH = "hr_high"
+    const val HR_LOW = "hr_low"
+    const val AFIB = "afib"
+}
+
+/** Abnormal health alert bridged to Mi Health `AbnormalRecordItem` / `AbnormalFibItem`. */
+data class AbnormalAlertRecord(
+    val type: String,
+    val startSec: Long,
+    val endSec: Long,
+    val value: Int? = null,
+    val threshold: Int = 0,
+)
+
 /** Complete typed payload exchanged via `mihealth_queue.json`. */
 data class HealthQueueData(
     val generatedAtSec: Long,
@@ -149,6 +304,17 @@ data class HealthQueueData(
     val validStand: List<ValidStandRecord> = emptyList(),
     val floors: List<FloorRecord> = emptyList(),
     val stress: List<StressRecord> = emptyList(),
+    val workouts: List<WorkoutRecord> = emptyList(),
+    val weight: List<WeightRecord> = emptyList(),
+    val bloodPressure: List<BloodPressureRecord> = emptyList(),
+    val skinTemp: List<SkinTempRecord> = emptyList(),
+    val tempTrend: List<TempTrendRecord> = emptyList(),
+    val restHr: List<RestHrRecord> = emptyList(),
+    val trainingLoad: List<TrainingLoadRecord> = emptyList(),
+    val vo2Max: List<Vo2MaxRecord> = emptyList(),
+    val energyScore: List<EnergyScoreRecord> = emptyList(),
+    val daytimeSleep: List<DaytimeSleepRecord> = emptyList(),
+    val abnormalAlerts: List<AbnormalAlertRecord> = emptyList(),
 ) {
     fun stats(bytes: Long = 0L): QueueStats = QueueStats(
         sleep = sleep.size,
@@ -161,6 +327,17 @@ data class HealthQueueData(
         validStand = validStand.size,
         floors = floors.size,
         stress = stress.size,
+        workouts = workouts.size,
+        weight = weight.size,
+        bloodPressure = bloodPressure.size,
+        skinTemp = skinTemp.size,
+        tempTrend = tempTrend.size,
+        restHr = restHr.size,
+        trainingLoad = trainingLoad.size,
+        vo2Max = vo2Max.size,
+        energyScore = energyScore.size,
+        daytimeSleep = daytimeSleep.size,
+        abnormalAlerts = abnormalAlerts.size,
         bytes = bytes,
     )
 }
@@ -177,11 +354,24 @@ data class QueueStats(
     val validStand: Int = 0,
     val floors: Int = 0,
     val stress: Int = 0,
+    val workouts: Int = 0,
+    val weight: Int = 0,
+    val bloodPressure: Int = 0,
+    val skinTemp: Int = 0,
+    val tempTrend: Int = 0,
+    val restHr: Int = 0,
+    val trainingLoad: Int = 0,
+    val vo2Max: Int = 0,
+    val energyScore: Int = 0,
+    val daytimeSleep: Int = 0,
+    val abnormalAlerts: Int = 0,
     val bytes: Long = 0L,
 ) {
     val totalRecords: Int
         get() = sleep + hr + spo2 + steps + calories +
-            activeStages + mhIntensity + validStand + floors + stress
+            activeStages + mhIntensity + validStand + floors + stress +
+            workouts + weight + bloodPressure + skinTemp + tempTrend +
+            restHr + trainingLoad + vo2Max + energyScore + daytimeSleep + abnormalAlerts
 
     fun toCountMap(): Map<String, Int> = linkedMapOf(
         HealthCategory.SLEEP.key to sleep,
@@ -194,6 +384,17 @@ data class QueueStats(
         HealthCategory.VALID_STAND.key to validStand,
         HealthCategory.FLOORS.key to floors,
         HealthCategory.STRESS.key to stress,
+        HealthCategory.WORKOUT.key to workouts,
+        HealthCategory.WEIGHT.key to weight,
+        HealthCategory.BLOOD_PRESSURE.key to bloodPressure,
+        HealthCategory.SKIN_TEMP.key to skinTemp,
+        HealthCategory.TEMP_TREND.key to tempTrend,
+        HealthCategory.REST_HR.key to restHr,
+        HealthCategory.TRAINING_LOAD.key to trainingLoad,
+        HealthCategory.VO2_MAX.key to vo2Max,
+        HealthCategory.ENERGY_SCORE.key to energyScore,
+        HealthCategory.DAYTIME_SLEEP.key to daytimeSleep,
+        HealthCategory.ABNORMAL_ALERT.key to abnormalAlerts,
     )
 }
 
@@ -209,6 +410,17 @@ enum class HealthCategory(val key: String) {
     FLOORS("floors"),
     CALORIES("calories"),
     STRESS("stress"),
+    WORKOUT("workouts"),
+    WEIGHT("weight"),
+    BLOOD_PRESSURE("bloodPressure"),
+    SKIN_TEMP("skinTemp"),
+    TEMP_TREND("tempTrend"),
+    REST_HR("restHr"),
+    TRAINING_LOAD("trainingLoad"),
+    VO2_MAX("vo2Max"),
+    ENERGY_SCORE("energyScore"),
+    DAYTIME_SLEEP("daytimeSleep"),
+    ABNORMAL_ALERT("abnormalAlerts"),
     ;
 
     companion object {

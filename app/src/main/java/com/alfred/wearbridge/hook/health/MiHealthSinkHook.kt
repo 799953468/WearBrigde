@@ -220,7 +220,7 @@ internal object MiHealthSinkHook {
             return JSONObject().put("error", "queue file not found: ${queueFile.absolutePath}")
         }
 
-        val queue = HealthQueueCodec.decodeQueue(JSONObject(queueFile.readText(Charsets.UTF_8)))
+        val queue = HealthQueueCodec.decodeQueueFromString(queueFile.readText(Charsets.UTF_8))
         val recorder = MiHealthRecorderClient(application.classLoader)
         val tzOffsetSec = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
         val result = JSONObject().apply {
@@ -280,6 +280,39 @@ internal object MiHealthSinkHook {
         }
         writtenOrPurgedCount += runCategory(result, HealthCategory.STRESS, succeeded) {
             recorder.recordStress(batch.stress, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.WORKOUT, succeeded) {
+            recorder.recordWorkouts(batch.workouts, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.WEIGHT, succeeded) {
+            recorder.recordWeights(batch.weight, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.BLOOD_PRESSURE, succeeded) {
+            recorder.recordBloodPressures(batch.bloodPressure, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.SKIN_TEMP, succeeded) {
+            recorder.recordSkinTemps(batch.skinTemp, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.TEMP_TREND, succeeded) {
+            recorder.recordTempTrends(batch.tempTrend, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.REST_HR, succeeded) {
+            recorder.recordRestHrs(batch.restHr, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.TRAINING_LOAD, succeeded) {
+            recorder.recordTrainingLoads(batch.trainingLoad, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.VO2_MAX, succeeded) {
+            recorder.recordVo2Max(batch.vo2Max, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.ENERGY_SCORE, succeeded) {
+            recorder.recordEnergyScores(batch.energyScore, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.DAYTIME_SLEEP, succeeded) {
+            recorder.recordDaytimeSleep(batch.daytimeSleep, tzOffsetSec)
+        }
+        writtenOrPurgedCount += runCategory(result, HealthCategory.ABNORMAL_ALERT, succeeded) {
+            recorder.recordAbnormalAlerts(batch.abnormalAlerts, tzOffsetSec)
         }
 
         val updatedWatermarks = IncrementalFilter.advanceWatermarks(
@@ -403,7 +436,7 @@ internal object MiHealthSinkHook {
         safely("save import state") {
             val file = File(application.filesDir, HealthBridgeContract.MI_STATE_REL_PATH)
             file.parentFile?.mkdirs()
-            file.writeText(HealthQueueCodec.encodeWatermarks(watermarks).toString(), Charsets.UTF_8)
+            file.writeText(HealthQueueCodec.encodeWatermarksToString(watermarks), Charsets.UTF_8)
         }
 
     private fun writeResult(application: Application, json: JSONObject) {

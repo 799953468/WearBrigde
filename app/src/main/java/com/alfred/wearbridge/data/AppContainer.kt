@@ -1,6 +1,12 @@
 package com.alfred.wearbridge.data
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
@@ -13,7 +19,10 @@ import com.alfred.wearbridge.data.shell.SystemGateway
 import com.alfred.wearbridge.data.telemetry.BridgeEventProcessor
 import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.alfred.wearbridge.data.telemetry.SyncStatusStore
+import com.alfred.wearbridge.data.telemetry.WatchTelemetryNotifier
+import com.alfred.wearbridge.data.telemetry.WatchTelemetryStore
 import com.alfred.wearbridge.data.update.UpdateRepository
+import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
 /**
  * Lightweight manual dependency container owned by `WearBridgeApp`.
@@ -30,12 +39,24 @@ class AppContainer(
     val configRepository: ConfigRepository = ConfigRepository(appContext)
     val eventLogStore: EventLogStore = EventLogStore(appContext)
     val syncStatusStore: SyncStatusStore = SyncStatusStore(appContext)
+    val watchTelemetryStore: WatchTelemetryStore = WatchTelemetryStore(appContext)
+    val watchTelemetryNotifier: WatchTelemetryNotifier = WatchTelemetryNotifier(appContext)
+    val wearingMuteController: WearingMuteController = WearingMuteController(appContext)
+    val wifiSyncRepository: WifiSyncRepository = WifiSyncRepository(
+        context = appContext,
+        shell = shell,
+        eventLogStore = eventLogStore,
+    )
     val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
     val bridgeEventProcessor: BridgeEventProcessor = BridgeEventProcessor(
         configRepository = configRepository,
         syncStatusStore = syncStatusStore,
         eventLogStore = eventLogStore,
         healthSyncScheduler = healthSyncScheduler,
+        watchTelemetryStore = watchTelemetryStore,
+        watchTelemetryNotifier = watchTelemetryNotifier,
+        wearingMuteController = wearingMuteController,
+        wifiSyncRepository = wifiSyncRepository,
     )
     val environmentRepository: EnvironmentRepository = EnvironmentRepository(
         context = appContext,
@@ -54,4 +75,39 @@ class AppContainer(
     )
     val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
+
+    // Strong references prevent listener GC.
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> bridgeEventProcessor.onScreenInteractiveChanged(screenOn = true)
+                Intent.ACTION_SCREEN_OFF -> bridgeEventProcessor.onScreenInteractiveChanged(screenOn = false)
+            }
+        }
+    }
+
+    private val wearingMuteConfigListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == SyncConfig.KEY_WEARING_AUTO_MUTE_PHONE &&
+                !prefs.getBoolean(SyncConfig.KEY_WEARING_AUTO_MUTE_PHONE, false)
+            ) {
+                wearingMuteController.forceRestoreIfMuted()
+            }
+        }
+
+    init {
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            appContext.registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } catch (_: Throwable) {
+        }
+        try {
+            SyncConfig.sharedPrefs(appContext)
+                .registerOnSharedPreferenceChangeListener(wearingMuteConfigListener)
+        } catch (_: Throwable) {
+        }
+    }
 }

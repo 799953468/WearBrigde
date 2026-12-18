@@ -90,4 +90,52 @@ class ActivityAggregatorTest {
         assertEquals(hourStartMs / 1000L + 7200L, stands[1].startSec)
         assertTrue(stands[1].endSec == stands[1].startSec + 3600L)
     }
+
+    @Test
+    fun buildsTimestampedFloorsWithDaySummaryFallback() {
+        val tz = 28_800L
+        val day1 = 20_000L
+        val day2 = 20_001L
+        val d1Start = ActivityAggregator.dayStartSec(day1, tz)
+        val d2Start = ActivityAggregator.dayStartSec(day2, tz)
+
+        val days = listOf(
+            DaySummary(day1, activeMs = 1000L, floors = 5, startSec = d1Start),
+            DaySummary(day2, activeMs = 1000L, floors = 6, startSec = d2Start),
+        )
+        // Day 2 has timestamped floors; day 1 falls back to midnight summary
+        val timed = listOf(
+            FloorRecord(d2Start + 36_000L, 3),
+            FloorRecord(d2Start + 50_000L, 3),
+        )
+
+        val merged = ActivityAggregator.buildFloorsWithFallback(timed, days, tz)
+        assertEquals(
+            listOf(
+                FloorRecord(d1Start, 5),
+                FloorRecord(d2Start + 36_000L, 3),
+                FloorRecord(d2Start + 50_000L, 3),
+            ),
+            merged,
+        )
+    }
+
+    @Test
+    fun supplementsNonStepActiveCaloriesWithoutDoubleCounting() {
+        val tz = 28_800L
+        val day = 20_000L
+        val dStart = ActivityAggregator.dayStartSec(day, tz)
+        val stepCals = listOf(
+            CalorieRecord(dStart + 36_000L, 40.0),
+            CalorieRecord(dStart + 40_000L, 10.0),
+        )
+        val burned = listOf(
+            DailyCalorieSummary(dayIndex = day, dayStartSec = dStart, activeCaloriesKcal = 256.5),
+        )
+
+        val supplemented = ActivityAggregator.supplementActiveCalories(stepCals, burned, tz)
+        assertEquals(3, supplemented.size)
+        val total = supplemented.sumOf { it.caloriesKcal }
+        assertEquals(256.5, total, 0.01)
+    }
 }

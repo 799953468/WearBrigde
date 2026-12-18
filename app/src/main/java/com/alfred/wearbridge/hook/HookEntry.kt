@@ -15,12 +15,14 @@ import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.safely
+import com.alfred.wearbridge.hook.telemetry.WatchTelemetryHook
 import com.alfred.wearbridge.hook.unlock.SHealthRegionHook
 import com.alfred.wearbridge.hook.unlock.SamsungPayGearHook
 import com.alfred.wearbridge.hook.unlock.ShmRegionHook
 import com.alfred.wearbridge.hook.unlock.WatchVendorSpoofHook
 import com.alfred.wearbridge.hook.unlock.WearableDeviceHook
 import com.alfred.wearbridge.hook.unlock.WearableRegionHook
+import com.alfred.wearbridge.hook.wifi.WatchWifiSyncHook
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -45,10 +47,15 @@ class HookEntry : XposedModule() {
         )
         when (param.packageName) {
             PackageNames.MODULE -> hookSelf(target)
-            PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7, PackageNames.SHM -> {
+            PackageNames.PLUGIN,
+            PackageNames.PLUGIN_WATCH7,
+            PackageNames.WATER_PLUGIN,
+            PackageNames.SHM,
+            -> {
                 if (param.isFirstPackage) {
                     if (PackageNames.isWatchPlugin(param.packageName)) {
                         safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
+                        safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
                     }
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }
@@ -105,16 +112,18 @@ class HookEntry : XposedModule() {
         }
 
         safely("sleep signal") { SleepSignalHook.install(target, app) }
+        safely("watch telemetry") { WatchTelemetryHook.install(target, app) }
         if (config.wearableDeviceUnlock) {
             safely("wearable device") { WearableDeviceHook.install(target) }
         }
         if (config.wearableRegionUnlock) {
             safely("wearable region") { WearableRegionHook.install(target) }
         }
-        // Reverse sync, watch alarm bridge, and vendor spoof only run inside the plugin's main process.
+        // Reverse sync, watch alarm/wifi bridges, and vendor spoof only run inside the plugin's main process.
         if (target.processName == target.packageName) {
             safely("reverse DND") { ReverseDndHook.install(target, app) }
             safely("watch alarm") { WatchAlarmHook.install(target, app) }
+            safely("watch wifi sync") { WatchWifiSyncHook.install(target, app) }
             if (config.watchVendorSpoof) {
                 safely("vendor") { WatchVendorSpoofHook.install(target) }
             }

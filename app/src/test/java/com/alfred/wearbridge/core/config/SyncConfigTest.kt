@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.core.config
 
 import android.content.SharedPreferences
+import com.alfred.wearbridge.core.contract.PackageNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,10 +41,22 @@ class SyncConfigTest {
             alarmSync = false,
             alarmAlertSync = false,
             alarmWatchControl = false,
+            unlockShmAgeGate = true,
+            unlockSHealthAdvanced = false,
+            watchBatteryTelemetry = false,
+            watchFullChargeAlert = false,
+            watchFullChargeThreshold = 85,
+            watchDisconnectAlert = false,
+            theaterModeSync = false,
+            wearingAutoMutePhone = true,
+            wifiConfigSyncEnabled = false,
         )
         val prefs = FakePrefs()
         config.writeTo(prefs.edit()).apply()
         assertEquals(config, SyncConfig.from(prefs))
+        // Verify exact coordinated remote pref keys used by unlocks-dev.
+        assertTrue(prefs.getBoolean("unlock_shm_age_gate", false))
+        assertFalse(prefs.getBoolean("unlock_shealth_advanced", true))
     }
 
     @Test
@@ -94,6 +107,31 @@ class SyncConfigTest {
             SyncConfig.MAX_HEALTH_SYNC_INTERVAL_MIN,
             maxOutPrefs.getInt(SyncConfig.KEY_HEALTH_SYNC_INTERVAL_MIN, -1),
         )
+
+        val lowThresholdPrefs = FakePrefs()
+        lowThresholdPrefs.edit()
+            .putInt(SyncConfig.KEY_WATCH_FULL_CHARGE_THRESHOLD, 50)
+            .apply()
+        assertEquals(
+            SyncConfig.MIN_WATCH_FULL_CHARGE_THRESHOLD,
+            SyncConfig.from(lowThresholdPrefs).watchFullChargeThreshold,
+        )
+
+        val highThresholdPrefs = FakePrefs()
+        SyncConfig(watchFullChargeThreshold = 150)
+            .writeTo(highThresholdPrefs.edit())
+            .apply()
+        assertEquals(
+            SyncConfig.MAX_WATCH_FULL_CHARGE_THRESHOLD,
+            highThresholdPrefs.getInt(SyncConfig.KEY_WATCH_FULL_CHARGE_THRESHOLD, -1),
+        )
+    }
+
+    @Test
+    fun waterPluginIncludedInSupportedWatchPlugins() {
+        assertTrue(PackageNames.isWatchPlugin(PackageNames.WATER_PLUGIN))
+        assertTrue(PackageNames.WATER_PLUGIN in PackageNames.PLUGIN_PACKAGES)
+        assertTrue(PackageNames.WATER_PLUGIN in PackageNames.ALL_HOOK_SCOPES)
     }
 
     @Test

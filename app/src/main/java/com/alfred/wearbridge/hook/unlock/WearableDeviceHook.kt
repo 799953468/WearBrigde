@@ -133,6 +133,9 @@ internal object WearableDeviceHook {
         "com.samsung.android.waterplugin.activity.inlinecue.ui.BNRInlineCue",
         // Watch Pay APK installer -> standard ACTION_VIEW FileProvider installer.
         "com.samsung.android.companionservice.service.pay.ApkUtils",
+        // BatteryProviderFactory -> keep AOSP BatteryProvider instead of BatteryProviderOneUi5
+        // (which calls missing com.samsung.android.os.SemCompanionDeviceBatteryInfo when OneUI >= 5.1.1).
+        "com.samsung.android.companionservice.batteryprovider.providers.BatteryProviderFactory",
     )
 
     private val settingsListSaMethods = setOf(
@@ -331,7 +334,11 @@ internal object WearableDeviceHook {
             HookRuntime.hook(method).intercept { false }
         }
 
-        // Guard 7: Camera controller SupportApi.initialize() (Samsung camera SDK).
+        // Guard 7: Camera controller SupportApi.initialize() (Samsung SemFloatingFeature/SemSystemProperties).
+        // Wave 2 Camera Controller note: keep this guard skipping SEM reads on non-Samsung phones,
+        // and explicitly configure SupportApi flags (setSamsungDevice/setSupport/setOneUiVersion +
+        // isSupportWatch -> true), CamCtrlEnableSender (/camera_controller_oobe), and
+        // ServiceConnection.Companion while keeping Guard 17's foldable checks pinned to false.
         safely("wearable guard camera controller") {
             val supportApi = Reflect.loadClass(
                 "com.samsung.android.companionapps.cameracontroller.event.SupportApi",

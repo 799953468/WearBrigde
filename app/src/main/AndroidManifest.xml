@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -10,6 +11,7 @@
     <queries>
         <package android:name="com.samsung.wearable.watchuniteplugin" />
         <package android:name="com.samsung.wearable.watch7plugin" />
+        <package android:name="com.samsung.android.waterplugin" />
         <package android:name="com.samsung.android.app.watchmanager" />
         <package android:name="com.samsung.accessory" />
         <package android:name="com.samsung.android.samsungpay.gear" />
@@ -47,6 +49,11 @@
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_SLEEP_CHANGED" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_EVENT" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_HEALTH_DUMP_READY" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_TELEMETRY" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_WEARING_CHANGED" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_THEATER_MODE" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_DISCONNECT_ALERT" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WIFI_SYNC_RESULT" />
             </intent-filter>
         </receiver>
 

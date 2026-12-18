@@ -79,6 +79,75 @@ object ActivityAggregator {
         .map { FloorRecord(startSec = it.startSec, floors = it.floors) }
 
     /**
+     * Prefers timestamped floor climbs from `com_samsung_health_floors__climbed` on days that have
+     * them, falling back to midnight `activity_day__summary` totals on older days.
+     */
+    fun buildFloorsWithFallback(
+        timestampedFloors: List<FloorRecord>,
+        days: Collection<DaySummary>,
+        tzOffsetSec: Long,
+    ): List<FloorRecord> {
+        val validTimed = timestampedFloors.filter { it.startSec > 0L && it.floors > 0 }
+        if (validTimed.isEmpty()) return buildFloors(days)
+
+        val coveredDays = HashSet<Long>(validTimed.size)
+        for (record in validTimed) {
+            coveredDays.add(Math.floorDiv(record.startSec + tzOffsetSec, DAY_SEC))
+        }
+        val out = ArrayList<FloorRecord>(validTimed.size + days.size)
+        out.addAll(validTimed)
+        for (day in days) {
+            if (day.floors > 0 && day.dayIndex !in coveredDays) {
+                out.add(FloorRecord(startSec = day.startSec, floors = day.floors))
+            }
+        }
+        out.sortBy { it.startSec }
+        return out
+    }
+
+    /**
+     * Supplements step-derived [CalorieRecord]s with non-step active calorie deltas from
+     * `com_samsung_shealth_calories__burned` (e.g., cycling, swimming, strength, treadmill) without
+     * double-counting step calories already present on the same local day.
+     */
+    fun supplementActiveCalories(
+        stepCalories: List<CalorieRecord>,
+        dailyBurned: List<DailyCalorieSummary>,
+        tzOffsetSec: Long,
+    ): List<CalorieRecord> {
+        if (dailyBurned.isEmpty()) return stepCalories
+        val stepSumByDay = HashMap<Long, Double>()
+        val usedTimes = HashSet<Long>(stepCalories.size)
+        for (record in stepCalories) {
+            val day = Math.floorDiv(record.timeSec + tzOffsetSec, DAY_SEC)
+            stepSumByDay[day] = (stepSumByDay[day] ?: 0.0) + record.caloriesKcal
+            usedTimes.add(record.timeSec)
+        }
+
+        val out = ArrayList<CalorieRecord>(stepCalories.size + dailyBurned.size)
+        out.addAll(stepCalories)
+        for (summary in dailyBurned) {
+            if (summary.activeCaloriesKcal <= 0.0 || summary.activeCaloriesKcal.isNaN()) continue
+            val existing = stepSumByDay[summary.dayIndex] ?: 0.0
+            val delta = summary.activeCaloriesKcal - existing
+            if (delta <= 1.0) continue
+            var ts = summary.dayStartSec + 12L * HOUR_SEC
+            while (ts in usedTimes) {
+                ts += 30L
+            }
+            usedTimes.add(ts)
+            out.add(
+                CalorieRecord(
+                    timeSec = ts,
+                    caloriesKcal = Math.round(delta * 100.0) / 100.0,
+                ),
+            )
+        }
+        out.sortBy { it.timeSec }
+        return out
+    }
+
+    /**
      * Builds active stages (Mi Health `ActiveStageItem`) for days with positive `activeMs`.
      * Keeps bins meeting [CADENCE_THRESHOLD_SPM], merges gaps <= [ACTIVE_STAGE_MAX_GAP_MS],
      * and classifies speed into RUN / FAST_WALK / WALK.

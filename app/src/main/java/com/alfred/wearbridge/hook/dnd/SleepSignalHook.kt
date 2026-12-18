@@ -1,6 +1,8 @@
 package com.alfred.wearbridge.hook.dnd
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +23,7 @@ import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Watch -> phone: intercepts Samsung Wearable Data Layer items for watch bedtime and watch DND
@@ -35,7 +38,22 @@ internal object SleepSignalHook {
     private const val VALUE_TYPE_CLASS =
         "com.samsung.android.companionservice.settings.dataitem.data.ValueType"
 
+    /** Verified in `Advanced.THEATER_MODE_IS_CHECKED` (key: `booleanIsChecked`). */
+    private const val PATH_THEATER_MODE =
+        "/w_module_sec_watch_setting/advanced/theater_mode/enabled"
+
+    /** Verified in `SecuritySettings.WRIST_DETECTION` (key: `booleanIsDisabled`, inverted). */
+    private const val PATH_WRIST_DETECTION =
+        "/w_module_sec_watch_setting/securitysetting/wrist_detection"
+
+    private val bridgeReceiverComponent = ComponentName(
+        PackageNames.MODULE,
+        "${PackageNames.MODULE_CLASS}.BridgeReceiver",
+    )
+
     private val reducer = SleepSignalReducer()
+    private val lastTheaterMode = AtomicReference<Boolean?>(null)
+    private val lastWristDetectionEnabled = AtomicReference<Boolean?>(null)
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val timerLock = Any()
     private var pendingOffRunnable: Runnable? = null
@@ -81,7 +99,46 @@ internal object SleepSignalHook {
         extClass: Class<*>,
         booleanType: Any,
     ) {
-        val path = (Reflect.callMethod(item, "getUri") as? Uri)?.path ?: return
+        val uri = Reflect.callMethod(item, "getUri") as? Uri ?: return
+        val path = uri.path ?: return
+
+        if (path == PATH_THEATER_MODE) {
+            val enabled = Reflect.callStaticMethod(
+                extClass,
+                "getValueBy",
+                item,
+                "booleanIsChecked",
+                booleanType,
+            ) as? Boolean ?: return
+            if (lastTheaterMode.getAndSet(enabled) != enabled) {
+                HookLog.i("$PATH_THEATER_MODE = $enabled")
+                sendDirect(context, BridgeActions.WATCH_THEATER_MODE) {
+                    putExtra(BridgeActions.EXTRA_THEATER_MODE, enabled)
+                    uri.host?.takeIf { it.isNotBlank() }?.let { putExtra(BridgeActions.EXTRA_NODE_ID, it) }
+                }
+            }
+            return
+        }
+
+        if (path == PATH_WRIST_DETECTION) {
+            val disabled = Reflect.callStaticMethod(
+                extClass,
+                "getValueBy",
+                item,
+                "booleanIsDisabled",
+                booleanType,
+            ) as? Boolean ?: return
+            val wristDetectionEnabled = !disabled
+            if (lastWristDetectionEnabled.getAndSet(wristDetectionEnabled) != wristDetectionEnabled) {
+                HookLog.i("$PATH_WRIST_DETECTION enabled=$wristDetectionEnabled")
+                sendDirect(context, BridgeActions.WATCH_WEARING_CHANGED) {
+                    putExtra(BridgeActions.EXTRA_WRIST_DETECTION_ENABLED, wristDetectionEnabled)
+                    uri.host?.takeIf { it.isNotBlank() }?.let { putExtra(BridgeActions.EXTRA_NODE_ID, it) }
+                }
+            }
+            return
+        }
+
         val channel = WatchChannel.fromPath(path) ?: return
 
         val value = Reflect.callStaticMethod(
@@ -165,6 +222,21 @@ internal object SleepSignalHook {
             putExtra(BridgeActions.EXTRA_SLEEPING, directive.sleeping)
             putExtra(BridgeActions.EXTRA_RESULT, result.name)
             putExtra(BridgeActions.EXTRA_VIA_APP, result == DndApplyResult.NO_ACCESS)
+        }
+    }
+
+    private fun sendDirect(context: Context, action: String, fill: Intent.() -> Unit) {
+        try {
+            context.sendBroadcast(
+                Intent(action).apply {
+                    component = bridgeReceiverComponent
+                    addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    putExtra(BridgeActions.EXTRA_TIME, System.currentTimeMillis())
+                    fill()
+                },
+            )
+        } catch (_: Throwable) {
+            // Never propagate IPC failures back into host plugin processes.
         }
     }
 }

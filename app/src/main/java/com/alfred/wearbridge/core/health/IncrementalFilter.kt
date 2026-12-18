@@ -17,6 +17,17 @@ data class FilteredHealthBatch(
     val floors: List<FloorRecord>,
     val calories: List<CalorieRecord>,
     val stress: List<StressRecord>,
+    val workouts: List<WorkoutRecord> = emptyList(),
+    val weight: List<WeightRecord> = emptyList(),
+    val bloodPressure: List<BloodPressureRecord> = emptyList(),
+    val skinTemp: List<SkinTempRecord> = emptyList(),
+    val tempTrend: List<TempTrendRecord> = emptyList(),
+    val restHr: List<RestHrRecord> = emptyList(),
+    val trainingLoad: List<TrainingLoadRecord> = emptyList(),
+    val vo2Max: List<Vo2MaxRecord> = emptyList(),
+    val energyScore: List<EnergyScoreRecord> = emptyList(),
+    val daytimeSleep: List<DaytimeSleepRecord> = emptyList(),
+    val abnormalAlerts: List<AbnormalAlertRecord> = emptyList(),
 )
 
 /**
@@ -76,6 +87,72 @@ object IncrementalFilter {
             marginSec = 0L,
             timeOf = { it.timeSec },
         )
+        val workouts = filterByTime(
+            items = queue.workouts,
+            sinceSec = watermarks[HealthCategory.WORKOUT],
+            marginSec = DAY_SEC,
+            timeOf = { it.endSec },
+        )
+        val weight = filterByTime(
+            items = queue.weight,
+            sinceSec = watermarks[HealthCategory.WEIGHT],
+            marginSec = 0L,
+            timeOf = { it.timeSec },
+        )
+        val bloodPressure = filterByTime(
+            items = queue.bloodPressure,
+            sinceSec = watermarks[HealthCategory.BLOOD_PRESSURE],
+            marginSec = 0L,
+            timeOf = { it.timeSec },
+        )
+        val skinTemp = filterByTime(
+            items = queue.skinTemp,
+            sinceSec = watermarks[HealthCategory.SKIN_TEMP],
+            marginSec = 0L,
+            timeOf = { it.timeSec },
+        )
+        val tempTrend = filterByTime(
+            items = queue.tempTrend,
+            sinceSec = watermarks[HealthCategory.TEMP_TREND],
+            marginSec = DAY_SEC,
+            timeOf = { it.timeSec },
+        )
+        val restHr = filterByTime(
+            items = queue.restHr,
+            sinceSec = watermarks[HealthCategory.REST_HR],
+            marginSec = DAY_SEC,
+            timeOf = { it.timeSec },
+        )
+        val trainingLoad = filterByTime(
+            items = queue.trainingLoad,
+            sinceSec = watermarks[HealthCategory.TRAINING_LOAD],
+            marginSec = DAY_SEC,
+            timeOf = { it.timeSec },
+        )
+        val vo2Max = filterByTime(
+            items = queue.vo2Max,
+            sinceSec = watermarks[HealthCategory.VO2_MAX],
+            marginSec = 0L,
+            timeOf = { it.timeSec },
+        )
+        val energyScore = filterByTime(
+            items = queue.energyScore,
+            sinceSec = watermarks[HealthCategory.ENERGY_SCORE],
+            marginSec = DAY_SEC,
+            timeOf = { it.timeSec },
+        )
+        val daytimeSleep = filterByTime(
+            items = queue.daytimeSleep,
+            sinceSec = watermarks[HealthCategory.DAYTIME_SLEEP],
+            marginSec = DAY_SEC,
+            timeOf = { it.wakeSec },
+        )
+        val abnormalAlerts = filterByTime(
+            items = queue.abnormalAlerts,
+            sinceSec = watermarks[HealthCategory.ABNORMAL_ALERT],
+            marginSec = 0L,
+            timeOf = { it.endSec },
+        )
         val stageTouchSteps = selectStageTouchSteps(queue.steps, activeStages, tzOffsetSec)
 
         return FilteredHealthBatch(
@@ -90,6 +167,17 @@ object IncrementalFilter {
             floors = floors,
             calories = calories,
             stress = stress,
+            workouts = workouts,
+            weight = weight,
+            bloodPressure = bloodPressure,
+            skinTemp = skinTemp,
+            tempTrend = tempTrend,
+            restHr = restHr,
+            trainingLoad = trainingLoad,
+            vo2Max = vo2Max,
+            energyScore = energyScore,
+            daytimeSleep = daytimeSleep,
+            abnormalAlerts = abnormalAlerts,
         )
     }
 
@@ -161,5 +249,16 @@ object IncrementalFilter {
         HealthCategory.FLOORS -> queue.floors.maxOfOrNull { it.startSec } ?: 0L
         HealthCategory.CALORIES -> queue.calories.maxOfOrNull { it.timeSec } ?: 0L
         HealthCategory.STRESS -> queue.stress.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.WORKOUT -> queue.workouts.maxOfOrNull { it.endSec } ?: 0L
+        HealthCategory.WEIGHT -> queue.weight.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.BLOOD_PRESSURE -> queue.bloodPressure.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.SKIN_TEMP -> queue.skinTemp.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.TEMP_TREND -> queue.tempTrend.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.REST_HR -> queue.restHr.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.TRAINING_LOAD -> queue.trainingLoad.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.VO2_MAX -> queue.vo2Max.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.ENERGY_SCORE -> queue.energyScore.maxOfOrNull { it.timeSec } ?: 0L
+        HealthCategory.DAYTIME_SLEEP -> queue.daytimeSleep.maxOfOrNull { it.wakeSec } ?: 0L
+        HealthCategory.ABNORMAL_ALERT -> queue.abnormalAlerts.maxOfOrNull { it.endSec } ?: 0L
     }
 }

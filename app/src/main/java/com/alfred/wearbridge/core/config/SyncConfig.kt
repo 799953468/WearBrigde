@@ -69,6 +69,24 @@ data class SyncConfig(
     val alarmAlertSync: Boolean = true,
     /** Allow toggling, editing time, and deleting phone alarms from the watch. */
     val alarmWatchControl: Boolean = true,
+    /** Opt-in bypass of Samsung Health Monitor 22-year age check. */
+    val unlockShmAgeGate: Boolean = false,
+    /** Unlock Samsung Health FlavorUtil and next-gen capability gates. */
+    val unlockSHealthAdvanced: Boolean = true,
+    /** Collect live watch battery, charging, PSM, and connection telemetry. */
+    val watchBatteryTelemetry: Boolean = true,
+    /** Notify the phone when the watch finishes charging (threshold or protected full). */
+    val watchFullChargeAlert: Boolean = true,
+    /** Battery percentage threshold (80-100) for full-charge alerts. */
+    val watchFullChargeThreshold: Int = 95,
+    /** Notify the phone immediately when Bluetooth connection to the watch drops. */
+    val watchDisconnectAlert: Boolean = true,
+    /** Sync watch theater mode toggle to phone DND / silence. */
+    val theaterModeSync: Boolean = true,
+    /** Mute phone notification volume while watch is worn and phone screen is off. */
+    val wearingAutoMutePhone: Boolean = false,
+    /** Enable Root-driven Wi-Fi password sync to Galaxy Watch. */
+    val wifiConfigSyncEnabled: Boolean = true,
 ) {
     /** True when at least one watch -> phone channel is enabled. */
     val anyWatchToPhone: Boolean
@@ -116,6 +134,21 @@ data class SyncConfig(
         .putBoolean(KEY_ALARM_SYNC, alarmSync)
         .putBoolean(KEY_ALARM_ALERT_SYNC, alarmAlertSync)
         .putBoolean(KEY_ALARM_WATCH_CONTROL, alarmWatchControl)
+        .putBoolean(KEY_UNLOCK_SHM_AGE_GATE, unlockShmAgeGate)
+        .putBoolean(KEY_UNLOCK_SHEALTH_ADVANCED, unlockSHealthAdvanced)
+        .putBoolean(KEY_WATCH_BATTERY_TELEMETRY, watchBatteryTelemetry)
+        .putBoolean(KEY_WATCH_FULL_CHARGE_ALERT, watchFullChargeAlert)
+        .putInt(
+            KEY_WATCH_FULL_CHARGE_THRESHOLD,
+            watchFullChargeThreshold.coerceIn(
+                MIN_WATCH_FULL_CHARGE_THRESHOLD,
+                MAX_WATCH_FULL_CHARGE_THRESHOLD,
+            ),
+        )
+        .putBoolean(KEY_WATCH_DISCONNECT_ALERT, watchDisconnectAlert)
+        .putBoolean(KEY_THEATER_MODE_SYNC, theaterModeSync)
+        .putBoolean(KEY_WEARING_AUTO_MUTE_PHONE, wearingAutoMutePhone)
+        .putBoolean(KEY_WIFI_CONFIG_SYNC_ENABLED, wifiConfigSyncEnabled)
 
     companion object {
         const val PREFS_NAME = "config"
@@ -143,6 +176,15 @@ data class SyncConfig(
         const val KEY_ALARM_SYNC = "alarm_sync"
         const val KEY_ALARM_ALERT_SYNC = "alarm_alert_sync"
         const val KEY_ALARM_WATCH_CONTROL = "alarm_watch_control"
+        const val KEY_UNLOCK_SHM_AGE_GATE = "unlock_shm_age_gate"
+        const val KEY_UNLOCK_SHEALTH_ADVANCED = "unlock_shealth_advanced"
+        const val KEY_WATCH_BATTERY_TELEMETRY = "watch_battery_telemetry"
+        const val KEY_WATCH_FULL_CHARGE_ALERT = "watch_full_charge_alert"
+        const val KEY_WATCH_FULL_CHARGE_THRESHOLD = "watch_full_charge_threshold"
+        const val KEY_WATCH_DISCONNECT_ALERT = "watch_disconnect_alert"
+        const val KEY_THEATER_MODE_SYNC = "theater_mode_sync"
+        const val KEY_WEARING_AUTO_MUTE_PHONE = "wearing_auto_mute_phone"
+        const val KEY_WIFI_CONFIG_SYNC_ENABLED = "wifi_config_sync_enabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -152,11 +194,14 @@ data class SyncConfig(
         const val MAX_SUPPRESS_WINDOW_MS = 120_000L
         const val MIN_HEALTH_SYNC_INTERVAL_MIN = 0
         const val MAX_HEALTH_SYNC_INTERVAL_MIN = 720
+        const val MIN_WATCH_FULL_CHARGE_THRESHOLD = 80
+        const val MAX_WATCH_FULL_CHARGE_THRESHOLD = 100
 
         const val TOTAL_UNLOCK_SWITCHES = 7
 
         val OFF_DELAY_CHOICES = longArrayOf(0L, 1500L, 3000L, 5000L, 10_000L)
         val SUPPRESS_WINDOW_CHOICES = longArrayOf(0L, 3_000L, 5_000L, 10_000L, 30_000L)
+        val WATCH_FULL_CHARGE_THRESHOLD_CHOICES = intArrayOf(85, 90, 95, 100)
         val HEALTH_SYNC_INTERVAL_CHOICES: List<Pair<Int, String>> = listOf(
             0 to "仅事件触发",
             30 to "30 分钟",
@@ -214,6 +259,36 @@ data class SyncConfig(
             alarmSync = prefs.getBoolean(KEY_ALARM_SYNC, DEFAULT.alarmSync),
             alarmAlertSync = prefs.getBoolean(KEY_ALARM_ALERT_SYNC, DEFAULT.alarmAlertSync),
             alarmWatchControl = prefs.getBoolean(KEY_ALARM_WATCH_CONTROL, DEFAULT.alarmWatchControl),
+            unlockShmAgeGate = prefs.getBoolean(KEY_UNLOCK_SHM_AGE_GATE, DEFAULT.unlockShmAgeGate),
+            unlockSHealthAdvanced = prefs.getBoolean(
+                KEY_UNLOCK_SHEALTH_ADVANCED,
+                DEFAULT.unlockSHealthAdvanced,
+            ),
+            watchBatteryTelemetry = prefs.getBoolean(
+                KEY_WATCH_BATTERY_TELEMETRY,
+                DEFAULT.watchBatteryTelemetry,
+            ),
+            watchFullChargeAlert = prefs.getBoolean(
+                KEY_WATCH_FULL_CHARGE_ALERT,
+                DEFAULT.watchFullChargeAlert,
+            ),
+            watchFullChargeThreshold = prefs.getInt(
+                KEY_WATCH_FULL_CHARGE_THRESHOLD,
+                DEFAULT.watchFullChargeThreshold,
+            ).coerceIn(MIN_WATCH_FULL_CHARGE_THRESHOLD, MAX_WATCH_FULL_CHARGE_THRESHOLD),
+            watchDisconnectAlert = prefs.getBoolean(
+                KEY_WATCH_DISCONNECT_ALERT,
+                DEFAULT.watchDisconnectAlert,
+            ),
+            theaterModeSync = prefs.getBoolean(KEY_THEATER_MODE_SYNC, DEFAULT.theaterModeSync),
+            wearingAutoMutePhone = prefs.getBoolean(
+                KEY_WEARING_AUTO_MUTE_PHONE,
+                DEFAULT.wearingAutoMutePhone,
+            ),
+            wifiConfigSyncEnabled = prefs.getBoolean(
+                KEY_WIFI_CONFIG_SYNC_ENABLED,
+                DEFAULT.wifiConfigSyncEnabled,
+            ),
         )
     }
 }

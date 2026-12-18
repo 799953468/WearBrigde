@@ -85,6 +85,19 @@ object HealthBridgeContract {
         "com.samsung.health.hrv",
         "com.samsung.shealth.stress",
         "com.samsung.shealth.activity.day_summary",
+        "com.samsung.health.exercise",
+        "com.samsung.health.weight",
+        "com.samsung.health.blood_pressure",
+        "com.samsung.health.skin_temperature",
+        "com.samsung.health.floors_climbed",
+        "com.samsung.shealth.calories_burned",
+        "com.samsung.shealth.vitals.daily",
+        "com.samsung.shealth.training_load.daily",
+        "com.samsung.shealth.vitality_score",
+        "com.samsung.shealth.vitality.nap_data",
+        "com.samsung.shealth.alerted_stress",
+        "com.samsung.shealth.alerted_heart_rate",
+        "com.samsung.health.ihrn",
     )
 
     const val AUTO_DUMP_DEBOUNCE_MS = 45_000L

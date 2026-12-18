@@ -119,6 +119,7 @@ class WearableDeviceHookTest {
             "com.samsung.android.companionservice.backuprestore.ssbackup.AppUpdateInstallationProcess" to "openStore",
             "com.samsung.android.waterplugin.activity.inlinecue.ui.BNRInlineCue" to "openStore",
             "com.samsung.android.companionservice.service.pay.ApkUtils" to "install",
+            "com.samsung.android.companionservice.batteryprovider.providers.BatteryProviderFactory" to "getBatteryProvider",
             "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils" to "getPrimaryIMEI",
         )
 

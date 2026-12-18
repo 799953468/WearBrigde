@@ -8,6 +8,24 @@ object BridgeActions {
     /** Status and event reporting from hook processes to the companion app. */
     const val EVENT = "${PackageNames.MODULE}.ACTION_EVENT"
 
+    /** Watch battery, charging, PSM, and connection telemetry update from watch plugin. */
+    const val WATCH_TELEMETRY = "${PackageNames.MODULE}.ACTION_WATCH_TELEMETRY"
+
+    /** Watch live wearing state and wrist-detection status update from watch plugin. */
+    const val WATCH_WEARING_CHANGED = "${PackageNames.MODULE}.ACTION_WATCH_WEARING_CHANGED"
+
+    /** Watch theater mode on/off signal from SettingsWearableListenerService. */
+    const val WATCH_THEATER_MODE = "${PackageNames.MODULE}.ACTION_WATCH_THEATER_MODE"
+
+    /** Watch disconnection alert message from SettingsWearableListenerService. */
+    const val WATCH_DISCONNECT_ALERT = "${PackageNames.MODULE}.ACTION_WATCH_DISCONNECT_ALERT"
+
+    /** Companion app -> watch plugin broadcast carrying Samsung Wi-Fi sync JSON payload. */
+    const val WIFI_SYNC_PUSH = "${PackageNames.MODULE}.ACTION_WIFI_SYNC_PUSH"
+
+    /** Watch plugin -> companion app broadcast reporting Wi-Fi sync delivery outcome. */
+    const val WIFI_SYNC_RESULT = "${PackageNames.MODULE}.ACTION_WIFI_SYNC_RESULT"
+
     const val EXTRA_SLEEPING = "sleeping"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_TIME = "time"
@@ -18,6 +36,52 @@ object BridgeActions {
     const val EXTRA_RESULT = "result"
     const val EXTRA_VIA_APP = "via_app"
     const val EXTRA_VERSION = "version"
+
+    // Watch battery / charging / connection telemetry extras.
+    const val EXTRA_BATTERY_LEVEL = "battery_level"
+    const val EXTRA_CHARGING_STATE = "charging_state"
+    const val EXTRA_REMAINING_TIME_MS = "remaining_time_ms"
+    const val EXTRA_REMAINING_TIME_PSM_MS = "remaining_time_psm_ms"
+    const val EXTRA_IS_PSM = "is_psm"
+    const val EXTRA_IS_PROTECTED_FULL = "is_protected_full"
+    const val EXTRA_CONNECTION_TYPE = "connection_type"
+    const val EXTRA_DEVICE_ID = "device_id"
+    const val EXTRA_NODE_ID = "node_id"
+    const val EXTRA_SOURCE = "source"
+
+    // Watch wearing state & theater mode extras.
+    const val EXTRA_WEARING = "wearing"
+    const val EXTRA_WRIST_DETECTION_ENABLED = "wrist_detection_enabled"
+    const val EXTRA_THEATER_MODE = "theater_mode"
+
+    // Wi-Fi config sync extras (EXTRA_WIFI_PAYLOAD_JSON contains credentials; NEVER log it).
+    const val EXTRA_WIFI_PAYLOAD_JSON = "wifi_payload_json"
+    const val EXTRA_WIFI_NETWORK_COUNT = "wifi_network_count"
+    const val EXTRA_WIFI_FORCE = "wifi_force"
+    const val EXTRA_WIFI_SUCCESS = "wifi_success"
+    const val EXTRA_WIFI_TARGET_COUNT = "wifi_target_count"
+}
+
+/**
+ * Standard implicit automation broadcasts (Tasker, MacroDroid, Automate, etc.) emitted by the
+ * companion app when watch telemetry or mode transitions occur.
+ */
+object AutomationActions {
+    const val WATCH_EVENT = "${PackageNames.MODULE}.event.WATCH_EVENT"
+    const val THEATER_MODE_CHANGED = "${PackageNames.MODULE}.event.THEATER_MODE_CHANGED"
+    const val SLEEP_STATE_CHANGED = "${PackageNames.MODULE}.event.SLEEP_STATE_CHANGED"
+    const val WEARING_STATE_CHANGED = "${PackageNames.MODULE}.event.WEARING_STATE_CHANGED"
+    const val WATCH_DISCONNECTED = "${PackageNames.MODULE}.event.WATCH_DISCONNECTED"
+    const val WATCH_CONNECTED = "${PackageNames.MODULE}.event.WATCH_CONNECTED"
+    const val WATCH_BATTERY_FULL = "${PackageNames.MODULE}.event.WATCH_BATTERY_FULL"
+    const val WATCH_PSM_CHANGED = "${PackageNames.MODULE}.event.WATCH_PSM_CHANGED"
+
+    const val EXTRA_EVENT_TYPE = "event_type"
+    const val EXTRA_ENABLED = "enabled"
+    const val EXTRA_BATTERY_LEVEL = "battery_level"
+    const val EXTRA_PROTECTED_FULL = "protected_full"
+    const val EXTRA_CONNECTION_TYPE = "connection_type"
+    const val EXTRA_TIMESTAMP = "timestamp"
 }
 
 /** Sync status event kinds reported by hook processes. */

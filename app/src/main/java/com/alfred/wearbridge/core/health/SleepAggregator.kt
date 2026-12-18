@@ -59,6 +59,85 @@ object SleepAggregator {
         hrv: List<SamplePoint>,
     ): List<SleepRecord> = sessions.mapNotNull { aggregateOne(it, hr, spo2, breath, hrv) }
 
+    /**
+     * Builds Mi Health daytime nap records (`recordDaytimeSleep`) from explicit Samsung
+     * `vitality_nap__data` rows plus any non-overlapping short daytime segments (< 3h) in
+     * `com_samsung_health_sleep`. Attaches Mi sleep stages when a matching sleep session exists.
+     */
+    fun buildDaytimeNaps(
+        naps: List<NapInput>,
+        sessions: List<SleepSessionInput>,
+        defaultTzOffsetSec: Long,
+    ): List<DaytimeSleepRecord> {
+        val out = ArrayList<DaytimeSleepRecord>()
+
+        fun overlapsExisting(bedSec: Long, wakeSec: Long): Boolean =
+            out.any { existing -> bedSec < existing.wakeSec && wakeSec > existing.bedSec }
+
+        fun stagesForWindow(bedMs: Long, wakeMs: Long): List<MiSleepStage> {
+            val matched = sessions.firstOrNull { s ->
+                s.stages.isNotEmpty() &&
+                    kotlin.math.abs(s.startMs - bedMs) <= 10 * MIN_MS &&
+                    kotlin.math.abs(s.endMs - wakeMs) <= 15 * MIN_MS
+            }
+            if (matched != null) {
+                val mapped = matched.stages
+                    .filter { it.endMs > it.startMs }
+                    .sortedBy { it.startMs }
+                    .map { MiSleepStage(it.startMs / SEC_MS, it.endMs / SEC_MS, mapStage(it.samsungStage)) }
+                if (mapped.isNotEmpty()) return mapped
+            }
+            return listOf(MiSleepStage(bedMs / SEC_MS, wakeMs / SEC_MS, MI_LIGHT))
+        }
+
+        for (nap in naps.sortedBy { it.startMs }) {
+            if (nap.startMs <= 0L || nap.endMs <= nap.startMs) continue
+            val durMin = ((nap.endMs - nap.startMs) / MIN_MS).toInt()
+            if (durMin !in 10..240) continue
+            val bedSec = nap.startMs / SEC_MS
+            val wakeSec = nap.endMs / SEC_MS
+            if (overlapsExisting(bedSec, wakeSec)) continue
+            out.add(
+                DaytimeSleepRecord(
+                    bedSec = bedSec,
+                    wakeSec = wakeSec,
+                    durationMin = durMin,
+                    tzOffsetSec = if (nap.tzOffsetSec != 0L) nap.tzOffsetSec else defaultTzOffsetSec,
+                    stages = stagesForWindow(nap.startMs, nap.endMs),
+                ),
+            )
+        }
+
+        for (session in sessions.sortedBy { it.startMs }) {
+            if (session.startMs <= 0L || session.endMs <= session.startMs) continue
+            val durMin = ((session.endMs - session.startMs) / MIN_MS).toInt()
+            if (durMin !in 15..180) continue
+            val tz = if (session.tzOffsetSec != 0L) session.tzOffsetSec else defaultTzOffsetSec
+            val wakeSec = session.endMs / SEC_MS
+            val localWakeHour = Math.floorMod(wakeSec + tz, 86_400L) / 3600L
+            if (localWakeHour !in 9L..21L) continue
+            val bedSec = session.startMs / SEC_MS
+            if (overlapsExisting(bedSec, wakeSec)) continue
+            val stages = session.stages
+                .filter { it.endMs > it.startMs }
+                .sortedBy { it.startMs }
+                .map { MiSleepStage(it.startMs / SEC_MS, it.endMs / SEC_MS, mapStage(it.samsungStage)) }
+                .ifEmpty { listOf(MiSleepStage(bedSec, wakeSec, MI_LIGHT)) }
+            out.add(
+                DaytimeSleepRecord(
+                    bedSec = bedSec,
+                    wakeSec = wakeSec,
+                    durationMin = durMin,
+                    tzOffsetSec = tz,
+                    stages = stages,
+                ),
+            )
+        }
+
+        out.sortBy { it.bedSec }
+        return out
+    }
+
     fun aggregateOne(
         session: SleepSessionInput,
         hr: List<SamplePoint>,

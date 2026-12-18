@@ -98,4 +98,50 @@ class SleepAggregatorTest {
         )
         assertNull(SleepAggregator.aggregateOne(tooShort, emptyList(), emptyList(), emptyList(), emptyList()))
     }
+
+    @Test
+    fun buildsDaytimeNapsAttachingStagesAndDeduplicatingOverlaps() {
+        val tz = 28_800L
+        val min = 60_000L
+        // Local 13:00 on a day
+        val dayStartSec = ActivityAggregator.dayStartSec(20_000L, tz)
+        val nap1StartMs = (dayStartSec + 13 * 3600L) * 1000L
+        val nap1EndMs = nap1StartMs + 60 * min
+        val nap2StartMs = (dayStartSec + 16 * 3600L) * 1000L
+        val nap2EndMs = nap2StartMs + 45 * min
+
+        val naps = listOf(NapInput(nap1StartMs, nap1EndMs, tz))
+        val sessions = listOf(
+            // Overlapping sleep session for nap1 with explicit stages -> attaches stages, no duplicate
+            SleepSessionInput(
+                id = "s-nap1",
+                startMs = nap1StartMs,
+                endMs = nap1EndMs,
+                tzOffsetSec = tz,
+                efficiency = 90,
+                stages = listOf(
+                    RawSleepStage(nap1StartMs, nap1StartMs + 30 * min, SleepAggregator.SAMSUNG_LIGHT),
+                    RawSleepStage(nap1StartMs + 30 * min, nap1EndMs, SleepAggregator.SAMSUNG_DEEP),
+                ),
+            ),
+            // Non-overlapping afternoon short sleep -> included as daytime nap
+            SleepSessionInput(
+                id = "s-nap2",
+                startMs = nap2StartMs,
+                endMs = nap2EndMs,
+                tzOffsetSec = tz,
+                efficiency = 85,
+                stages = emptyList(),
+            ),
+        )
+
+        val result = SleepAggregator.buildDaytimeNaps(naps, sessions, tz)
+        assertEquals(2, result.size)
+        assertEquals(60, result[0].durationMin)
+        assertEquals(2, result[0].stages.size)
+        assertEquals(SleepAggregator.MI_DEEP, result[0].stages[1].miStage)
+        assertEquals(45, result[1].durationMin)
+        assertEquals(1, result[1].stages.size)
+        assertEquals(SleepAggregator.MI_LIGHT, result[1].stages[0].miStage)
+    }
 }

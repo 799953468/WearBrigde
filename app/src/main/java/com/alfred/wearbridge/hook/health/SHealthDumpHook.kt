@@ -601,7 +601,7 @@ internal object SHealthDumpHook {
 
         val queueData = SHealthDbReader.buildQueueData(db)
         val queueFile = File(stagingDir, HealthBridgeContract.QUEUE_FILE_NAME)
-        queueFile.writeText(HealthQueueCodec.encodeQueue(queueData).toString(), Charsets.UTF_8)
+        queueFile.writeText(HealthQueueCodec.encodeQueueToString(queueData), Charsets.UTF_8)
         val stats = queueData.stats(bytes = queueFile.length())
         val statsJson = HealthQueueCodec.encodeStats(stats)
         File(stagingDir, HealthBridgeContract.QUEUE_STATS_FILE_NAME)
@@ -687,7 +687,7 @@ internal object SHealthDumpHook {
         try {
             val queueData = SHealthDbReader.buildQueueData(db)
             val queueFile = File(stagingDir, HealthBridgeContract.QUEUE_FILE_NAME)
-            queueFile.writeText(HealthQueueCodec.encodeQueue(queueData).toString(), Charsets.UTF_8)
+            queueFile.writeText(HealthQueueCodec.encodeQueueToString(queueData), Charsets.UTF_8)
             val stats = queueData.stats(bytes = queueFile.length())
             queueBytes = stats.bytes
             recordCount = stats.totalRecords

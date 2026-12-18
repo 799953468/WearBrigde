@@ -92,4 +92,81 @@ class IncrementalFilterTest {
         assertEquals(base + 50, updated[HealthCategory.STRESS])
         assertEquals(0L, updated[HealthCategory.STEPS])
     }
+
+    @Test
+    fun filtersAndAdvancesWatermarksForExpandedHealthCategories() {
+        val d = IncrementalFilter.DAY_SEC
+        val base = 1_790_000_000L
+        val queue = HealthQueueData(
+            generatedAtSec = base + 5 * d,
+            tzOffsetSec = 28_800,
+            workouts = listOf(
+                WorkoutRecord("w-old", base, base + 1000, 1000, 28_800, 1002, 1, 22),
+                WorkoutRecord("w-new", base + 3 * d, base + 3 * d + 1000, 1000, 28_800, 1002, 1, 22),
+            ),
+            weight = listOf(
+                WeightRecord(base + 100, 75.0f),
+                WeightRecord(base + 2 * d, 74.5f),
+            ),
+            bloodPressure = listOf(
+                BloodPressureRecord(base + 100, 120, 80, 70),
+                BloodPressureRecord(base + 2 * d, 118, 76, 68),
+            ),
+            skinTemp = listOf(SkinTempRecord(base + 100, 33.8f), SkinTempRecord(base + 2 * d, 33.9f)),
+            tempTrend = listOf(TempTrendRecord(base, 33.8f, 33.6f, 0.2f, 0), TempTrendRecord(base + 3 * d, 33.9f, 33.6f, 0.3f, 0)),
+            restHr = listOf(RestHrRecord(base, 58), RestHrRecord(base + 3 * d, 56)),
+            trainingLoad = listOf(TrainingLoadRecord(base, 40), TrainingLoadRecord(base + 3 * d, 48)),
+            vo2Max = listOf(Vo2MaxRecord(base + 100, 50), Vo2MaxRecord(base + 2 * d, 51)),
+            energyScore = listOf(EnergyScoreRecord(base, 80), EnergyScoreRecord(base + 3 * d, 85)),
+            daytimeSleep = listOf(
+                DaytimeSleepRecord(base, base + 1800, 30, 28_800),
+                DaytimeSleepRecord(base + 3 * d, base + 3 * d + 2400, 40, 28_800),
+            ),
+            abnormalAlerts = listOf(
+                AbnormalAlertRecord(AbnormalAlertType.STRESS, base + 100, base + 160),
+                AbnormalAlertRecord(AbnormalAlertType.AFIB, base + 2 * d, base + 2 * d + 120),
+            ),
+        )
+
+        val watermarks = ImportWatermarks(
+            stageScheme = 2,
+            timestamps = mapOf(
+                HealthCategory.WORKOUT to base + 2 * d,
+                HealthCategory.WEIGHT to base + 100,
+                HealthCategory.BLOOD_PRESSURE to base + 100,
+                HealthCategory.SKIN_TEMP to base + 100,
+                HealthCategory.TEMP_TREND to base + 2 * d,
+                HealthCategory.REST_HR to base + 2 * d,
+                HealthCategory.TRAINING_LOAD to base + 2 * d,
+                HealthCategory.VO2_MAX to base + 100,
+                HealthCategory.ENERGY_SCORE to base + 2 * d,
+                HealthCategory.DAYTIME_SLEEP to base + 2 * d,
+                HealthCategory.ABNORMAL_ALERT to base + 160,
+            ),
+        )
+
+        val batch = IncrementalFilter.filter(queue, watermarks, tzOffsetSec = 28_800)
+        assertEquals(listOf("w-new"), batch.workouts.map { it.id })
+        assertEquals(listOf(74.5f), batch.weight.map { it.weightKg })
+        assertEquals(listOf(118), batch.bloodPressure.map { it.systolic })
+        assertEquals(1, batch.skinTemp.size)
+        assertEquals(1, batch.tempTrend.size)
+        assertEquals(listOf(56), batch.restHr.map { it.bpm })
+        assertEquals(listOf(48), batch.trainingLoad.map { it.wtlSum })
+        assertEquals(listOf(51), batch.vo2Max.map { it.vo2Max })
+        assertEquals(listOf(85), batch.energyScore.map { it.score })
+        assertEquals(1, batch.daytimeSleep.size)
+        assertEquals(listOf(AbnormalAlertType.AFIB), batch.abnormalAlerts.map { it.type })
+
+        val updated = IncrementalFilter.advanceWatermarks(
+            current = watermarks,
+            queue = queue,
+            succeeded = setOf(HealthCategory.WORKOUT, HealthCategory.WEIGHT, HealthCategory.ABNORMAL_ALERT),
+        )
+        assertEquals(base + 3 * d + 1000, updated[HealthCategory.WORKOUT])
+        assertEquals(base + 2 * d, updated[HealthCategory.WEIGHT])
+        assertEquals(base + 2 * d + 120, updated[HealthCategory.ABNORMAL_ALERT])
+        // Categories not in succeeded retain previous watermarks
+        assertEquals(base + 100, updated[HealthCategory.BLOOD_PRESSURE])
+    }
 }
