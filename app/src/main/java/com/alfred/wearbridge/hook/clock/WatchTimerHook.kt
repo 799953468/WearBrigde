@@ -398,9 +398,7 @@ internal object WatchTimerHook {
             putString(LiveBridgeContract.EXTRA_LIVE_KEY, "wearbridge_timer_live")
             putString(LiveBridgeContract.EXTRA_SOURCE_PACKAGE, PackageNames.DESKCLOCK)
             putString(LiveBridgeContract.EXTRA_CATEGORY, "TIMER")
-            if (Build.VERSION.SDK_INT >= 36) {
-                putBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            }
+            putBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, true)
         }
 
         val builder = Notification.Builder(context, CHANNEL_TIMER_LIVE)

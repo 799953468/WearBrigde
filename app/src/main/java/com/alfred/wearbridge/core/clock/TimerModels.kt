@@ -196,13 +196,23 @@ object TimerProtocolCodec {
                     state.durationMs > 0L -> nowMs + state.durationMs
                     else -> return null
                 }
-                val totalMs = state.durationMs.takeIf { it > 0L }
-                    ?: (effectiveEndMs - nowMs).coerceAtLeast(0L)
+                val remainingMs = (effectiveEndMs - nowMs).coerceAtLeast(0L)
+                val totalMs = state.durationMs.takeIf { it > 0L } ?: remainingMs
                 val totalLabel = formatDurationLabel(totalMs)
+                // Samsung One UI Watch Now Bar (`wh.a.fillLiveUpdateContents`) skips its live
+                // ticking `%tH:%tM:%tS` chronometer whenever `shortCriticalText` is non-empty,
+                // and only activates the chronometer when remaining time >= 60s. Leave it blank
+                // for >= 60s timers so the watch renders the live countdown, and provide a concise
+                // fallback label for < 60s timers.
+                val shortText = if (remainingMs >= 60_000L) {
+                    ""
+                } else {
+                    formatDurationLabel(remainingMs)
+                }
                 TimerLiveCardSpec(
                     title = title,
                     text = "计时中 · 共 $totalLabel",
-                    shortCriticalText = cleanLabel.ifEmpty { totalLabel },
+                    shortCriticalText = shortText,
                     showChronometer = true,
                     chronometerCountDown = true,
                     whenMs = effectiveEndMs,

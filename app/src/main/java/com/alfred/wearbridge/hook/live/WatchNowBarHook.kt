@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
@@ -75,10 +76,17 @@ internal object WatchNowBarHook {
         "com.samsung.android.companionservice.notificationbridge.extender.NotificationChecker"
     private const val ACTION_CONTROL_FEATURE_CLASS =
         "com.samsung.android.companionservice.notificationbridge.extender.feature.ActionControlFeature"
+    private const val PUT_DATA_REQUEST_CLASS =
+        "com.google.android.gms.wearable.PutDataRequest"
     private const val NOTIFICATION_BRIDGE_APP_CLASS =
         "com.samsung.android.companionservice.notificationbridge.application.NotificationBridgeApplication"
     private const val LIVE_UPDATES_CONFIG_CLASS =
         "com.google.android.libraries.wear.companion.init.configuration.LiveUpdatesBridgingConfiguration"
+
+    private const val DESKCLOCK_TIMER_ALERT_ID = -2
+    private const val DESKCLOCK_TIMER_RUNNING_ID = -4
+    private const val LIVE_UPDATE_STREAM_PREFIX = "/live_update/stream_item:"
+    private const val BRIDGER_STREAM_PREFIX = "/bridger/stream_item:"
 
     private const val CHANNEL_LIVE_UPDATES = "wearbridge_live_updates"
     private const val NOTIF_ID_BASE = 52_000
@@ -166,6 +174,7 @@ internal object WatchNowBarHook {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull() as? StatusBarNotification
                         if (isBridgedNotificationAllowed(sbn)) {
+                            promoteBridgedLiveNotificationIfRequested(sbn)
                             return@intercept false
                         }
                         chain.proceed()
@@ -174,7 +183,8 @@ internal object WatchNowBarHook {
             }
         }
 
-        // 2. Allow WearBridge live-update / live-timer notifications past NotificationChecker filters.
+        // 2. Allow WearBridge live-update / live-timer notifications past NotificationChecker filters,
+        // and suppress duplicate raw Xiaomi DeskClock timer notifications when timer sync is on.
         val checkerCls = Reflect.loadClassOrNull(NOTIFICATION_CHECKER_CLASS, cl)
         if (checkerCls != null) {
             for (method in Reflect.findMethods(checkerCls, "checkIgnoreCase")) {
@@ -182,7 +192,11 @@ internal object WatchNowBarHook {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull { it is StatusBarNotification } as? StatusBarNotification
                         if (isBridgedNotificationAllowed(sbn)) {
+                            promoteBridgedLiveNotificationIfRequested(sbn)
                             return@intercept false
+                        }
+                        if (isTimerSyncEnabled && isRawDeskClockTimerNotification(sbn)) {
+                            return@intercept true
                         }
                         chain.proceed()
                     }
@@ -204,6 +218,7 @@ internal object WatchNowBarHook {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull() as? StatusBarNotification
                         if (isBridgedNotificationAllowed(sbn)) {
+                            promoteBridgedLiveNotificationIfRequested(sbn)
                             return@intercept true
                         }
                         chain.proceed()
@@ -232,7 +247,14 @@ internal object WatchNowBarHook {
             HookLog.i("WatchNowBarHook action-control unblock active in $processName")
         }
 
-        // 4. Observe NotificationBridgeApplication.initCompanionSDK for diagnostic logging.
+        // 4. Rewrite `/live_update/stream_item:...` -> `/bridger/stream_item:...` (urgent) for our
+        // promoted `wearable_sync` notifications. Watch `WearServices` preserves `notification_flags`
+        // (`FLAG_PROMOTED_ONGOING = 0x40000`) identically on `/bridger/stream_item`, so `SecClockworkSysUi`
+        // still promotes it into Watch Now Bar (`ADD_STREAM_ITEM_BRIDGING_NOWBAR`), while phone
+        // `DismissalHandler` (which deletes `/bridger/stream_item:...`) cleanly removes it with zero ghost cards.
+        installPutDataRequestRewriteHook(cl, processName)
+
+        // 5. Observe NotificationBridgeApplication.initCompanionSDK for diagnostic logging.
         val bridgeAppCls = Reflect.loadClassOrNull(NOTIFICATION_BRIDGE_APP_CLASS, cl)
         if (bridgeAppCls != null) {
             for (method in Reflect.findMethods(bridgeAppCls, "initCompanionSDK")) {
@@ -458,9 +480,7 @@ internal object WatchNowBarHook {
             putString(LiveBridgeContract.EXTRA_LIVE_KEY, payload.key)
             putString(LiveBridgeContract.EXTRA_SOURCE_PACKAGE, payload.sourcePackage)
             putString(LiveBridgeContract.EXTRA_CATEGORY, payload.category.name)
-            if (Build.VERSION.SDK_INT >= 36) {
-                putBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            }
+            putBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, true)
         }
 
         val builder = Notification.Builder(context, CHANNEL_LIVE_UPDATES)
@@ -597,6 +617,62 @@ internal object WatchNowBarHook {
             whenMs = intent.getLongExtra(LiveBridgeContract.EXTRA_WHEN_MS, 0L),
             updatedAtMs = intent.getLongExtra(LiveBridgeContract.EXTRA_TIMESTAMP_MS, System.currentTimeMillis()),
         )
+    }
+
+    private fun installPutDataRequestRewriteHook(cl: ClassLoader, processName: String) {
+        val putReqCls = Reflect.loadClassOrNull(PUT_DATA_REQUEST_CLASS, cl) ?: return
+        val ctor = runOrNull {
+            Reflect.findConstructorExact(
+                putReqCls,
+                Uri::class.java,
+                Bundle::class.java,
+                ByteArray::class.java,
+                Long::class.javaPrimitiveType!!,
+            )
+        } ?: return
+        safely("hook PutDataRequest.<init> for promoted live-update path normalization") {
+            HookRuntime.hook(ctor).intercept { chain ->
+                val uri = chain.args.getOrNull(0) as? Uri
+                val path = uri?.path
+                if (path != null &&
+                    path.startsWith(LIVE_UPDATE_STREAM_PREFIX) &&
+                    path.contains(":${LiveBridgeContract.LIVE_NOTIFICATION_TAG}:")
+                ) {
+                    val rewrittenPath = BRIDGER_STREAM_PREFIX + path.removePrefix(LIVE_UPDATE_STREAM_PREFIX)
+                    val rewrittenUri = uri.buildUpon().path(rewrittenPath).build()
+                    val modifiedArgs = arrayOf(
+                        rewrittenUri,
+                        chain.args[1],
+                        chain.args[2],
+                        0L, // Urgent delivery so live timer/card updates appear immediately on watch.
+                    )
+                    HookLog.i("WatchNowBarHook routed promoted live card to $rewrittenPath (urgent)")
+                    return@intercept chain.proceed(modifiedArgs)
+                }
+                chain.proceed()
+            }
+            HookLog.i("WatchNowBarHook PutDataRequest live-update rewrite active in $processName")
+        }
+    }
+
+    private fun promoteBridgedLiveNotificationIfRequested(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        val notif = sbn.notification ?: return
+        val extras = notif.extras ?: return
+        if (!extras.getBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, false)) return
+        if ((notif.flags and LiveBridgeContract.FLAG_PROMOTED_ONGOING) == 0) {
+            notif.flags = notif.flags or LiveBridgeContract.FLAG_PROMOTED_ONGOING
+            HookLog.i(
+                "WatchNowBarHook promoted bridged notification pkg=${sbn.packageName} " +
+                    "id=${sbn.id} tag=${sbn.tag} flags=0x${notif.flags.toString(16)}",
+            )
+        }
+    }
+
+    private fun isRawDeskClockTimerNotification(sbn: StatusBarNotification?): Boolean {
+        if (sbn == null) return false
+        if (sbn.packageName != PackageNames.DESKCLOCK) return false
+        return sbn.id == DESKCLOCK_TIMER_RUNNING_ID || sbn.id == DESKCLOCK_TIMER_ALERT_ID
     }
 
     private fun isWearBridgeLiveNotification(sbn: StatusBarNotification?): Boolean {
