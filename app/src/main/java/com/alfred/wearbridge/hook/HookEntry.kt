@@ -63,7 +63,7 @@ class HookEntry : XposedModule() {
                     if (PackageNames.isWatchPlugin(param.packageName)) {
                         safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
                         safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
-                        safely("watch timer") { WatchTimerHook.install(target) }
+                        safely("watch timer early") { WatchTimerHook.installEarly(target) }
                         safely("watch world clock") { WatchWorldClockHook.install(target) }
                         safely("watch calendar") { WatchCalendarHook.install(target) }
                         safely("watch voice recorder") { WatchVoiceRecorderHook.install(target) }
@@ -75,8 +75,11 @@ class HookEntry : XposedModule() {
             }
             PackageNames.DESKCLOCK -> {
                 safely("DeskClock alarm early") { DeskClockAlarmHook.installEarly(target) }
-                safely("DeskClock timer") { DeskClockTimerHook.install(target) }
-                afterAppCreate(target) { app -> DeskClockAlarmHook.install(target, app) }
+                safely("DeskClock timer early") { DeskClockTimerHook.installEarly(target) }
+                afterAppCreate(target) { app ->
+                    DeskClockAlarmHook.install(target, app)
+                    DeskClockTimerHook.install(target, app)
+                }
             }
             // Must cover every host process, so do not gate on isFirstPackage.
             PackageNames.SPAY_GEAR -> afterAppCreate(target) { installPayGear(target) }
@@ -137,6 +140,7 @@ class HookEntry : XposedModule() {
         if (target.processName == target.packageName) {
             safely("reverse DND") { ReverseDndHook.install(target, app) }
             safely("watch alarm") { WatchAlarmHook.install(target, app) }
+            safely("watch timer") { WatchTimerHook.install(target, app) }
             safely("watch wifi sync") { WatchWifiSyncHook.install(target, app) }
             if (config.watchVendorSpoof) {
                 safely("vendor") { WatchVendorSpoofHook.install(target) }

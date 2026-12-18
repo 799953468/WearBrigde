@@ -36,9 +36,12 @@ import java.util.concurrent.atomic.AtomicReference
  * - `AdditionProvider.call(String, String, Bundle)`: exposes headless Binder IPC under
  *   [ClockBridgeContract.METHOD_PREFIX] (`timer_dismiss`, `timer_restart`, `timer_state`,
  *   `worldclock_list`) without overlapping `DeskClockAlarmHook`'s `__wearbridge_alarm_` prefix.
- * - `AlarmService.handleTimer(Alarm)` / `stop()` / `onDestroy()` and `AlarmKlaxon.stop(Context)`:
- *   pushes timer alert started/stopped/muted broadcasts to the watch plugin.
- * - `TimerService.startTimer(Timer)` / `startTimerLight(Timer)` / `setSilent(boolean)`:
+ * - `AlarmService.handleTimer(Alarm)` / `stop()` / `onDestroy()`:
+ *   pushes timer alert started/stopped broadcasts to the watch plugin. (Note: `AlarmKlaxon.start`
+ *   unconditionally invokes `AlarmKlaxon.stop` before playback starts, and Xiaomi DeskClock has no
+ *   separate mute-without-dismiss path for ringing timers, so we intentionally do not hook
+ *   `AlarmKlaxon.stop` or `TimerService.setSilent`.)
+ * - `TimerService.startTimer(Timer)` / `startTimerLight(Timer)`:
  *   caches duration and custom label (which `TimerDao` does not persist) for alert/restart sync.
  * - `AlarmProvider.insert/update/delete` on `/worldclock`: pushes debounced world clock city
  *   snapshots resolved via `CityZoneHelper` to the watch plugin.
@@ -47,7 +50,6 @@ internal object DeskClockTimerHook {
     private const val ADDITION_PROVIDER_CLASS = "com.android.deskclock.addition.AdditionProvider"
     private const val ALARM_PROVIDER_CLASS = "com.android.deskclock.AlarmProvider"
     private const val ALARM_SERVICE_CLASS = "com.android.deskclock.alarm.alert.AlarmService"
-    private const val ALARM_KLAXON_CLASS = "com.android.deskclock.alarm.alert.AlarmKlaxon"
     private const val ALARM_HELPER_CLASS = "com.android.deskclock.util.AlarmHelper"
     private const val TIMER_SERVICE_CLASS = "com.android.deskclock.timer.TimerService"
     private const val TIMER_DAO_CLASS = "com.android.deskclock.timer.TimerDao"
@@ -60,10 +62,8 @@ internal object DeskClockTimerHook {
     private const val EXTRA_TIMER_NAME = "action.timer_name"
     private const val WORLDCLOCK_DEBOUNCE_MS = 350L
 
-    private val installed = AtomicBoolean(false)
+    private val earlyInstalled = AtomicBoolean(false)
     private val activeRingingTimer = AtomicBoolean(false)
-    private val mutedSentForCurrentRing = AtomicBoolean(false)
-    private val inAlarmServiceStop = ThreadLocal<Boolean>()
 
     private val lastTimerDurationMs = AtomicLong(0L)
     private val lastTimerLabel = AtomicReference("")
@@ -83,20 +83,24 @@ internal object DeskClockTimerHook {
     private val isWorldClockSyncEnabled: Boolean
         get() = ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_WORLD_CLOCK_SYNC_ENABLED, true)
 
-    fun install(target: HookTarget) {
+    fun installEarly(target: HookTarget) {
         if (target.packageName != PackageNames.DESKCLOCK) return
         if (target.processName != PackageNames.DESKCLOCK) return
-        if (!installed.compareAndSet(false, true)) return
+        if (!earlyInstalled.compareAndSet(false, true)) return
 
         val cl = target.classLoader
-        ClockHookSupport.onApplicationReady("DeskClockTimerHook") { app ->
-            hostApp = app
-        }
         installAdditionProviderBridgeHook(cl)
         installTimerServiceHooks(cl)
         installTimerAlertHooks(cl)
         installWorldClockMutationHooks(cl)
         HookLog.i("DeskClock timer & world clock hooks installed in ${target.processName}")
+    }
+
+    fun install(target: HookTarget, app: Application) {
+        if (target.packageName != PackageNames.DESKCLOCK) return
+        if (target.processName != PackageNames.DESKCLOCK) return
+        hostApp = app
+        installEarly(target)
     }
 
     private fun installAdditionProviderBridgeHook(cl: ClassLoader) {
@@ -257,35 +261,6 @@ internal object DeskClockTimerHook {
                 }
             }
         }
-
-        for (method in Reflect.findMethods(serviceCls, "setSilent")) {
-            safely("hook DeskClock TimerService.setSilent") {
-                HookRuntime.hook(method).intercept { chain ->
-                    val result = chain.proceed()
-                    val silent = chain.args.firstOrNull() as? Boolean ?: false
-                    if (silent &&
-                        isTimerSyncEnabled &&
-                        activeRingingTimer.get() &&
-                        mutedSentForCurrentRing.compareAndSet(false, true)
-                    ) {
-                        val ctx = (chain.thisObject as? Context)?.applicationContext
-                            ?: chain.thisObject as? Context
-                            ?: hostApp
-                        if (ctx != null) {
-                            HookLog.i("DeskClock timer muted via TimerService.setSilent")
-                            ClockHookSupport.sendToPlugins(
-                                context = ctx,
-                                action = ClockBridgeContract.ACTION_TIMER_ALERT_MUTED,
-                                highPriority = true,
-                            ) {
-                                putExtra(ClockBridgeContract.EXTRA_REASON, "setSilent")
-                            }
-                        }
-                    }
-                    result
-                }
-            }
-        }
     }
 
     private fun installTimerAlertHooks(cl: ClassLoader) {
@@ -309,7 +284,12 @@ internal object DeskClockTimerHook {
                             runOrNull { Reflect.getObjectField(it, "label") as? String }
                         }.orEmpty()
                         val label = alarmLabel.ifBlank { lastTimerLabel.get().orEmpty() }
-                        val durationMs = resolveTimerDurationMs(service, cl)
+                        val daoDurationMs = readTimerDaoDurationMs(cl)
+                        val durationMs = if (daoDurationMs > 0L) {
+                            daoDurationMs
+                        } else {
+                            resolveTimerDurationMs(service, cl)
+                        }
                         if (durationMs > 0L) {
                             lastTimerDurationMs.set(durationMs)
                         }
@@ -317,8 +297,10 @@ internal object DeskClockTimerHook {
                             lastTimerLabel.set(label)
                         }
                         activeRingingTimer.set(true)
-                        mutedSentForCurrentRing.set(false)
-                        if (!isTimerSyncEnabled) return@safely
+                        if (!isTimerSyncEnabled) {
+                            HookLog.i("DeskClock AlarmService.handleTimer skipped: timer_sync_enabled=false")
+                            return@safely
+                        }
 
                         val alert = BridgeTimerAlert(
                             inputTimerMillis = durationMs,
@@ -328,7 +310,8 @@ internal object DeskClockTimerHook {
                         )
                         HookLog.i(
                             "DeskClock timer ringing duration=${TimerProtocolCodec.formatDurationLabel(durationMs)} " +
-                                "label='${alert.label}'",
+                                "(durationMs=$durationMs daoDurationMs=$daoDurationMs cachedMs=${lastTimerDurationMs.get()}) " +
+                                "label='${alert.label}' -> broadcasting ${ClockBridgeContract.ACTION_TIMER_ALERT_STARTED}",
                         )
                         ClockHookSupport.sendToPlugins(
                             context = service,
@@ -350,56 +333,18 @@ internal object DeskClockTimerHook {
             for (method in Reflect.findMethods(serviceCls, methodName)) {
                 safely("hook DeskClock AlarmService.$methodName for timer") {
                     HookRuntime.hook(method).intercept { chain ->
-                        inAlarmServiceStop.set(true)
-                        try {
-                            val result = chain.proceed()
-                            safely("DeskClock AlarmService.$methodName timer stop notify") {
-                                if (!activeRingingTimer.compareAndSet(true, false)) return@safely
-                                mutedSentForCurrentRing.set(false)
-                                if (!isTimerSyncEnabled) return@safely
-                                val service = chain.thisObject as? Context ?: hostApp ?: return@safely
-                                HookLog.i("DeskClock timer stopped via $methodName")
-                                ClockHookSupport.sendToPlugins(
-                                    context = service,
-                                    action = ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED,
-                                    highPriority = true,
-                                ) {
-                                    putExtra(ClockBridgeContract.EXTRA_REASON, methodName)
-                                }
-                            }
-                            result
-                        } finally {
-                            inAlarmServiceStop.remove()
-                        }
-                    }
-                }
-            }
-        }
-
-        val klaxonCls = Reflect.loadClassOrNull(ALARM_KLAXON_CLASS, cl)
-        if (klaxonCls != null) {
-            for (method in Reflect.findMethods(klaxonCls, "stop")) {
-                safely("hook DeskClock AlarmKlaxon.stop for timer mute") {
-                    HookRuntime.hook(method).intercept { chain ->
                         val result = chain.proceed()
-                        safely("DeskClock AlarmKlaxon.stop timer mute notify") {
-                            if (inAlarmServiceStop.get() == true) return@safely
-                            if (!activeRingingTimer.get() || !isTimerSyncEnabled) return@safely
-                            val stillAlarming = runOrNull {
-                                Reflect.callStaticMethod(serviceCls, "getTimerAlarming") as? Boolean
-                            } == true
-                            if (!stillAlarming) return@safely
-                            if (!mutedSentForCurrentRing.compareAndSet(false, true)) return@safely
-                            val ctx = (chain.args.firstOrNull() as? Context)?.applicationContext
-                                ?: hostApp
-                                ?: return@safely
-                            HookLog.i("DeskClock timer muted via AlarmKlaxon.stop")
+                        safely("DeskClock AlarmService.$methodName timer stop notify") {
+                            if (!activeRingingTimer.compareAndSet(true, false)) return@safely
+                            if (!isTimerSyncEnabled) return@safely
+                            val service = chain.thisObject as? Context ?: hostApp ?: return@safely
+                            HookLog.i("DeskClock timer stopped via $methodName")
                             ClockHookSupport.sendToPlugins(
-                                context = ctx,
-                                action = ClockBridgeContract.ACTION_TIMER_ALERT_MUTED,
+                                context = service,
+                                action = ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED,
                                 highPriority = true,
                             ) {
-                                putExtra(ClockBridgeContract.EXTRA_REASON, "klaxon_stop")
+                                putExtra(ClockBridgeContract.EXTRA_REASON, methodName)
                             }
                         }
                         result
@@ -459,13 +404,16 @@ internal object DeskClockTimerHook {
         }
     }
 
+    private fun readTimerDaoDurationMs(cl: ClassLoader): Long {
+        val daoCls = Reflect.loadClassOrNull(TIMER_DAO_CLASS, cl) ?: return 0L
+        return runOrNull { Reflect.callStaticMethod(daoCls, "getTimerDuration") as? Long } ?: 0L
+    }
+
     private fun resolveTimerDurationMs(context: Context, cl: ClassLoader): Long {
-        val daoCls = Reflect.loadClassOrNull(TIMER_DAO_CLASS, cl)
-        val fromPref = daoCls?.let { cls ->
-            runOrNull { Reflect.callStaticMethod(cls, "getTimerDuration") as? Long }
-        } ?: 0L
+        val fromPref = readTimerDaoDurationMs(cl)
         if (fromPref > 0L) return fromPref
 
+        val daoCls = Reflect.loadClassOrNull(TIMER_DAO_CLASS, cl)
         val fromTimer = daoCls?.let { cls ->
             runOrNull {
                 val timerObj = Reflect.callStaticMethod(cls, "getTimer", context)
@@ -496,12 +444,15 @@ internal object DeskClockTimerHook {
         )
     }
 
-    private fun dismissRingingTimer(context: Context, cl: ClassLoader): Boolean {
+    private fun dismissRingingTimer(
+        context: Context,
+        cl: ClassLoader,
+        cancelRunningService: Boolean = true,
+    ): Boolean {
         val helperCls = Reflect.loadClassOrNull(ALARM_HELPER_CLASS, cl) ?: return false
         val appContext = context.applicationContext ?: context
         // Reset ringing flag before dismiss so watch-initiated dismiss doesn't echo back as phone-stop.
         activeRingingTimer.set(false)
-        mutedSentForCurrentRing.set(false)
         val dismissMethod = runOrNull {
             Reflect.findMethodExact(helperCls, "dismissTimer", Context::class.java)
         } ?: return false
@@ -510,13 +461,17 @@ internal object DeskClockTimerHook {
             val finishUi = Reflect.findMethodExact(helperCls, "notifyToFinishAlertUI", Context::class.java)
             finishUi.invoke(null, appContext)
         }
-        // Also cancel TimerService if it is still holding STATE_TIME_OFF.
-        safely("cancel TimerService on watch dismiss") {
-            appContext.sendBroadcast(
-                Intent(ACTION_PROVIDER_TIMER_CANCEL).setPackage(PackageNames.DESKCLOCK),
-            )
+        // Only broadcast unconditional provider.timer_cancel on standalone dismiss.
+        // During restartTimer(), AlarmHelper.dismissTimer's state-guarded ACTION_STOP_TIMER (state == 3)
+        // cleans up STATE_TIME_OFF safely without racing against the freshly started TimerService.
+        if (cancelRunningService) {
+            safely("cancel TimerService on watch dismiss") {
+                appContext.sendBroadcast(
+                    Intent(ACTION_PROVIDER_TIMER_CANCEL).setPackage(PackageNames.DESKCLOCK),
+                )
+            }
         }
-        HookLog.i("DeskClock dismissed ringing timer via watch command")
+        HookLog.i("DeskClock dismissed ringing timer via watch command (cancelRunningService=$cancelRunningService)")
         return true
     }
 
@@ -538,7 +493,7 @@ internal object DeskClockTimerHook {
             return null
         }
         val label = requestedLabel?.takeIf { it.isNotBlank() } ?: lastTimerLabel.get().orEmpty()
-        dismissRingingTimer(appContext, cl)
+        dismissRingingTimer(appContext, cl, cancelRunningService = false)
 
         val timerServiceCls = Reflect.loadClassOrNull(TIMER_SERVICE_CLASS, cl) ?: return null
         val intent = Intent(appContext, timerServiceCls).apply {

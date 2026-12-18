@@ -11,6 +11,9 @@ object LiveUpdateClassifier {
     private const val MAX_TEXT_LENGTH = 160
     private const val MAX_SHORT_TEXT_LENGTH = 24
 
+    /** Xiaomi DeskClock `AlarmHelper.TIMER_ALARM_ID` used for foreground ringing timer alerts. */
+    const val DESKCLOCK_TIMER_ALERT_NOTIFICATION_ID = -2
+
     /** Packages that MUST NEVER be bridged back to the watch (prevents infinite notification loops). */
     private val IGNORED_PACKAGES: Set<String> = buildSet {
         add(PackageNames.MODULE)
@@ -93,11 +96,23 @@ object LiveUpdateClassifier {
     /**
      * Classifies [input] and extracts a normalized [LiveUpdatePayload], or returns `null` if the
      * notification is not an eligible live update / HyperOS Focus card.
+     *
+     * When [timerSyncEnabled] is `true`, Xiaomi DeskClock's foreground timer expiry alert
+     * (`id == -2` / `"00:00"` / timer-finished Focus alert) is excluded so it does not compete as
+     * a plain notification with Samsung's native `/c_timer/started` watch ringing UI, while active
+     * countdown Focus notifications (`id == -4`) remain eligible.
      */
-    fun classify(input: RawNotificationInput, nowMs: Long = input.postTimeMs): LiveUpdatePayload? {
+    fun classify(
+        input: RawNotificationInput,
+        nowMs: Long = input.postTimeMs,
+        timerSyncEnabled: Boolean = false,
+    ): LiveUpdatePayload? {
         if (isLoopbackOrExcluded(input)) return null
 
         val focusFields = parseMiuiFocusParam(input.miuiFocusParamJson)
+        if (timerSyncEnabled && isDeskClockTimerExpiryAlert(input, focusFields)) {
+            return null
+        }
         val isHyperOsFocus = input.miuiFocusEnable ||
             input.hasMiuiFocusExtra ||
             !input.miuiFocusParamJson.isNullOrBlank() ||
@@ -302,6 +317,34 @@ object LiveUpdateClassifier {
                 LiveUpdateCategory.TIMER
             else -> null
         }
+    }
+
+    private fun isDeskClockTimerExpiryAlert(
+        input: RawNotificationInput,
+        focusFields: MiuiFocusFields,
+    ): Boolean {
+        if (input.packageName != PackageNames.DESKCLOCK) return false
+        if (input.id == DESKCLOCK_TIMER_ALERT_NOTIFICATION_ID) return true
+        if (input.showChronometer) return false
+        val focusTitle = focusFields.title?.trim()
+        val notifTitle = input.title?.trim()
+        if (focusTitle == "00:00" || notifTitle == "00:00") return true
+        val haystack = listOfNotNull(
+            input.title,
+            input.text,
+            input.subText,
+            focusFields.title,
+            focusFields.content,
+            focusFields.smallIslandText,
+        ).joinToString(" ").lowercase()
+        return containsAny(
+            haystack,
+            "计时结束",
+            "倒计时结束",
+            "timer's up",
+            "time's up",
+            "timer finished",
+        )
     }
 
     private fun containsAny(haystack: String, vararg needles: String): Boolean =

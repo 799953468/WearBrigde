@@ -49,8 +49,8 @@ class ClockHookReflectionTest {
     @Test
     fun hookEntrypoints_acceptHookTargetAndIgnoreUnrelatedPackages() {
         val entrypoints: List<(HookTarget) -> Unit> = listOf(
-            DeskClockTimerHook::install,
-            WatchTimerHook::install,
+            DeskClockTimerHook::installEarly,
+            WatchTimerHook::installEarly,
             WatchWorldClockHook::install,
             WatchCalendarHook::install,
         )

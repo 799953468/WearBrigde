@@ -94,9 +94,27 @@ class LiveUpdatesListenerService : NotificationListenerService() {
             return
         }
 
+        // When native timer sync is enabled, never bridge DeskClock's full-screen ringing alert
+        // notification as a plain notification; let `/c_timer/started` drive the watch UI instead.
+        if (pkg == PackageNames.DESKCLOCK &&
+            config.timerSyncEnabled &&
+            sbn.notification.fullScreenIntent != null
+        ) {
+            val key = sbn.key
+            if (key != null && bridgeGate.onRemoved(key)) {
+                container.liveUpdatesStore.recordBridgedRemoval(bridgeGate.activeKeys())
+                dispatchRemovalToPlugins(key)
+            }
+            return
+        }
+
         val input = toRawInput(sbn)
         val nowMs = System.currentTimeMillis()
-        val payload = LiveUpdateClassifier.classify(input, nowMs)
+        val payload = LiveUpdateClassifier.classify(
+            input = input,
+            nowMs = nowMs,
+            timerSyncEnabled = config.timerSyncEnabled,
+        )
         if (payload == null) {
             // If a previously live notification downgraded into a non-live card, clean it up.
             val key = sbn.key

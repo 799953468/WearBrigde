@@ -279,4 +279,61 @@ class LiveUpdateClassifierTest {
         val removal = LiveUpdatePayload.buildRemovalJson("k\"1", 99L)
         assertEquals("{\"action\":\"remove\",\"key\":\"k\\\"1\",\"updatedAtMs\":99}", removal)
     }
+
+    @Test
+    fun excludesDeskClockTimerExpiryAlertWhenTimerSyncEnabled_butKeepsActiveCountdown() {
+        val expiryFocusParam = """
+            {
+              "param_v2": {
+                "business": "countdown",
+                "highlightInfo": {
+                  "title": "00:00",
+                  "subContent": "计时结束"
+                }
+              }
+            }
+        """.trimIndent()
+
+        // DeskClock AlarmService.startForeground(-2, ...) ringing alert.
+        val expiryById = RawNotificationInput(
+            key = "0|com.android.deskclock|-2|null|10050",
+            packageName = PackageNames.DESKCLOCK,
+            id = LiveUpdateClassifier.DESKCLOCK_TIMER_ALERT_NOTIFICATION_ID,
+            isOngoing = true,
+            title = "计时结束",
+            text = "01:00",
+            miuiFocusParamJson = expiryFocusParam,
+            hasMiuiFocusExtra = true,
+        )
+        assertNull(LiveUpdateClassifier.classify(expiryById, nowMs = 5_000L, timerSyncEnabled = true))
+        // Still classified if native timer sync is disabled.
+        assertNotNull(LiveUpdateClassifier.classify(expiryById, nowMs = 5_000L, timerSyncEnabled = false))
+
+        // DeskClock ringing alert matched by 00:00 / expiry text even without id == -2.
+        val expiryByTitle = expiryById.copy(
+            key = "0|com.android.deskclock|99|null|10050",
+            id = 99,
+        )
+        assertNull(LiveUpdateClassifier.classify(expiryByTitle, nowMs = 5_000L, timerSyncEnabled = true))
+
+        // Active running countdown (id == -4, chronometer countdown) remains bridged during countdown.
+        val activeCountdown = RawNotificationInput(
+            key = "0|com.android.deskclock|-4|null|10050",
+            packageName = PackageNames.DESKCLOCK,
+            id = -4,
+            isOngoing = true,
+            showChronometer = true,
+            chronometerCountDown = true,
+            whenMs = 65_000L,
+            title = "计时器",
+            text = "正在计时",
+            miuiFocusParamJson = """{"scene":"timer","ticker":"计时器","content":"计时中","param_v2":{"business":"countdown"}}""",
+            hasMiuiFocusExtra = true,
+        )
+        val bridged = LiveUpdateClassifier.classify(activeCountdown, nowMs = 5_000L, timerSyncEnabled = true)
+        assertNotNull(bridged)
+        assertEquals(LiveUpdateCategory.TIMER, bridged!!.category)
+        assertTrue(bridged.showChronometer)
+        assertTrue(bridged.chronometerCountDown)
+    }
 }

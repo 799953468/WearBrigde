@@ -11,7 +11,6 @@ import com.alfred.wearbridge.core.clock.WatchTimerCommand
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
-import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -19,6 +18,7 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object WatchTimerHook {
     private const val TIMER_NOTI_SETTINGS_CLASS =
         "com.samsung.android.companionapps.timer.model.TimerNotificationSettings"
+    private const val TIMER_NOTI_SETTINGS_COMPANION_CLASS = "$TIMER_NOTI_SETTINGS_CLASS\$Companion"
     private const val TIMER_SYNC_SERVICE_CLASS =
         "com.samsung.android.companionapps.timer.sync.TimerSyncService"
     private const val TIMER_DATA_LAYER_UTIL_CLASS =
@@ -48,7 +49,7 @@ internal object WatchTimerHook {
 
     private const val ACTION_DESKCLOCK_TIMER_DISMISS = "action.timer_dismiss"
 
-    private val installed = AtomicBoolean(false)
+    private val earlyInstalled = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
@@ -58,18 +59,28 @@ internal object WatchTimerHook {
     private val isEnabled: Boolean
         get() = ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_TIMER_SYNC_ENABLED, true)
 
-    fun install(target: HookTarget) {
+    /**
+     * Installs `TimerNotificationSettings` and `TimerSyncService` hooks during `onPackageReady`
+     * before `CompanionAppsApplication.createInSubThread()` initializes `TimerCompanion`.
+     */
+    fun installEarly(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
         if (target.processName != target.packageName) return
-        if (!installed.compareAndSet(false, true)) return
+        if (!earlyInstalled.compareAndSet(false, true)) return
 
         val cl = target.classLoader
         installNotificationSettingsHook(cl)
         installTimerSyncServiceHook(cl)
-        ClockHookSupport.onApplicationReady("WatchTimerHook") { app ->
-            registerBridgeReceiver(app, cl)
-        }
-        HookLog.i("watch timer hooks installed in ${target.processName}")
+        HookLog.i("watch timer early hooks installed in ${target.processName}")
+    }
+
+    /** Registers the DeskClock -> Watch bridge receiver once the plugin `Application` is created. */
+    fun install(target: HookTarget, app: Application) {
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
+        if (target.processName != target.packageName) return
+
+        installEarly(target)
+        registerBridgeReceiver(app, target.classLoader)
     }
 
     private fun installNotificationSettingsHook(cl: ClassLoader) {
@@ -79,7 +90,27 @@ internal object WatchTimerHook {
         }
         for (method in Reflect.findMethods(cls, "getTimerAppEnable")) {
             safely("hook TimerNotificationSettings.getTimerAppEnable") {
-                HookDsl.hookForceTrueWhen(method) { isEnabled }
+                HookRuntime.hook(method).intercept { chain ->
+                    val orig = chain.proceed()
+                    val nodeId = chain.args.firstOrNull() as? String
+                    val effective = if (isEnabled) true else orig
+                    HookLog.i(
+                        "TimerNotificationSettings.getTimerAppEnable node=$nodeId orig=$orig -> $effective",
+                    )
+                    effective
+                }
+            }
+        }
+        // Observe real wearing state without overriding it so diagnostics show why a watch alert
+        // might be muted/deferred off-wrist.
+        for (method in Reflect.findMethods(cls, "getWatchWearingState")) {
+            safely("observe TimerNotificationSettings.getWatchWearingState") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    val nodeId = chain.args.firstOrNull() as? String
+                    HookLog.i("TimerNotificationSettings.getWatchWearingState node=$nodeId wearing=$result")
+                    result
+                }
             }
         }
     }
@@ -220,21 +251,27 @@ internal object WatchTimerHook {
         }
         ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "push timer started to watch") {
             val payload = TimerProtocolCodec.toSamsungTimerStartedJson(alert)
+            val durationText = TimerProtocolCodec.formatDurationLabel(alert.inputTimerMillis)
+            val statusReported = AtomicBoolean(false)
             val invoked = invokeTimerDataLayer(
                 context = context,
                 cl = cl,
                 methodName = "sendMessageAllTimerStarted",
                 data = payload,
-                label = "timer alert started (${TimerProtocolCodec.formatDurationLabel(alert.inputTimerMillis)})",
+                label = "timer alert started ($durationText)",
+                onDelivered = { result ->
+                    HookLog.i("timer alert started ($durationText) confirmed by watch DataLayer result=$result")
+                    if (statusReported.compareAndSet(false, true)) {
+                        BridgeEmitter.sendStatus(
+                            context,
+                            StatusKind.ALARM_PHONE_TO_WATCH,
+                            "手机倒计时响铃（$durationText），已推送到手表",
+                        )
+                    }
+                },
             )
-            if (invoked) {
-                val durationText = TimerProtocolCodec.formatDurationLabel(alert.inputTimerMillis)
-                HookLog.i("pushed ringing timer ($durationText) to watch")
-                BridgeEmitter.sendStatus(
-                    context,
-                    StatusKind.ALARM_PHONE_TO_WATCH,
-                    "手机倒计时响铃（$durationText），已推送到手表",
-                )
+            if (!invoked) {
+                HookLog.e("failed to dispatch ringing timer ($durationText) to watch DataLayer")
             }
         }
     }
@@ -247,20 +284,26 @@ internal object WatchTimerHook {
     ) {
         val reason = intent.getStringExtra(ClockBridgeContract.EXTRA_REASON).orEmpty()
         ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "push timer stopped to watch") {
+            val statusReported = AtomicBoolean(false)
             val invoked = invokeTimerDataLayer(
                 context = context,
                 cl = cl,
                 methodName = "sendMessageAllTimerStopped",
                 data = TimerProtocolCodec.SAMSUNG_TIMER_STOPPED_PAYLOAD,
                 label = "timer alert stopped ($reason)",
+                onDelivered = { result ->
+                    HookLog.i("timer alert stopped ($reason) confirmed by watch DataLayer result=$result")
+                    if (statusReported.compareAndSet(false, true)) {
+                        BridgeEmitter.sendStatus(
+                            context,
+                            StatusKind.ALARM_PHONE_TO_WATCH,
+                            "手机倒计时已停止，已通知手表结束提醒",
+                        )
+                    }
+                },
             )
-            if (invoked) {
-                HookLog.i("pushed timer stopped ($reason) to watch")
-                BridgeEmitter.sendStatus(
-                    context,
-                    StatusKind.ALARM_PHONE_TO_WATCH,
-                    "手机倒计时已停止，已通知手表结束提醒",
-                )
+            if (!invoked) {
+                HookLog.e("failed to dispatch timer stopped ($reason) to watch DataLayer")
             }
         }
     }
@@ -279,9 +322,12 @@ internal object WatchTimerHook {
                 methodName = "sendMessageAllTimerMuted",
                 data = TimerProtocolCodec.SAMSUNG_TIMER_MUTED_PAYLOAD,
                 label = "timer alert muted ($reason)",
+                onDelivered = { result ->
+                    HookLog.i("timer alert muted ($reason) confirmed by watch DataLayer result=$result")
+                },
             )
-            if (invoked) {
-                HookLog.i("pushed timer muted ($reason) to watch")
+            if (!invoked) {
+                HookLog.e("failed to dispatch timer muted ($reason) to watch DataLayer")
             }
         }
     }
@@ -292,7 +338,9 @@ internal object WatchTimerHook {
         methodName: String,
         data: String,
         label: String,
+        onDelivered: ((Any?) -> Unit)? = null,
     ): Boolean {
+        logConnectedWatchNodes(context, cl, label)
         val dataLayer = getTimerDataLayerCompanion(cl) ?: return false
         val method = Reflect.findMatchingMethod(dataLayer.javaClass) {
             it.name == methodName && it.parameterCount == 3
@@ -300,13 +348,60 @@ internal object WatchTimerHook {
             HookLog.e("TimerDataLayerUtil.$methodName not found")
             return false
         }
-        val listener = ClockHookSupport.createTaskSuccessListener(
+        val listener = createTaskSuccessListener(
             cl = cl,
             listenerInterface = method.parameterTypes[2],
             label = label,
+            onDelivered = onDelivered,
         )
-        method.invoke(dataLayer, context, data, listener)
-        return true
+        return try {
+            HookLog.i("invoking TimerDataLayerUtil.$methodName ($label) payload=$data")
+            method.invoke(dataLayer, context, data, listener)
+            true
+        } catch (t: Throwable) {
+            HookLog.e("TimerDataLayerUtil.$methodName failed ($label)", t)
+            false
+        }
+    }
+
+    private fun logConnectedWatchNodes(context: Context, cl: ClassLoader, label: String) =
+        safely("log connected watch nodes for $label") {
+            val settingsCls = Reflect.loadClassOrNull(TIMER_NOTI_SETTINGS_CLASS, cl) ?: return@safely
+            val companion = Reflect.getStaticFieldByType(
+                settingsCls,
+                setOf(TIMER_NOTI_SETTINGS_COMPANION_CLASS),
+            ) ?: return@safely
+            val settings = Reflect.callMethod(companion, "getInstance") ?: return@safely
+            val nodesMap = Reflect.callMethod(settings, "getAppEnableNodesMap", context) as? Map<*, *>
+            if (nodesMap == null) {
+                HookLog.e("watch timer node resolution returned null for $label")
+            } else if (nodesMap.isEmpty()) {
+                HookLog.e("watch timer node resolution found 0 connected nodes for $label")
+            } else {
+                HookLog.i("watch timer resolved ${nodesMap.size} connected node(s) for $label: $nodesMap")
+            }
+        }
+
+    private fun createTaskSuccessListener(
+        cl: ClassLoader,
+        listenerInterface: Class<*>,
+        label: String,
+        onDelivered: ((Any?) -> Unit)?,
+    ): Any = Proxy.newProxyInstance(cl, arrayOf(listenerInterface)) { proxy, method, args ->
+        when (method.name) {
+            "hashCode" -> System.identityHashCode(proxy)
+            "equals" -> proxy === args?.firstOrNull()
+            "toString" -> "WearBridgeTimerTaskListener($label)"
+            "onSuccess" -> {
+                val result = args?.firstOrNull()
+                HookLog.i("$label delivered result=$result")
+                safely("$label onDelivered callback") {
+                    onDelivered?.invoke(result)
+                }
+                null
+            }
+            else -> null
+        }
     }
 
     private fun getTimerDataLayerCompanion(cl: ClassLoader): Any? {

@@ -45,7 +45,7 @@ fun ClockCalendarCard(
         SurfaceCard {
             SwitchPreference(
                 title = "倒计时双向同步",
-                summary = "小米时钟与手表「计时器」双向同步启停、暂停与到点响铃提醒",
+                summary = "小米时钟倒计时到点时在手表弹出原生全屏响铃，支持手表关闭或重新计时（三星原生协议不同步进行中的倒计时）",
                 checked = config.timerSyncEnabled,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.ToggleTimerSync(checked))

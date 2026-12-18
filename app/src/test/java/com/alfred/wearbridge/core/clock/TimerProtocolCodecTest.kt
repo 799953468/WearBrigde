@@ -95,4 +95,24 @@ class TimerProtocolCodecTest {
         assertEquals("05:00", TimerProtocolCodec.formatDurationLabel(300_000L))
         assertEquals("1:05:09", TimerProtocolCodec.formatDurationLabel(3_909_000L))
     }
+
+    @Test
+    fun toSamsungTimerStartedJson_preservesRequiredExactKeysForEmptyLabel() {
+        val alert = BridgeTimerAlert(
+            inputTimerMillis = 60_000L,
+            label = "",
+            alertStartedAtMs = 1_766_055_000_000L,
+        )
+        val json = TimerProtocolCodec.toSamsungTimerStartedJson(alert)
+        val parsed = PureJson.parse(json) as Map<*, *>
+
+        assertEquals(
+            setOf("inputTimerMillis", "onGoingTimerName", "currentTime", "completedTimers"),
+            parsed.keys,
+        )
+        assertEquals(60_000L, (parsed["inputTimerMillis"] as Number).toLong())
+        assertEquals("", parsed["onGoingTimerName"])
+        assertEquals(1_766_055_000_000L, (parsed["currentTime"] as Number).toLong())
+        assertEquals(1, (parsed["completedTimers"] as Number).toInt())
+    }
 }
