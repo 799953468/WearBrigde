@@ -30,12 +30,15 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.presentation.BridgedHealthCategoryCatalog
+import com.alfred.wearbridge.presentation.HealthCategoryGroup
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -58,18 +61,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val QueueCategoryLabels = mapOf(
-    "sleep" to "睡眠",
-    "hr" to "心率",
-    "spo2" to "血氧",
-    "steps" to "步数",
-    "active_stages" to "活动阶段",
-    "mh_intensity" to "中高强度",
-    "valid_stand" to "站立",
-    "floors" to "爬楼",
-    "calories" to "卡路里",
-    "stress" to "压力",
-)
+private val QueueCategoryLabels: Map<String, String> =
+    BridgedHealthCategoryCatalog.associate { it.key to it.label } + mapOf(
+        // Legacy snake_case fallbacks for pre-expansion queue_stats.json snapshots
+        "active_stages" to "活动阶段",
+        "mh_intensity" to "中高强度",
+        "valid_stand" to "站立",
+    )
 
 private val HealthSyncIntervalOptions = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.map { (minutes, label) ->
     ChoiceOption(minutes, label)
@@ -135,7 +133,7 @@ fun HealthBridgeSection(
         // Upgraded Rose 3-Node Pipeline Header Card
         PillarHeaderCard(
             title = "健康数据桥接",
-            subtitle = "三星健康采集手表数据，后台静默写入小米运动健康",
+            subtitle = "三星健康采集 ${state.totalHealthCategoryCount} 类手表数据，后台静默写入小米运动健康",
             icon = MiuixIcons.Favorites,
             accentColor = if (config.miHealthSync) colors.healthAccent else colors.inkTertiary,
             accentContainer = if (config.miHealthSync) colors.healthAccentContainer else colors.well,
@@ -252,6 +250,75 @@ fun HealthBridgeSection(
                 }
             },
         )
+
+        // 21-Category Health Bridge Capability Matrix
+        val groupedCategories = remember(state.healthCategories) {
+            state.healthCategories.groupBy { it.group }
+        }
+        Column {
+            SectionHeader(
+                title = "${state.totalHealthCategoryCount} 类健康数据桥接能力",
+                subtitle = if (health.totalQueueRecords > 0) {
+                    "当前队列共 ${health.totalQueueRecords} 条记录，覆盖 ${state.activeHealthCategoryCount}/${state.totalHealthCategoryCount} 类数据"
+                } else {
+                    "按健康维度全量覆盖，已入队类别自动高亮显示条数"
+                },
+                badgeText = if (state.activeHealthCategoryCount > 0) {
+                    "${state.activeHealthCategoryCount}/${state.totalHealthCategoryCount} 有数据"
+                } else {
+                    "全量 ${state.totalHealthCategoryCount} 类"
+                },
+                badgeContentColor = if (config.miHealthSync) colors.healthAccent else colors.inkTertiary,
+                badgeContainerColor = if (config.miHealthSync) colors.healthAccentContainer else colors.well,
+            )
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HealthCategoryGroup.entries.forEachIndexed { index, group ->
+                        val items = groupedCategories[group].orEmpty()
+                        val groupRecords = items.sumOf { it.queuedCount }
+                        if (index > 0) {
+                            CardDivider(inset = 0.dp)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = group.title,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = type.label,
+                                    color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                MicroBadge(
+                                    text = if (groupRecords > 0) "${items.size} 项 · $groupRecords 条" else "${items.size} 项",
+                                    contentColor = if (groupRecords > 0) colors.healthAccent else colors.inkTertiary,
+                                    containerColor = if (groupRecords > 0) colors.healthAccentContainer else colors.well,
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items.forEach { item ->
+                                    val hasQueued = item.queuedCount > 0
+                                    StatusPill(
+                                        text = if (hasQueued) "${item.label} ${item.queuedCount}" else item.label,
+                                        contentColor = if (hasQueued) colors.healthAccent else colors.inkSecondary,
+                                        containerColor = if (hasQueued) colors.healthAccentContainer else colors.well,
+                                        dotColor = if (hasQueued) colors.healthAccent else null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Auto-Sync Configuration Card
         Column {

@@ -207,7 +207,7 @@ fun SetupScreen(
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "为非三星安卓手机补全 Galaxy Watch 全套能力。点按未通过项即可直接配置或授权。",
+                                    text = "为小米等非三星安卓手机补全 Galaxy Watch 全套能力：双向联动、21 类健康桥接、实况与相机/录音、Root 保活及 Wi-Fi 同步。",
                                     style = type.cardSummary,
                                     color = colors.inkSecondary,
                                 )
@@ -218,11 +218,11 @@ fun SetupScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            MicroBadge("勿扰与睡眠", colors.watchToPhone, colors.watchToPhoneContainer)
-                            MicroBadge("闹钟同步", colors.phoneToWatch, colors.phoneToWatchContainer)
-                            MicroBadge("健康桥接", colors.healthAccent, colors.healthAccentContainer)
-                            MicroBadge("生态解锁", colors.unlockAccent, colors.unlockAccentContainer)
-                            MicroBadge("Root 保活", colors.bridgeActive, colors.bridgeActiveContainer)
+                            MicroBadge("勿扰 · 影院 · 静音", colors.watchToPhone, colors.watchToPhoneContainer)
+                            MicroBadge("闹钟 · 倒计时 · 日历", colors.phoneToWatch, colors.phoneToWatchContainer)
+                            MicroBadge("21 类健康桥接", colors.healthAccent, colors.healthAccentContainer)
+                            MicroBadge("解锁 · 实况 · 相机", colors.unlockAccent, colors.unlockAccentContainer)
+                            MicroBadge("Root 保活 · Wi-Fi", colors.bridgeActive, colors.bridgeActiveContainer)
                         }
                     }
                 }
@@ -277,7 +277,7 @@ fun SetupScreen(
 
             item(key = "scope_hint") {
                 InlineCallout(
-                    text = "LSPosed 作用域必需勾选 ${report.pluginPackage}；按需勾选系统时钟 (${PackageNames.DESKCLOCK})、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
+                    text = "LSPosed 作用域共支持 8 个包名：必需勾选当前手表插件 (${report.pluginPackage}，兼容 Watch8+/Watch7/Water 插件)；按需勾选系统时钟 (${PackageNames.DESKCLOCK})、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )

@@ -35,7 +35,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * About WearBridge card: sculpted brand emblem, build metadata, update checker,
- * 7-package LSPosed scope reference sheet trigger, and GitHub repository link.
+ * 8-package LSPosed scope reference sheet trigger, and GitHub repository link.
  */
 @Composable
 fun AboutUpdateCard(
@@ -179,7 +179,7 @@ fun AboutUpdateCard(
 
             ArrowPreference(
                 title = "LSPosed 作用域清单",
-                summary = "查看 7 个目标包名与功能说明（支持一键复制）",
+                summary = "查看 8 个目标包名与功能说明（支持一键复制）",
                 onClick = onOpenScopeSheet,
             )
 

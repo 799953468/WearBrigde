@@ -27,12 +27,38 @@ sealed interface AppUiAction {
 
     // Non-root system settings & external app navigation
     data object OpenDndSettings : AppUiAction
+    data object OpenNotificationListenerSettings : AppUiAction
     data object RequestBatteryWhitelistApp : AppUiAction
     data class OpenBatteryConfig(val packageName: String, val label: String) : AppUiAction
     data object OpenAutostart : AppUiAction
     data object OpenWearable : AppUiAction
     data class OpenStore(val packageName: String) : AppUiAction
     data class OpenUrl(val url: String) : AppUiAction
+
+    // Watch telemetry, modes & auto-mute actions
+    data class ToggleWatchBatteryTelemetry(val enabled: Boolean) : AppUiAction
+    data class ToggleWatchFullChargeAlert(val enabled: Boolean) : AppUiAction
+    data class SetWatchFullChargeThreshold(val threshold: Int) : AppUiAction
+    data class ToggleWatchDisconnectAlert(val enabled: Boolean) : AppUiAction
+    data class ToggleTheaterModeSync(val enabled: Boolean) : AppUiAction
+    data class ToggleWearingAutoMute(val enabled: Boolean) : AppUiAction
+
+    // Root Wi-Fi password sync actions
+    data class ToggleWifiConfigSync(val enabled: Boolean) : AppUiAction
+    data object TriggerWifiSync : AppUiAction
+
+    // Clock, calendar & companion ecosystem tool actions
+    data class ToggleTimerSync(val enabled: Boolean) : AppUiAction
+    data class ToggleWorldClockSync(val enabled: Boolean) : AppUiAction
+    data class ToggleCalendarEnhance(val enabled: Boolean) : AppUiAction
+    data class ToggleVoiceRecorderEnhance(val enabled: Boolean) : AppUiAction
+    data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
+    data class ToggleCameraController(val enabled: Boolean) : AppUiAction
+    data class ToggleLiveUpdatesBridge(val enabled: Boolean) : AppUiAction
+
+    // Extended unlock suite actions
+    data class ToggleUnlockShmAgeGate(val enabled: Boolean) : AppUiAction
+    data class ToggleUnlockSHealthAdvanced(val enabled: Boolean) : AppUiAction
 
     // Root process keep-alive actions
     data object RefreshKeepAliveStatus : AppUiAction

@@ -249,13 +249,54 @@ private data class ScopeEntry(
 )
 
 private val ScopeEntries = listOf(
-    ScopeEntry("Galaxy Watch 插件 (Watch8+)", PackageNames.PLUGIN, "双向勿扰/睡眠与闹钟同步、厂商伪装、穿戴设备/地区解锁", true),
-    ScopeEntry("Galaxy Watch7 插件", PackageNames.PLUGIN_WATCH7, "Watch7 双向勿扰/睡眠与闹钟同步、厂商伪装、穿戴设备/地区解锁", true),
-    ScopeEntry("系统时钟 (小米时钟)", PackageNames.DESKCLOCK, "手机闹钟同步、响铃提醒推送与手表端控制", false),
-    ScopeEntry("三星健康", PackageNames.SHEALTH, "中国区账号限制解锁、手表健康数据无头导出", false),
-    ScopeEntry("三星健康监测器", PackageNames.SHM, "ECG 心电图与血压监测地区解锁", false),
-    ScopeEntry("三星智能卡 (Gear)", PackageNames.SPAY_GEAR, "设备解锁、跳过更新检测与账号令牌修复", false),
-    ScopeEntry("小米运动健康", PackageNames.MI_HEALTH, "无头接收并写入手表健康数据", false),
+    ScopeEntry(
+        "Galaxy Watch 插件 (Watch8+)",
+        PackageNames.PLUGIN,
+        "双向勿扰/影院/时钟/日历联动、电量遥测、Wi-Fi 同步、实况/相机/录音桥接与穿戴解锁",
+        true,
+    ),
+    ScopeEntry(
+        "Galaxy Watch7 插件",
+        PackageNames.PLUGIN_WATCH7,
+        "Watch7 全套双向同步、电量遥测、Wi-Fi 同步、实况/相机/录音桥接与穿戴解锁",
+        true,
+    ),
+    ScopeEntry(
+        "Galaxy Watch 插件 (Watch4~6)",
+        PackageNames.WATER_PLUGIN,
+        "Watch4/5/6/FE 全套双向同步、电量遥测、Wi-Fi 同步、实况/相机/录音桥接与穿戴解锁",
+        true,
+    ),
+    ScopeEntry(
+        "系统时钟 (小米时钟)",
+        PackageNames.DESKCLOCK,
+        "手机闹钟、倒计时与世界时钟双向同步、响铃提醒推送与手表端控制",
+        false,
+    ),
+    ScopeEntry(
+        "三星健康",
+        PackageNames.SHEALTH,
+        "中国区与进阶特性解锁、21 类手表健康与运动数据无头导出",
+        false,
+    ),
+    ScopeEntry(
+        "三星健康监测器",
+        PackageNames.SHM,
+        "ECG 心电图与血压监测地区解锁及可选年龄限制解除",
+        false,
+    ),
+    ScopeEntry(
+        "三星智能卡 (Gear)",
+        PackageNames.SPAY_GEAR,
+        "设备解锁、跳过更新检测与账号令牌修复",
+        false,
+    ),
+    ScopeEntry(
+        "小米运动健康",
+        PackageNames.MI_HEALTH,
+        "后台无头接收并写入 21 类手表健康、运动与睡眠数据",
+        false,
+    ),
 )
 
 /** Bottom sheet listing all LSPosed scope packages with 1-tap copy actions. */
@@ -281,7 +322,7 @@ fun ScopeInfoSheet(
                 .padding(bottom = 20.dp),
         ) {
             Text(
-                text = "启用模块或修改作用域后，请重启手机以让 Hook 生效。",
+                text = "共 ${ScopeEntries.size} 个支持作用域（手表插件按已安装机型勾选其一即可）；启用模块或修改作用域后，请重启手机让 Hook 生效。",
                 style = type.cardSummary,
                 color = colors.inkSecondary,
             )

@@ -31,6 +31,7 @@ fun AlarmSyncCard(
     rootGranted: Boolean,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    showScopeCallout: Boolean = true,
 ) {
     val colors = WearBridgeTheme.colors
     val activeCount = listOf(
@@ -41,7 +42,7 @@ fun AlarmSyncCard(
 
     Column(modifier = modifier) {
         SectionHeader(
-            title = "同步规则与联动选项",
+            title = "闹钟双向同步",
             subtitle = PackageNames.DESKCLOCK,
             badgeText = "$activeCount/3",
             badgeContentColor = if (config.alarmSync) colors.phoneToWatch else colors.inkTertiary,
@@ -89,14 +90,16 @@ fun AlarmSyncCard(
                 onClick = { onAction(AppUiAction.SyncAlarmsNow) },
             )
         }
-        Spacer(Modifier.height(10.dp))
-        InlineCallout(
-            text = "请在 LSPosed 作用域勾选「时钟」(${PackageNames.DESKCLOCK}) 与手表插件，首次开启后重启时钟与插件即可生效。",
-            tone = CalloutTone.INFO,
-            icon = MiuixIcons.Info,
-            actionLabel = if (rootGranted) "重启插件" else null,
-            actionEnabled = canRunRoot,
-            onAction = { onAction(AppUiAction.RestartPlugin) },
-        )
+        if (showScopeCallout) {
+            Spacer(Modifier.height(10.dp))
+            InlineCallout(
+                text = "请在 LSPosed 作用域勾选「时钟」(${PackageNames.DESKCLOCK}) 与手表插件，首次开启后重启时钟与插件即可生效。",
+                tone = CalloutTone.INFO,
+                icon = MiuixIcons.Info,
+                actionLabel = if (rootGranted) "重启插件" else null,
+                actionEnabled = canRunRoot,
+                onAction = { onAction(AppUiAction.RestartPlugin) },
+            )
+        }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
@@ -35,13 +36,13 @@ import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.VolumeOff
 
-private val SyncTabs = listOf("勿扰与睡眠", "闹钟同步")
+private val SyncTabs = listOf("勿扰与睡眠", "时钟与日历")
 
 /**
  * Device Linkage Studio ("联动") screen with Miuix [TabRowWithContour] separating
  * independent pillars:
- * - Segment 0: Bidirectional DND & Sleep Sync (Indigo)
- * - Segment 1: Xiaomi DeskClock ↔ Galaxy Watch Native Alarm Sync (Amber)
+ * - Segment 0: Bidirectional DND, Sleep, Theater Mode & Wearing Auto-Mute (Indigo)
+ * - Segment 1: Xiaomi DeskClock ↔ Galaxy Watch Alarms, Timers, World Clock & Calendar (Amber)
  */
 @Composable
 fun SyncRulesScreen(
@@ -99,7 +100,7 @@ fun SyncRulesScreen(
                         onAction = onAction,
                     )
                 } else {
-                    AlarmSyncSegment(
+                    ClockCalendarSegment(
                         state = state,
                         onAction = onAction,
                     )
@@ -123,6 +124,11 @@ private fun DndSleepSegment(
             config = config,
             canRunRoot = state.canRunRoot,
             rootGranted = state.isRootGranted,
+            onAction = onAction,
+        )
+        ModesAutoMuteCard(
+            config = config,
+            telemetry = state.watchTelemetry,
             onAction = onAction,
         )
         SyncExtrasCard(config = config, onAction = onAction)
@@ -184,38 +190,59 @@ private fun DndPillarHeader(
                     contentColor = colors.inkSecondary,
                     containerColor = colors.well,
                 )
+                if (config.theaterModeSync) {
+                    MicroBadge(
+                        text = "影院联动 · 开",
+                        contentColor = colors.watchToPhone,
+                        containerColor = colors.watchToPhoneContainer,
+                    )
+                }
+                if (config.wearingAutoMutePhone) {
+                    MicroBadge(
+                        text = "戴表静音 · 开",
+                        contentColor = colors.watchToPhone,
+                        containerColor = colors.watchToPhoneContainer,
+                    )
+                }
             }
         },
     )
 }
 
 @Composable
-private fun AlarmSyncSegment(
+private fun ClockCalendarSegment(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
     val config = state.config
+    val enabledCount = listOf(
+        config.alarmSync,
+        config.timerSyncEnabled,
+        config.worldClockSyncEnabled,
+        config.calendarEnhanceEnabled,
+    ).count { it }
+    val anyActive = enabledCount > 0
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         PillarHeaderCard(
-            title = "闹钟双向同步",
-            subtitle = "小米时钟 ↔ 手表原生闹钟 · 独立于勿扰总开关运行",
+            title = "时钟与日历联动",
+            subtitle = "小米时钟 ↔ 手表闹钟 / 倒计时 / 世界时钟 · 日历中国节假日增强",
             icon = MiuixIcons.Alarm,
-            accentColor = if (config.alarmSync) colors.phoneToWatch else colors.inkTertiary,
-            accentContainer = if (config.alarmSync) colors.phoneToWatchContainer else colors.well,
-            badgeText = if (config.alarmSync) "已启用" else "已关闭",
-            badgeContentColor = if (config.alarmSync) colors.phoneToWatch else colors.inkTertiary,
-            badgeContainerColor = if (config.alarmSync) colors.phoneToWatchContainer else colors.well,
-            badgeDotColor = if (config.alarmSync) colors.phoneToWatch else null,
-            borderActive = config.alarmSync,
+            accentColor = if (anyActive) colors.phoneToWatch else colors.inkTertiary,
+            accentContainer = if (anyActive) colors.phoneToWatchContainer else colors.well,
+            badgeText = if (anyActive) "$enabledCount/4 已启用" else "已关闭",
+            badgeContentColor = if (anyActive) colors.phoneToWatch else colors.inkTertiary,
+            badgeContainerColor = if (anyActive) colors.phoneToWatchContainer else colors.well,
+            badgeDotColor = if (anyActive) colors.phoneToWatch else null,
+            borderActive = anyActive,
             footer = {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ActionChip(
-                        text = "立即全量同步",
+                        text = "立即同步闹钟",
                         icon = MiuixIcons.Refresh,
                         prominent = config.alarmSync,
                         enabled = config.alarmSync,
@@ -240,6 +267,21 @@ private fun AlarmSyncSegment(
             canRunRoot = state.canRunRoot,
             rootGranted = state.isRootGranted,
             onAction = onAction,
+            showScopeCallout = false,
+        )
+
+        ClockCalendarCard(
+            config = config,
+            onAction = onAction,
+        )
+
+        InlineCallout(
+            text = "请在 LSPosed 作用域勾选「时钟」(${PackageNames.DESKCLOCK}) 与对应手表插件，首次开启后重启时钟与插件即可生效。",
+            tone = CalloutTone.INFO,
+            icon = MiuixIcons.Info,
+            actionLabel = if (state.isRootGranted) "重启插件" else null,
+            actionEnabled = state.canRunRoot,
+            onAction = { onAction(AppUiAction.RestartPlugin) },
         )
     }
 }

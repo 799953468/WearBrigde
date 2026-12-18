@@ -2,6 +2,9 @@ package com.alfred.wearbridge.presentation
 
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
+import com.alfred.wearbridge.core.health.HealthCategory
+import com.alfred.wearbridge.core.live.LiveUpdatesSnapshot
+import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.data.health.HealthBridgeState
@@ -16,6 +19,60 @@ import com.alfred.wearbridge.data.update.UpdateInfo
 data class EnvironmentState(
     val report: CheckReport = CheckReport(),
     val isChecking: Boolean = false,
+)
+
+/** Live UI state for Root-driven Wi-Fi password sync to Galaxy Watch. */
+data class WifiSyncUiState(
+    val isSyncing: Boolean = false,
+    val lastResultText: String? = null,
+    val lastSyncedCount: Int = 0,
+    val lastSyncedAt: Long = 0L,
+    val lastSuccess: Boolean? = null,
+)
+
+/** Grouping of the 21 bridged Samsung Health -> Mi Health data categories. */
+enum class HealthCategoryGroup(val title: String) {
+    CORE_VITALS("核心体征"),
+    WORKOUT_GPS("运动与轨迹"),
+    BODY_AND_BP("体成分与血压"),
+    RECOVERY_AND_TEMP("体温与恢复"),
+    SLEEP_AND_ALERTS("睡眠与告警"),
+}
+
+/** Display metadata and live queue record count for a single bridged health category. */
+data class HealthCategoryItem(
+    val category: HealthCategory,
+    val label: String,
+    val group: HealthCategoryGroup,
+    val queuedCount: Int = 0,
+) {
+    val key: String
+        get() = category.key
+}
+
+/** Ordered catalog of all 21 bridged Samsung Health -> Mi Health categories. */
+val BridgedHealthCategoryCatalog: List<HealthCategoryItem> = listOf(
+    HealthCategoryItem(HealthCategory.HR, "心率", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.SPO2, "血氧", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.STRESS, "压力", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.STEPS, "步数", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.CALORIES, "热量", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.FLOORS, "爬楼", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.VALID_STAND, "站立", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.ACTIVE_STAGES, "活动阶段", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.MH_INTENSITY, "中高强度", HealthCategoryGroup.CORE_VITALS),
+    HealthCategoryItem(HealthCategory.WORKOUT, "运动报告 & GPS", HealthCategoryGroup.WORKOUT_GPS),
+    HealthCategoryItem(HealthCategory.WEIGHT, "体重 & BIA", HealthCategoryGroup.BODY_AND_BP),
+    HealthCategoryItem(HealthCategory.BLOOD_PRESSURE, "血压", HealthCategoryGroup.BODY_AND_BP),
+    HealthCategoryItem(HealthCategory.SKIN_TEMP, "皮肤温度", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.TEMP_TREND, "体温趋势", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.REST_HR, "静息心率", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.TRAINING_LOAD, "训练负荷", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.VO2_MAX, "VO2 Max", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.ENERGY_SCORE, "能量得分", HealthCategoryGroup.RECOVERY_AND_TEMP),
+    HealthCategoryItem(HealthCategory.SLEEP, "夜间睡眠", HealthCategoryGroup.SLEEP_AND_ALERTS),
+    HealthCategoryItem(HealthCategory.DAYTIME_SLEEP, "零星小睡", HealthCategoryGroup.SLEEP_AND_ALERTS),
+    HealthCategoryItem(HealthCategory.ABNORMAL_ALERT, "异常告警", HealthCategoryGroup.SLEEP_AND_ALERTS),
 )
 
 /** GitHub release check status, selected update channel, and banner dismissal flag. */
@@ -55,6 +112,10 @@ data class AppUiState(
     val events: List<EventRecord> = emptyList(),
     val healthBridge: HealthBridgeState = HealthBridgeState(),
     val keepAlive: KeepAliveState = KeepAliveState(),
+    val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
+    val wifiSync: WifiSyncUiState = WifiSyncUiState(),
+    val liveUpdates: LiveUpdatesSnapshot = LiveUpdatesSnapshot(),
+    val notificationListenerEnabled: Boolean = false,
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,
@@ -71,8 +132,29 @@ data class AppUiState(
     val canRunRoot: Boolean
         get() = isRootGranted && busyTask == null
 
+    /** Enabled unlock switches across the full 9-item unlock suite (7 core + SHM age + SHealth advanced). */
     val enabledUnlockCount: Int
-        get() = config.enabledUnlockCount
+        get() = config.enabledUnlockCount +
+            (if (config.unlockShmAgeGate) 1 else 0) +
+            (if (config.unlockSHealthAdvanced) 1 else 0)
+
+    /** Total unlock switches surfaced in the Ecology unlock suite (9). */
+    val totalUnlockCount: Int
+        get() = SyncConfig.TOTAL_UNLOCK_SWITCHES + 2
+
+    /** All 21 bridged health categories hydrated with current queue record counts. */
+    val healthCategories: List<HealthCategoryItem>
+        get() = BridgedHealthCategoryCatalog.map { spec ->
+            spec.copy(queuedCount = healthBridge.queueCounts[spec.key] ?: 0)
+        }
+
+    /** Total supported bridged health data categories (21). */
+    val totalHealthCategoryCount: Int
+        get() = BridgedHealthCategoryCatalog.size
+
+    /** Number of health categories currently holding queued records. */
+    val activeHealthCategoryCount: Int
+        get() = healthBridge.queueCounts.values.count { it > 0 }
 
     val updateChannel: UpdateChannel
         get() = update.channel

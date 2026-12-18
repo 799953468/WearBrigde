@@ -2,23 +2,30 @@ package com.alfred.wearbridge.presentation
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.WearBridgeApp
+import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.core.live.LiveUpdatesSnapshot
+import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
+import com.alfred.wearbridge.data.live.LiveUpdatesStore
 import com.alfred.wearbridge.data.shell.ShellResult
 import com.alfred.wearbridge.data.telemetry.DailySyncBucket
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
 import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateCheckResult
+import com.alfred.wearbridge.data.wifi.WifiSyncStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +56,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val configRepository = container.configRepository
     private val eventLogStore = container.eventLogStore
     private val syncStatusStore = container.syncStatusStore
+    private val watchTelemetryStore = container.watchTelemetryStore
+    private val watchTelemetryNotifier = container.watchTelemetryNotifier
+    private val wearingMuteController = container.wearingMuteController
+    private val wifiSyncRepository = container.wifiSyncRepository
+    private val liveUpdatesStore = container.liveUpdatesStore
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -62,6 +74,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _environment = MutableStateFlow(EnvironmentState())
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
     private val _keepAlive = MutableStateFlow(keepAliveRepository.cachedState())
+    private val _wifiSyncing = MutableStateFlow(false)
+    private val _notificationListenerEnabled = MutableStateFlow(
+        liveUpdatesStore.refreshListenerPermission(),
+    )
     private val _update = MutableStateFlow(
         UpdateState(channel = updateRepository.currentChannel()),
     )
@@ -89,6 +105,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val failureDialog: TaskFailure?,
     )
 
+    private data class CompanionSnapshot(
+        val watchTelemetry: WatchTelemetryState,
+        val wifiSync: WifiSyncUiState,
+        val liveUpdates: LiveUpdatesSnapshot,
+        val notificationListenerEnabled: Boolean,
+    )
+
     private val persistedFlow = combine(
         configRepository.onboarded,
         configRepository.themeMode,
@@ -109,13 +132,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         EphemeralSnapshot(environment, healthBridge, update, busyTask, failureDialog)
     }
 
+    private val keepAliveFlow = combine(
+        _keepAlive,
+        keepAliveRepository.config,
+    ) { keepAlive, keepAliveConfig ->
+        keepAlive.copy(config = keepAliveConfig)
+    }
+
+    private val companionFlow = combine(
+        watchTelemetryStore.state,
+        wifiSyncRepository.status,
+        _wifiSyncing,
+        liveUpdatesStore.snapshot,
+        _notificationListenerEnabled,
+    ) { watchTelemetry, wifiStatus, wifiSyncing, liveUpdates, listenerEnabled ->
+        CompanionSnapshot(
+            watchTelemetry = watchTelemetry,
+            wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
+            liveUpdates = liveUpdates,
+            notificationListenerEnabled = listenerEnabled,
+        )
+    }
+
     val uiState: StateFlow<AppUiState> = combine(
         persistedFlow,
         ephemeralFlow,
         eventLogStore.events,
-        _keepAlive,
-        keepAliveRepository.config,
-    ) { persisted, ephemeral, events, keepAlive, keepAliveConfig ->
+        keepAliveFlow,
+        companionFlow,
+    ) { persisted, ephemeral, events, keepAlive, companion ->
         AppUiState(
             onboarded = persisted.onboarded,
             themeMode = persisted.themeMode,
@@ -125,7 +170,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(persisted.dailyBuckets),
             events = events,
             healthBridge = ephemeral.healthBridge,
-            keepAlive = keepAlive.copy(config = keepAliveConfig),
+            keepAlive = keepAlive,
+            watchTelemetry = companion.watchTelemetry,
+            wifiSync = companion.wifiSync,
+            liveUpdates = companion.liveUpdates,
+            notificationListenerEnabled = companion.notificationListenerEnabled,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -142,6 +191,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             events = eventLogStore.events.value,
             healthBridge = _healthBridge.value,
             keepAlive = _keepAlive.value,
+            watchTelemetry = watchTelemetryStore.state.value,
+            wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
+            liveUpdates = liveUpdatesStore.snapshot.value,
+            notificationListenerEnabled = _notificationListenerEnabled.value,
             update = _update.value,
         ),
     )
@@ -155,10 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RefreshEnvironment -> refreshEnvironment()
             AppUiAction.CompleteOnboarding -> configRepository.setOnboarded(true)
             is AppUiAction.SetThemeMode -> configRepository.setThemeMode(action.mode)
-            is AppUiAction.UpdateConfig -> {
-                configRepository.updateConfig(action.transform)
-                healthSyncScheduler.syncPeriodicSchedule(configRepository.syncConfig.value)
-            }
+            is AppUiAction.UpdateConfig -> updateSyncConfig(action.transform)
             is AppUiAction.FixCheckItem -> fixCheckItem(action.item)
 
             AppUiAction.FixAllWithRoot -> runRootAction(
@@ -203,6 +253,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemGateway.openDndAccessSettings(ctx)
             }
 
+            AppUiAction.OpenNotificationListenerSettings -> emitIntent("无法打开系统通知使用权设置") { ctx ->
+                try {
+                    ctx.startActivity(LiveUpdatesStore.buildNotificationListenerSettingsIntent())
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+
             AppUiAction.RequestBatteryWhitelistApp -> emitIntent("无法打开电池优化设置") { ctx ->
                 systemGateway.requestIgnoreBatteryOptimizations(ctx)
             }
@@ -225,6 +284,98 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             is AppUiAction.OpenUrl -> emitIntent("没有可用的浏览器") { ctx ->
                 systemGateway.openUrl(ctx, action.url)
+            }
+
+            // Watch telemetry, modes & auto-mute toggles
+            is AppUiAction.ToggleWatchBatteryTelemetry -> {
+                updateSyncConfig { it.copy(watchBatteryTelemetry = action.enabled) }
+                if (!action.enabled) {
+                    watchTelemetryNotifier.cancelChargingOngoing()
+                    watchTelemetryNotifier.cancelFullChargeAlert()
+                }
+            }
+
+            is AppUiAction.ToggleWatchFullChargeAlert -> {
+                updateSyncConfig { it.copy(watchFullChargeAlert = action.enabled) }
+                if (!action.enabled) {
+                    watchTelemetryNotifier.cancelFullChargeAlert()
+                }
+            }
+
+            is AppUiAction.SetWatchFullChargeThreshold -> {
+                val clamped = action.threshold.coerceIn(
+                    SyncConfig.MIN_WATCH_FULL_CHARGE_THRESHOLD,
+                    SyncConfig.MAX_WATCH_FULL_CHARGE_THRESHOLD,
+                )
+                updateSyncConfig { it.copy(watchFullChargeThreshold = clamped) }
+            }
+
+            is AppUiAction.ToggleWatchDisconnectAlert -> {
+                updateSyncConfig { it.copy(watchDisconnectAlert = action.enabled) }
+                if (!action.enabled) {
+                    watchTelemetryNotifier.cancelDisconnectAlert()
+                }
+            }
+
+            is AppUiAction.ToggleTheaterModeSync -> {
+                updateSyncConfig { it.copy(theaterModeSync = action.enabled) }
+            }
+
+            is AppUiAction.ToggleWearingAutoMute -> {
+                updateSyncConfig { it.copy(wearingAutoMutePhone = action.enabled) }
+                if (!action.enabled) {
+                    wearingMuteController.forceRestoreIfMuted()
+                }
+            }
+
+            // Root Wi-Fi password sync
+            is AppUiAction.ToggleWifiConfigSync -> {
+                updateSyncConfig { it.copy(wifiConfigSyncEnabled = action.enabled) }
+            }
+
+            AppUiAction.TriggerWifiSync -> runWifiSyncNow()
+
+            // Clock, calendar & companion ecosystem tools
+            is AppUiAction.ToggleTimerSync -> {
+                updateSyncConfig { it.copy(timerSyncEnabled = action.enabled) }
+            }
+
+            is AppUiAction.ToggleWorldClockSync -> {
+                updateSyncConfig { it.copy(worldClockSyncEnabled = action.enabled) }
+            }
+
+            is AppUiAction.ToggleCalendarEnhance -> {
+                updateSyncConfig { it.copy(calendarEnhanceEnabled = action.enabled) }
+            }
+
+            is AppUiAction.ToggleVoiceRecorderEnhance -> {
+                updateSyncConfig { it.copy(voiceRecorderEnhanceEnabled = action.enabled) }
+            }
+
+            is AppUiAction.ToggleVoiceRecorderMiImport -> {
+                updateSyncConfig { it.copy(voiceRecorderMiImport = action.enabled) }
+            }
+
+            is AppUiAction.ToggleCameraController -> {
+                updateSyncConfig { it.copy(cameraControllerEnabled = action.enabled) }
+                notifyWatchCameraOobeSync()
+            }
+
+            is AppUiAction.ToggleLiveUpdatesBridge -> {
+                updateSyncConfig { it.copy(liveUpdatesBridgeEnabled = action.enabled) }
+                if (action.enabled && !liveUpdatesStore.refreshListenerPermission()) {
+                    _notificationListenerEnabled.value = false
+                    emitMessage("请授予「通知使用权」以接收 HyperOS 实况通知")
+                }
+            }
+
+            // Extended unlock suite toggles
+            is AppUiAction.ToggleUnlockShmAgeGate -> {
+                updateSyncConfig { it.copy(unlockShmAgeGate = action.enabled) }
+            }
+
+            is AppUiAction.ToggleUnlockSHealthAdvanced -> {
+                updateSyncConfig { it.copy(unlockSHealthAdvanced = action.enabled) }
             }
 
             AppUiAction.RefreshKeepAliveStatus -> refreshKeepAliveStatus()
@@ -309,7 +460,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun updateSyncConfig(transform: (SyncConfig) -> SyncConfig) {
+        configRepository.updateConfig(transform)
+        RemoteConfigPublisher.pushNow()
+        healthSyncScheduler.syncPeriodicSchedule(configRepository.syncConfig.value)
+    }
+
+    private fun notifyWatchCameraOobeSync() {
+        for (pkg in PackageNames.PLUGIN_PACKAGES) {
+            try {
+                appContext.sendBroadcast(
+                    Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
+                        setPackage(pkg)
+                        putExtra(MediaBridgeContract.EXTRA_COMMAND, MediaBridgeContract.EVT_ENABLE_WATCH_APP)
+                        putExtra(MediaBridgeContract.EXTRA_TIMESTAMP, System.currentTimeMillis())
+                    },
+                )
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun runWifiSyncNow() {
+        if (_wifiSyncing.value) return
+        if (!configRepository.currentSyncConfig().wifiConfigSyncEnabled) {
+            emitMessage("请先开启「Wi-Fi 密码同步」开关", isError = true)
+            return
+        }
+        _wifiSyncing.value = true
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                wifiSyncRepository.syncSavedNetworksToWatch(force = true)
+            }
+            _wifiSyncing.value = false
+            emitMessage(result.message, isError = !result.ok)
+        }
+    }
+
     private fun refreshEnvironment() {
+        _notificationListenerEnabled.value = liveUpdatesStore.refreshListenerPermission()
         if (_environment.value.isChecking) return
         _environment.update { it.copy(isChecking = true) }
         viewModelScope.launch {
@@ -572,4 +761,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun emitIntent(fallbackMessage: String, launcher: (Context) -> Boolean) {
         _effects.tryEmit(AppUiEffect.LaunchIntent(action = launcher, fallbackMessage = fallbackMessage))
     }
+
+    private fun WifiSyncStatus.toUiState(isSyncing: Boolean): WifiSyncUiState = WifiSyncUiState(
+        isSyncing = isSyncing,
+        lastResultText = lastMessage.takeIf { it.isNotBlank() },
+        lastSyncedCount = lastNetworkCount,
+        lastSyncedAt = lastSyncAtMs,
+        lastSuccess = lastSuccess,
+    )
 }

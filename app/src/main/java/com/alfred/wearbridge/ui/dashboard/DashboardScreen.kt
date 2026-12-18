@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
-import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
@@ -164,24 +163,40 @@ fun DashboardScreen(
             )
         }
 
-        // Row 1: Sleep/DND Sync + Alarm Sync
+        // Row 1: Sleep/DND/Modes Sync + Clock/Calendar Sync
         item(key = "capability_row_1") {
-            val dndActive = config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch)
+            val dndActive = (config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch || config.theaterModeSync)) ||
+                config.wearingAutoMutePhone
             val dndValue = when {
-                !config.syncEnabled -> "总开关已暂停"
-                config.anyWatchToPhone && config.phoneDndToWatch -> "双向联动"
-                config.anyWatchToPhone -> "手表 → 手机"
-                config.phoneDndToWatch -> "手机 → 手表"
+                !config.syncEnabled && !config.wearingAutoMutePhone -> "总开关已暂停"
+                config.syncEnabled && config.anyWatchToPhone && config.phoneDndToWatch -> "双向联动"
+                config.syncEnabled && config.anyWatchToPhone -> "手表 → 手机"
+                config.syncEnabled && config.phoneDndToWatch -> "手机 → 手表"
+                config.syncEnabled && config.theaterModeSync -> "影院联动中"
+                config.wearingAutoMutePhone -> "戴表静音中"
                 else -> "方向未开启"
             }
-            val dndDetail = "${shortDndLevelLabel(config.dndLevel.label)} · 延迟 ${formatDelayShort(config.offDelayMs)}"
+            val modeTags = buildList {
+                if (config.syncEnabled) add(shortDndLevelLabel(config.dndLevel.label))
+                if (config.theaterModeSync) add("影院")
+                if (config.wearingAutoMutePhone) add("戴表静音")
+            }
+            val dndDetail = if (modeTags.isNotEmpty()) {
+                modeTags.joinToString(" · ")
+            } else {
+                "勿扰 · 影院 · 戴表静音"
+            }
 
-            val alarmValue = when {
-                !config.alarmSync -> "未开启同步"
-                config.alarmAlertSync && config.alarmWatchControl -> "响铃 + 双向控制"
-                config.alarmAlertSync -> "列表 + 响铃提醒"
-                config.alarmWatchControl -> "列表 + 手表控制"
-                else -> "仅同步列表"
+            val clockEnabledCount = listOf(
+                config.alarmSync,
+                config.timerSyncEnabled,
+                config.worldClockSyncEnabled,
+                config.calendarEnhanceEnabled,
+            ).count { it }
+            val clockValue = when (clockEnabledCount) {
+                4 -> "全套时钟日历"
+                0 -> "未开启同步"
+                else -> "已启用 $clockEnabledCount 项"
             }
 
             Row(
@@ -191,7 +206,7 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CapabilityTile(
-                    title = "勿扰与睡眠",
+                    title = "勿扰与模式",
                     value = dndValue,
                     detail = dndDetail,
                     icon = MiuixIcons.VolumeOff,
@@ -205,14 +220,14 @@ fun DashboardScreen(
                         .fillMaxHeight(),
                 )
                 CapabilityTile(
-                    title = "闹钟同步",
-                    value = alarmValue,
-                    detail = "小米时钟 ↔ 手表闹钟",
+                    title = "时钟与日历",
+                    value = clockValue,
+                    detail = "闹钟 · 倒计时 · 世界时钟 · 日历",
                     icon = MiuixIcons.Alarm,
                     accentColor = colors.phoneToWatch,
                     accentContainer = colors.phoneToWatchContainer,
-                    statusText = if (config.alarmSync) "已开启" else "已关闭",
-                    statusActive = config.alarmSync,
+                    statusText = "$clockEnabledCount/4",
+                    statusActive = clockEnabledCount > 0,
                     onClick = onOpenAlarmSync,
                     modifier = Modifier
                         .weight(1f)
@@ -221,8 +236,9 @@ fun DashboardScreen(
             }
         }
 
-        // Row 2: Health Bridge + Ecosystem Unlocks
+        // Row 2: 21-Type Health Bridge + Ecosystem Unlocks & Companion Tools
         item(key = "capability_row_2") {
+            val healthCategoryCount = state.totalHealthCategoryCount
             val healthError = config.miHealthSync &&
                 (health.lastImportOk == false || health.lastAutoSyncOk == false)
             val healthStatusText = when {
@@ -235,19 +251,29 @@ fun DashboardScreen(
                 !config.miHealthSync -> "桥接已关闭"
                 healthError -> "最近同步异常"
                 health.totalQueueRecords > 0 -> "待同步 ${health.totalQueueRecords} 条"
-                else -> "三星 → 小米健康"
+                else -> "$healthCategoryCount 项健康全桥接"
             }
             val healthDetail = when {
-                !config.miHealthSync -> "点击配置导出链路"
-                config.healthAutoSync -> formatHealthIntervalShort(config.healthSyncIntervalMin)
-                else -> "手动触发导出写入"
+                !config.miHealthSync -> "支持 $healthCategoryCount 项三星→小米健康"
+                config.healthAutoSync -> "$healthCategoryCount 项 · ${formatHealthIntervalShort(config.healthSyncIntervalMin)}"
+                else -> "$healthCategoryCount 项 · 手动触发写入"
             }
 
             val unlockCount = state.enabledUnlockCount
-            val unlockValue = when (unlockCount) {
-                SyncConfig.TOTAL_UNLOCK_SWITCHES -> "全套生态已解锁"
-                0 -> "未启用解锁"
-                else -> "已启用 $unlockCount 项"
+            val totalUnlocks = state.totalUnlockCount
+            val companionToolsCount = listOf(
+                config.voiceRecorderEnhanceEnabled,
+                config.cameraControllerEnabled,
+                config.liveUpdatesBridgeEnabled,
+            ).count { it }
+            val ecoTotalCount = totalUnlocks + 3
+            val ecoEnabledCount = unlockCount + companionToolsCount
+            val unlockValue = when {
+                unlockCount == totalUnlocks && companionToolsCount > 0 -> "全套解锁 + $companionToolsCount 工具"
+                unlockCount > 0 && companionToolsCount > 0 -> "解锁 $unlockCount · 工具 $companionToolsCount"
+                unlockCount > 0 -> "已解锁 $unlockCount/$totalUnlocks 项"
+                companionToolsCount > 0 -> "已开 $companionToolsCount 项手表工具"
+                else -> "未启用生态扩展"
             }
 
             Row(
@@ -272,14 +298,14 @@ fun DashboardScreen(
                         .fillMaxHeight(),
                 )
                 CapabilityTile(
-                    title = "生态解锁",
+                    title = "生态与工具",
                     value = unlockValue,
-                    detail = "伪装 · ECG/血压 · 智能卡",
+                    detail = "解锁 · 相机 · 录音 · 实况",
                     icon = MiuixIcons.Unlock,
                     accentColor = colors.unlockAccent,
                     accentContainer = colors.unlockAccentContainer,
-                    statusText = "$unlockCount/${SyncConfig.TOTAL_UNLOCK_SWITCHES}",
-                    statusActive = unlockCount > 0,
+                    statusText = "$ecoEnabledCount/$ecoTotalCount",
+                    statusActive = ecoEnabledCount > 0,
                     onClick = onOpenUnlocks,
                     modifier = Modifier
                         .weight(1f)
@@ -288,10 +314,19 @@ fun DashboardScreen(
             }
         }
 
-        // Row 3: Full-width Root Process Keep-Alive Guardian Strip
+        // Row 3: Full-width Root Process Keep-Alive & Wi-Fi Sync Guardian Strip
         item(key = "capability_row_keepalive") {
             val kaActive = state.isRootGranted && ka.config.enabled
             val kaWarning = !state.isRootGranted || ka.frozenCount > 0
+            val wifiSuffix = if (config.wifiConfigSyncEnabled) {
+                if (state.wifiSync.lastSyncedCount > 0) {
+                    " · Wi-Fi 已同步 ${state.wifiSync.lastSyncedCount} 组"
+                } else {
+                    " · Wi-Fi 同步已开"
+                }
+            } else {
+                ""
+            }
             val (kaBadge, kaFg, kaBg, kaDot) = when {
                 !state.isRootGranted -> KeepAliveBadge("需 Root", colors.warning, colors.warningContainer, null)
                 ka.frozenCount > 0 -> KeepAliveBadge("存在冻结", colors.warning, colors.warningContainer, colors.warning)
@@ -305,11 +340,11 @@ fun DashboardScreen(
                 else -> KeepAliveBadge("未开启", colors.inkTertiary, colors.well, null)
             }
             val kaSubtitle = when {
-                !state.isRootGranted -> "授予 Root 后可防止手表插件被系统冻结与杀后台"
+                !state.isRootGranted -> "授予 Root 后可开启进程保活、Wi-Fi 密码同步与防冻结加固"
                 ka.frozenCount > 0 -> "检测到 ${ka.frozenCount} 个目标被冻结，点按立即解冻加固"
-                kaActive && ka.totalCount > 0 -> "核心进程 ${ka.coreRunningCount}/${ka.coreTargets.size} 存活 · OOM 防杀 ${ka.oomProtectedCount} 项"
-                kaActive -> "Doze 白名单 · 活跃分组 · OOM -700 自动巡检"
-                else -> "保障手表插件常驻，避免勿扰与闹钟提醒漏推"
+                kaActive && ka.totalCount > 0 -> "核心进程 ${ka.coreRunningCount}/${ka.coreTargets.size} 存活 · OOM ${ka.oomProtectedCount} 项$wifiSuffix"
+                kaActive -> "Doze 白名单 · 活跃分组 · OOM -700$wifiSuffix"
+                else -> "进程保活、手表电量焦点通知与 Root Wi-Fi 密码同步"
             }
 
             SurfaceCard(
@@ -336,7 +371,7 @@ fun DashboardScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Root 进程保活",
+                            text = "保活与 Wi-Fi 同步",
                             style = type.tileTitle,
                             color = colors.inkPrimary,
                             maxLines = 1,
@@ -402,12 +437,6 @@ private fun shortDndLevelLabel(full: String): String = when {
     full.contains("优先") -> "优先打扰"
     full.contains("闹钟") -> "仅限闹钟"
     else -> "完全静音"
-}
-
-private fun formatDelayShort(ms: Long): String = when {
-    ms <= 0L -> "立即"
-    ms % 1000L == 0L -> "${ms / 1000}s"
-    else -> "${ms / 1000.0}s"
 }
 
 private fun formatHealthIntervalShort(minutes: Int): String = when {

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.BridgeSignalCanvas
@@ -49,12 +50,22 @@ fun BridgeHeroCard(
     val status = state.syncStatus
     val config = state.config
     val ka = state.keepAlive
+    val telemetry = state.watchTelemetry
 
-    val dndPillarActive = config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch)
-    val alarmPillarActive = config.alarmSync
+    val dndPillarActive = (config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch || config.theaterModeSync)) ||
+        config.wearingAutoMutePhone
+    val alarmPillarActive = config.alarmSync ||
+        config.timerSyncEnabled ||
+        config.worldClockSyncEnabled ||
+        config.calendarEnhanceEnabled
     val healthPillarActive = config.miHealthSync
-    val unlockPillarActive = state.enabledUnlockCount > 0
-    val keepAlivePillarActive = ka.config.enabled && state.isRootGranted
+    val unlockPillarActive = state.enabledUnlockCount > 0 ||
+        config.voiceRecorderEnhanceEnabled ||
+        config.cameraControllerEnabled ||
+        config.liveUpdatesBridgeEnabled
+    val keepAlivePillarActive = (ka.config.enabled && state.isRootGranted) ||
+        config.wifiConfigSyncEnabled ||
+        config.watchBatteryTelemetry
     val activePillars = listOf(
         dndPillarActive,
         alarmPillarActive,
@@ -115,12 +126,64 @@ fun BridgeHeroCard(
         report.dndFilter != 0
 
     val watchLabel = when {
+        telemetry.theaterModeEnabled == true -> "手表 · 影院中"
         watchSleeping -> "手表 · 睡眠中"
         watchDndOn -> "手表 · 勿扰开"
         status.watchBedtimeState == false || status.watchDndState == false -> "手表 · 清醒"
         else -> "手表 · 待机"
     }
     val phoneLabel = "手机 · ${dndFilterShortLabel(report.dndFilter)}"
+
+    val batteryPill: Triple<String, Color, Color>? = if (telemetry.hasBatteryLevel) {
+        val level = telemetry.batteryLevel
+        when {
+            telemetry.isEffectivelyFull -> Triple(
+                "手表 $level% · 满电",
+                colors.bridgeActive,
+                colors.bridgeActiveContainer,
+            )
+            telemetry.isCharging -> Triple(
+                "手表 $level% · 充电中",
+                colors.primary,
+                colors.primaryContainer,
+            )
+            telemetry.isPsm -> Triple(
+                "手表 $level% · 省电",
+                colors.warning,
+                colors.warningContainer,
+            )
+            level <= 15 -> Triple(
+                "手表 $level% · 低电",
+                colors.danger,
+                colors.dangerContainer,
+            )
+            level <= 25 -> Triple(
+                "手表 $level%",
+                colors.warning,
+                colors.warningContainer,
+            )
+            else -> Triple(
+                "手表 $level%",
+                colors.bridgeActive,
+                colors.bridgeActiveContainer,
+            )
+        }
+    } else {
+        null
+    }
+
+    val connectionPill: Triple<String, Color, Color>? = when (telemetry.connectionType) {
+        WatchConnectionType.BLUETOOTH -> Triple("蓝牙已连", colors.bridgeActive, colors.bridgeActiveContainer)
+        WatchConnectionType.CLOUD -> Triple("云端连接", colors.primary, colors.primaryContainer)
+        WatchConnectionType.DISCONNECTED -> Triple("蓝牙断连", colors.danger, colors.dangerContainer)
+        WatchConnectionType.UNKNOWN -> null
+    }
+
+    val wearingPill: Triple<String, Color, Color>? = when (telemetry.isWearing) {
+        true -> Triple("已佩戴", colors.watchToPhone, colors.watchToPhoneContainer)
+        false -> Triple("未佩戴", colors.inkSecondary, colors.well)
+        null -> null
+    }
 
     val (guardLabel, guardFg, guardBg) = when {
         !state.isRootGranted -> Triple("无 Root", colors.inkTertiary, colors.well)
@@ -214,16 +277,47 @@ fun BridgeHeroCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Live device & guard readouts
+            // Live device, battery telemetry & guard readouts
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                batteryPill?.let { (label, fg, bg) ->
+                    StatusPill(
+                        text = label,
+                        contentColor = fg,
+                        containerColor = bg,
+                        dotColor = if (telemetry.isCharging || telemetry.isEffectivelyFull) fg else null,
+                    )
+                }
+                connectionPill?.let { (label, fg, bg) ->
+                    StatusPill(
+                        text = label,
+                        contentColor = fg,
+                        containerColor = bg,
+                        dotColor = fg,
+                    )
+                }
+                wearingPill?.let { (label, fg, bg) ->
+                    StatusPill(
+                        text = label,
+                        contentColor = fg,
+                        containerColor = bg,
+                    )
+                }
                 StatusPill(
                     text = watchLabel,
-                    contentColor = if (watchSleeping) colors.watchToPhone else colors.inkSecondary,
-                    containerColor = if (watchSleeping) colors.watchToPhoneContainer else colors.well,
+                    contentColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
+                        colors.watchToPhone
+                    } else {
+                        colors.inkSecondary
+                    },
+                    containerColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
+                        colors.watchToPhoneContainer
+                    } else {
+                        colors.well
+                    },
                 )
                 StatusPill(
                     text = phoneLabel,

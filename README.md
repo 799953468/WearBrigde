@@ -2,258 +2,196 @@
 
 # WearBridge
 
-**Galaxy Watch features on any non-Samsung Android phone: two-way Do Not Disturb & Sleep-mode sync, Samsung Health data export, Health Monitor region unlock and watch vendor spoof.**
+**把三星手机专属的 Galaxy Watch 全生态能力带到小米 / 非三星 Android 手机：双向勿扰睡眠与影院模式、闹钟/倒计时/世界时钟/日历联动、21 类健康数据静默桥接、9 项三星生态解锁、手表录音/相机/HyperOS 实况通知桥接、手表电量焦点通知、Root Wi-Fi 同步与进程保活。**
 
-An LSPosed module + companion app with a [miuix](https://github.com/compose-miuix-ui/miuix) UI.
+基于 **LSPosed (libxposed API 102+)** 与 **[miuix](https://github.com/compose-miuix-ui/miuix)** 打造的现代化全功能伴侣套件。
 
 ![Android](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
 ![libxposed](https://img.shields.io/badge/libxposed-API%20102%2B-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/UI-miuix-4285F4)
+![Jetpack Compose](https://img.shields.io/badge/UI-miuix%200.9.4-4285F4)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/799953468/WearBrigde?include_prereleases)](https://github.com/799953468/WearBrigde/releases)
-
-English | [中文说明](#中文简介)
 
 </div>
 
 ---
 
-## Why
+## 项目简介
 
-Galaxy Wearable can sync your watch's Sleep mode and Do Not Disturb with the phone, but **only on Samsung phones**. On Xiaomi, OnePlus, Pixel or any other phone, the plugin checks the phone brand and quietly turns the feature off.
+在非三星手机（如小米 HyperOS、一加、Pixel 等）上使用 Galaxy Watch 时，Galaxy Wearable 插件、三星健康（Samsung Health）、健康监测器（SHM）与三星智能卡会检测手机厂商与地区，静默禁用大量原生联动功能。
 
-WearBridge hooks into the Galaxy Wearable plugin with LSPosed and restores the sync with standard Android APIs:
+**WearBridge** 通过 LSPosed Hook 补齐系统级协议桥接，在不修改系统框架的前提下，将 Galaxy Watch 的核心生态体验完整还原到非三星 Android 设备上，并提供可视化伴侣 App 进行实时配置、状态遥测与 Root 守护。
 
-| Direction | What happens |
+---
+
+## 核心功能一览
+
+### 1. 勿扰、睡眠、影院模式与戴表静音（联动中心）
+
+- **双向勿扰与睡眠模式同步**：手表进入睡眠模式或手动开启勿扰时，手机自动开启勿扰（支持选择「仅限优先打扰 / 仅限闹钟 / 完全静音」）；手机切换勿扰时反向同步至手表
+- **影院模式联动**：手表开启/关闭影院模式时自动联动手机勿扰与静音状态
+- **戴表熄屏自动静音手机**：佩戴手表且手机锁屏/熄屏时自动静音手机通知音量，摘表或亮屏后自动恢复，减少重复响铃打扰
+- **智能防抖与回传保护**：支持醒来防抖（0–10 秒）、回传抑制窗口（关闭–30 秒）以及「仅恢复本模块开启的勿扰」，绝不误关手动设置的勿扰
+
+### 2. 闹钟、倒计时、世界时钟与日历增强（联动中心）
+
+- **小米时钟闹钟双向同步**：同步手机闹钟到 Galaxy Watch 原生闹钟，支持响铃提醒推送、手表端关闭/贪睡，以及在手表端直接开关、修改时间与删除手机闹钟
+- **倒计时双向同步**：小米时钟（DeskClock）与 Galaxy Watch 原生倒计时状态互通
+- **世界时钟同步**：自动同步小米时钟城市列表至手表世界时钟
+- **三星日历增强**：解锁中国节假日、增量与跨配置同步及手表端日程提醒消除
+
+### 3. 21 类健康数据无头静默桥接（三星健康 → 小米运动健康）
+
+全程通过 `ContentProvider` 后台无头增量导出并写入小米运动健康，**不打扰前台应用**，支持事件监听自动触发与自定义定时兜底周期（仅事件触发 / 30 分钟 / 1 小时 / 2 小时 / 6 小时）：
+
+| 分组 | 支持桥接的数据类型（共 21 类） |
 |---|---|
-| ⌚ → 📱 | The watch enters **Sleep mode** (or you turn on watch DND) → the phone turns on Do Not Disturb |
-| ⌚ → 📱 | The watch wakes up → phone DND is turned off again (only if WearBridge turned it on) |
-| 📱 → ⌚ | You toggle DND on the phone → the watch follows |
+| **核心体征（9 类）** | 心率、血氧、压力、步数、热量（卡路里）、楼层（爬楼）、站立、活动阶段、中高强度 |
+| **运动与轨迹（1 类）** | 运动报告与 GPS 轨迹 |
+| **体成分与血压（2 类）** | 体重 & BIA 体成分、血压 |
+| **体温与恢复（6 类）** | 皮肤温度、体温趋势、静息心率、训练负荷、VO2 Max 最大摄氧量、能量得分 |
+| **睡眠与告警（3 类）** | 夜间睡眠（含阶段、心率、血氧、呼吸率与 HRV）、零星小睡、异常心率/血氧告警 |
 
-DND is the core of the module, but not all of it: WearBridge also brings back **Samsung Health data export**, **Samsung Health Monitor region unlock** and **watch vendor spoof**, so ECG and blood-pressure onboarding work and your watch data is no longer trapped on a Samsung phone.
+### 4. 三星生态功能解锁（9 项开关）
 
-## Features
+按宿主应用清晰分组管理，均支持按需开关：
 
-### DND & sleep-mode sync
+- **Galaxy Wearable 与手表插件（3 项）**
+  - **手表端厂商伪装**：向手表报告手机为三星设备，避免手表端提示需要三星手机
+  - **三星智能穿戴设备解锁**：按三星手机逻辑运行，解锁手表端钱包与智能卡入口
+  - **三星智能穿戴地区解锁**：按非中国机型处理，表盘与商店访问全球内容
+- **三星健康与健康监测器（4 项）**
+  - **SHM 地区解锁**：绕过 CSC / 地区限制，解锁 ECG 心电图与血压监测引导
+  - **SHM 年龄限制解除（22 岁，可选）**：按需解除健康监测器 22 岁年龄门槛
+  - **三星健康地区解锁**：忽略中国区账号限制并隐藏功能受限提示
+  - **三星健康进阶解锁**：解锁 `FlavorUtil` 与进阶能力开关（睡眠指导+、心脏健康、Health Connect 等）
+- **三星智能卡 Samsung Pay Gear（2 项 + 修复工具）**
+  - **去除智能卡更新检测**：跳过启动与开通时的强制版本检测
+  - **修复智能卡账号登录与令牌刷新**：修复国行认证域名缺失及缓存账号转圈问题
+  - **5.x 数据库一键修复（Root）**：自动补建缺失的 `inbox_message` 表，修复降级/覆盖安装闪退并保留已有卡片
 
-- **Two-way DND sync** with separate switches for each direction, plus a master switch
-- **Configurable DND level**: priority only, alarms only, or total silence
-- **Wake-up debounce** (instant to 10 s) so a flickering watch state doesn't make DND flash on and off
-- **Respects manual changes**: DND you turned on yourself is never turned off by the module
-- **Echo filter**: a configurable window (off to 30 s) stops a phone DND change caused by WearBridge from being pushed back to the watch
-- **Survives aggressive battery managers**: DND is switched inside the plugin process, so it still works when HyperOS/MIUI freezes the companion app
-- **Live settings**: changes in the app reach the hooked process right away, no reboot needed
+> [!WARNING]
+> ECG 心电图与血压监测属于医疗参考功能，在未获所在地区监管批准时使用可能存在合规与测量准确性风险，请自行评估。
 
-### Extensions
+### 5. 手表生态工具（录音 / 相机 / 实况通知）
 
-Each extension has its own switch under **Features → Legacy extensions**:
+- **手表录音增强**：解锁手表录音机 Wi-Fi Direct 高速传输、去除 VoiceNote 更新弹窗，并自动将接收到的录音文件导入小米录音机目录
+- **手表遥控小米相机（实验性）**：解锁手表端相机控制器 App，支持远程快门、定时拍摄、录像、变焦控制与实时缩略图回传
+- **HyperOS 实况通知 ↔ 手表 Now Bar**：通过 Android 通知使用权捕获小米澎湃 OS 焦点通知与进行中实况卡片（打车出行、外卖配送、实时导航、航旅高铁、计时器等），实时桥接至手表 Now Bar 与通知通道（内置防回环标记，避免重复推送）
 
-- **Samsung Health data export**: grabs the decrypted database from Samsung Health and writes every table to JSONL
-- **Samsung Health Monitor region unlock**: lifts the CSC / network-country check so ECG and blood-pressure onboarding works outside Samsung's approved regions
-- **Watch vendor spoof**: makes the watch see the phone as a Samsung device, which is what Health Monitor on the watch checks
+### 6. 手表遥测、Root Wi-Fi 同步、进程保活与更新通道（系统中心）
 
-### App
+- **手表电量遥测与 HyperOS 焦点通知**：实时展示手表电量百分比、充电状态、省电模式、佩戴状态与蓝牙/云端连接状态；充电时自动推送 HyperOS 实时焦点通知/超级岛，支持自定义满电提醒阈值（85% / 95% / 100%）与蓝牙断连即时提醒
+- **Root Wi-Fi 密码一键同步**：通过 Root 读取系统 `WifiConfigStore.xml` 中已保存的个人 Wi-Fi 配置（自动跳过企业网与临时热点），推送至手表插件同步给 Galaxy Watch；**凭据明文全程不落盘、不写入日志**
+- **Root 进程保活守护**：实时监测手表插件、Wearable、三星健康与本应用进程状态，一键配置 Doze 白名单、待机分桶、HyperOS/MIUI 电池无限制与后台定期拉活守护
+- **正式版 / 测试版双更新通道**：支持在 **稳定版（Stable）** 与 **测试版（Beta）** 通道间自由切换，自动对比 GitHub Releases 并支持在正式版发布后平滑升级
 
-- **First-run permission check** with one-tap fixes over root
-- **Sync dashboard**: module status, an app log of recent syncs, and a 7-day trend chart
-- **Optional sync toasts** when the module changes DND
-- **Extra tools**: battery whitelisting, opening the watch firmware update screen, restarting the plugin, simulating sleep for testing
-- Light, dark and Monet themes, under **Features → Appearance**
+---
 
-## Requirements
+## 环境要求
 
-| | |
+| 项目 | 要求 |
 |---|---|
-| Phone | Android 14+ (API 34), any brand other than Samsung |
-| Root | Magisk or KernelSU |
-| Framework | [LSPosed](https://github.com/LSPosed/LSPosed) (Vector / Zygisk) with libxposed API 102+ |
-| Watch | Galaxy Watch paired through **Galaxy Wearable** (`com.samsung.wearable.watchuniteplugin` or `com.samsung.wearable.watch7plugin` installed) |
+| **手机系统** | Android 14+（API 34+），任意非三星机型（对小米 HyperOS 深度适配） |
+| **Root 方案** | Magisk / KernelSU / APatch |
+| **Xposed 框架** | [LSPosed](https://github.com/LSPosed/LSPosed)（Vector / Zygisk，需支持 libxposed API 102+） |
+| **手表设备** | 通过 Galaxy Wearable 配对的 Galaxy Watch（已安装对应手表插件） |
 
-## Installation
+---
 
-1. Download the APK from [Releases](https://github.com/799953468/WearBrigde/releases), or [build it yourself](#building).
-2. Install it. If HyperOS/MIUI blocks `adb install`, install it with root:
+## 安装与配置
+
+1. 前往 [Releases](https://github.com/799953468/WearBrigde/releases) 下载最新 APK，或按下方说明[自行构建](#构建说明)。
+2. 安装 APK。如 HyperOS/MIUI 限制 `adb install`，可通过 Root 安装：
    ```bash
    adb push app-release.apk /data/local/tmp/
    adb shell su -c 'pm install -r /data/local/tmp/app-release.apk'
    ```
-3. In **LSPosed**, enable WearBridge and tick these apps in its scope:
-   | Package | Why |
+3. 在 **LSPosed 管理器** 中启用 **WearBridge**，并按需勾选以下 **8 个目标作用域包名**：
+
+   | 目标包名 | 作用说明 |
    |---|---|
-   | `com.samsung.wearable.watchuniteplugin` / `com.samsung.wearable.watch7plugin` | The Galaxy Wearable plugin, where the sync hooks run |
-   | `com.sec.android.app.shealth` | Optional: Samsung Health data export |
-   | `com.samsung.android.shealthmonitor` | Optional: Health Monitor region unlock |
-   | `com.mi.health` | Optional: write the exported data into Mi Health |
+   | `com.samsung.wearable.watchuniteplugin` | Galaxy Watch8 / Ultra 通用手表插件（勿扰/睡眠/影院/电量/Wi-Fi/闹钟/倒计时/世界时钟/日历/录音/相机/实况） |
+   | `com.samsung.wearable.watch7plugin` | Galaxy Watch7 专用插件（同上，按实际已安装的插件勾选） |
+   | `com.samsung.android.waterplugin` | Galaxy Watch4 / 5 / 6 / FE 插件（同上，按实际已安装的插件勾选） |
+   | `com.samsung.android.samsungpay.gear` | 可选：三星智能卡去更新检测与账号登录修复 |
+   | `com.samsung.android.shealthmonitor` | 可选：三星健康监测器地区解锁与 22 岁年龄限制解除 |
+   | `com.sec.android.app.shealth` | 可选：三星健康地区/进阶解锁与 21 类健康数据无头导出 |
+   | `com.mi.health` | 可选：将 21 类健康数据静默写入小米运动健康 |
+   | `com.android.deskclock` | 可选：小米时钟闹钟、倒计时与世界时钟双向同步 |
 
-   The module app does not need to be in its own scope: it talks to the framework through the libxposed service.
-4. Reboot the phone.
-5. Open WearBridge and finish the permission check. **One-tap grant (root)** handles most of it.
+   > 模块本应用（`cn.com.nameidi.wearbridge`）**无需**勾选进自身作用域，配置通过 libxposed 远程偏好服务实时下发。
 
-> [!NOTE]
-> The package was renamed from `com.alfred.watchsleepdnd`. If the old WatchSleepDnd module is installed, disable or uninstall it so the two don't fight over DND.
-
-## Usage
-
-The app has three tabs:
-
-| Tab | Contents |
-|---|---|
-| **Home** | Module status, an app log of recent syncs and a 7-day trend chart |
-| **Features** | Master switch, then sub-pages for watch → phone triggers, phone → watch sync and echo filter, DND behavior, notifications/history, appearance and legacy extensions |
-| **Tools** | Re-run the permission check, grant DND access, battery whitelist, firmware update, restart the plugin, debug actions |
-
-Most settings take effect on the next sync. Turning **Phone DND → watch** from off to on needs a plugin restart (**Tools → Restart watch plugin**), because the phone DND observer is registered when the plugin starts. Legacy extension switches are read when the target app (Samsung Health, Samsung Health Monitor or the watch plugin) starts, so restart that app after changing them.
-
-### Permissions
-
-| Check | Required | Purpose |
-|---|---|---|
-| Root | ✅ | Granting permissions, battery whitelisting, opening the firmware update screen |
-| LSPosed module active | ✅ | The hooks only run while the module is active |
-| Galaxy Wearable plugin | ✅ | The process WearBridge hooks into |
-| DND access: plugin or app | At least one | Plugin access is the main path; app access is the fallback |
-| Battery whitelist: plugin and app | Recommended | Keeps HyperOS/MIUI from freezing them and delaying syncs |
-
-## How it works
-
-```
- Galaxy Watch
-     │  Wearable Data Layer
-     ▼
- Galaxy Wearable plugin process ──── hooked by WearBridge (LSPosed)
-     │
-     ├─ SleepSignalHook   reads the sleep / DND data items the watch sends
-     │     └─ DndController → NotificationManager.setInterruptionFilter()
-     │           └─ no DND access in the plugin? → broadcast → WearBridge app (fallback)
-     │
-     └─ ReverseDndHook    lifts the Samsung-only check on DND sync and registers a zen_mode
-                          observer, so phone DND changes are pushed to the watch by the
-                          plugin's own sync code
-```
-
-- **Watch → phone.** The watch writes its state to the plugin through the Wearable Data Layer: `/w_module_sec_watch_setting/bedtime/turn_on_now` for Sleep mode and `/w_module_sec_watch_setting/phone/dnd/dnd_turn_on_now` for watch DND. WearBridge reads these values in `SettingsWearableListenerService.processDataItem()`, before any brand check, and switches DND with the public API.
-- **Phone → watch.** Samsung's `SettingsCompanion.registerDNDObserver()` only listens for DND changes on Samsung phones. WearBridge registers the observer anyway and turns on the watch-side *Sync DND* flag. After that, the plugin's own code pushes phone DND changes to the watch.
-- **State tracking.** A persisted *DND turned on by WearBridge* flag (written with `commit()`) means the module still knows who turned DND on after the plugin process is killed.
-- **No sync echo.** When WearBridge switches DND for the watch, it records a short-lived marker (adjustable from off to 30 s); the phone→watch observer skips that resulting change, so the watch never gets its own sleep state pushed back to it.
-- **Settings.** The app publishes its switches as libxposed remote preferences through the framework service (`XposedServiceHelper`); hook processes read the same group live, so changes take effect without restarting the host.
-- **Status reporting.** The hook sends explicit broadcasts to the app with the plugin's load state, the watch state and each sync result. The app keeps these for the dashboard.
-
-### Extensions
-
-The three optional hooks live in `extra/` and each can be switched off on its own:
-
-- **Samsung Health data export.** `SHealthDumpHook` hooks the encrypted database open in `com.sec.android.app.shealth` and exports every table to JSONL in Samsung Health's private directory, which the app reads as root.
-- **Health Monitor region unlock.** `ShmRegionHook` pins `com.samsung.android.shealthmonitor.util.q.j()` to `ALL_SUPPORT`, bypassing the CSC / network-country table check.
-- **Watch vendor spoof.** `WatchStatusVendorHook` rewrites the `vender` field of the capability-exchange message in the watch plugin to `samsung`, so the watch's Health Monitor treats the phone as a Galaxy device.
-
-> [!WARNING]
-> ECG and blood pressure are medical features. Using them in regions where Samsung has not approved them carries compliance and measurement-accuracy risks.
-
-## Building
-
-Requirements: JDK 17, Android SDK 37.
-
-```bash
-git clone https://github.com/799953468/WearBrigde.git && cd WearBrigde
-./gradlew assembleRelease
-# → app/build/outputs/apk/release/app-release.apk  (~2 MB)
-```
-
-Release builds use R8. If no release signing config is set, they are signed with the debug key so they install directly. Configure your own `signingConfig` before you publish.
-
-| Component | Version |
-|---|---|
-| Gradle | 9.9.3 |
-| Android Gradle Plugin | 9.5.3 (built-in Kotlin) |
-| Kotlin / Compose compiler | 2.5.0 |
-| miuix | 0.9.4 |
-| libxposed API | 102.0.0 (`compileOnly`) |
-
-### Project layout
-
-```
-app/src/main/java/com/alfred/wearbridge/
-├── core/    Shared by the hook and the app: constants, SyncConfig, DndController, RootShell, Bridge
-├── hook/    LSPosed entry point and DND hooks: HookEntry, SleepSignalHook, ReverseDndHook, HookConfig
-├── data/    App side: permission checks, preferences, sync status, sync history, system/root actions
-├── ui/      miuix screens: permission check, Home, Features, Tools
-└── extra/   Optional extension hooks: Samsung Health export, Health Monitor region unlock, watch vendor spoof
-```
-
-## Troubleshooting
-
-<details>
-<summary><b>Home shows "Plugin hook: no report received yet"</b></summary>
-
-- Make sure `com.samsung.wearable.watchuniteplugin` (or `com.samsung.wearable.watch7plugin` for Galaxy Watch7) is ticked in the LSPosed scope.
-- Restart the plugin (**Tools → Restart watch plugin**) or reboot the phone.
-- Look for `[WearBridge]` lines in the LSPosed log (`/data/adb/lspd/log/modules_*.log`):
-  ```
-  [WearBridge] sleep signal hook installed in com.samsung.wearable.watchuniteplugin
-  [WearBridge] reverse DND hooks installed
-  [WearBridge] /w_module_sec_watch_setting/bedtime/turn_on_now = true
-  [WearBridge] sleeping=true -> TURNED_ON
-  ```
-</details>
-
-<details>
-<summary><b>The phone switches DND late, or not at all</b></summary>
-
-- Run **Tools → One-tap battery whitelist** and set both WearBridge and the watch plugin to *No restrictions* in the HyperOS/MIUI battery saver.
-- Check that the plugin has DND access. If only the app has it, syncs go through the slower fallback path.
-</details>
-
-<details>
-<summary><b>Phone DND doesn't reach the watch</b></summary>
-
-- Turn on **Features → Phone DND → watch**, then restart the plugin.
-- Keep the watch connected. The watch-side *Sync DND* flag is turned on every time the watch connects.
-</details>
-
-<details>
-<summary><b>Everything stopped working after a Galaxy Wearable update</b></summary>
-
-The hooks depend on class and method names inside the plugin, and an update may rename them. The LSPosed log shows which hook failed. Each hook is isolated, so one failure doesn't take down the others.
-</details>
-
-## Disclaimer
-
-WearBridge is an independent project and is not affiliated with or endorsed by Samsung or Xiaomi. "Galaxy", "Galaxy Watch" and "Galaxy Wearable" are trademarks of Samsung Electronics. Use at your own risk.
-
-## Contributing
-
-Issues and pull requests are welcome at [GitHub](https://github.com/799953468/WearBrigde). When reporting a bug, please include your phone model, Android/ROM version, the Galaxy Wearable plugin version (shown on the Home tab) and the `[WearBridge]` lines from the LSPosed log.
-
-## License
-
-```
-WearBridge
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-```
-
-See [LICENSE](LICENSE) for the full text.
+4. 重启手机（或重启对应宿主应用）。
+5. 打开 WearBridge，按引导完成权限检查（支持 **Root 一键修复**），若需使用 **HyperOS 实况通知 ↔ 手表 Now Bar**，请授予「通知使用权」。
 
 ---
 
-## 中文简介
+## 应用导航结构
 
-WearBridge 是一个 LSPosed 模块，把三星手机专属的 Galaxy Watch 功能带到任意非三星安卓手机上：
+WearBridge 采用 4 标签页 Bento 设计（全面适配浅色 / 深色 / Monet 动态取色主题）：
 
-- **双向勿扰 / 睡眠模式同步**：手表进入睡眠时手机自动勿扰，手机勿扰也会同步到手表
-- **三星健康数据导出**：把三星健康里的手表数据导出为 JSONL
-- **Samsung Health Monitor 区域解锁**：解除地区限制，ECG、血压等功能的引导流程在未支持地区也能使用
-- **手表厂商伪装**：向手表报告手机厂商为三星，让手表的 Health Monitor 接受非三星手机
+- **总览**：实时连接与手表电量/佩戴状态卡片、5 大能力矩阵快捷入口、最近同步事件时间线与 7 日趋势图
+- **联动**：分段管理「勿扰与睡眠（含影院模式与戴表静音）」与「时钟与日历（闹钟 / 倒计时 / 世界时钟 / 日历增强）」
+- **生态**：分段管理「生态解锁（9 项解锁开关 + 手表录音/相机/实况通知工具）」与「健康桥接（21 类数据能力总览、无头同步配置与队列诊断台）」
+- **系统**：分段管理「系统环境（权限体检、手表遥测与焦点通知、Root Wi-Fi 同步、外观主题、双通道更新与 8 包名作用域清单）」与「进程保活（Root 进程实时监控与防杀守护）」
 
-勿扰同步支持两个方向分别开关、总开关、勿扰级别、醒来防抖和回传过滤，也不会关闭你自己手动开启的勿扰。扩展功能各自有开关，位于 **功能 → 旧版扩展**。
+---
 
-使用要求：Android 14+，Root（Magisk / KernelSU）+ LSPosed（Vector，libxposed API 102+）+ Galaxy Wearable。安装后在 LSPosed 中启用模块，作用域勾选 `com.samsung.wearable.watchuniteplugin`（Galaxy Watch7 为 `com.samsung.wearable.watch7plugin`；使用扩展功能时再勾选对应的三星健康 / 健康监测器 / 小米运动健康），重启手机，然后打开 App 完成权限检查即可。模块启用状态通过 libxposed 服务检测，不需要把 App 自己加入作用域。
+## 构建说明
+
+构建环境要求：**JDK 17**、**Android SDK 37**。
+
+```bash
+git clone https://github.com/799953468/WearBrigde.git
+cd WearBrigde
+./gradlew testDebugUnitTest assembleRelease
+# 输出：app/build/outputs/apk/release/app-release.apk
+```
+
+未配置签名环境变量时，Release 构建默认回退使用 Debug 签名方便本地直接安装。
+
+| 技术栈组件 | 版本 |
+|---|---|
+| Gradle | 9.9.3 |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin / Compose Compiler | 2.5.0 |
+| miuix | 0.9.4 |
+| libxposed API / Service | 102.0.0 |
+
+---
+
+## 常见问题排查
+
+<details>
+<summary><b>总览页提示「插件 Hook 尚未收到上报」</b></summary>
+
+- 确认 LSPosed 作用域已勾选当前设备实际安装的手表插件（`watchuniteplugin`、`watch7plugin` 或 `waterplugin`）。
+- 在 **系统 → 系统环境** 中执行「重启手表插件」或直接重启手机。
+- 检查 LSPosed 日志中是否存在 `[WearBridge]` 关键日志行。
+</details>
+
+<details>
+<summary><b>健康数据桥接提示超时或未导入</b></summary>
+
+- 确认 `com.sec.android.app.shealth` 与 `com.mi.health` 均已勾选在 LSPosed 作用域中且手机已授予 Root 权限。
+- 若三星健康开启了应用锁，或小米运动健康尚未登录/选择地区，请先手动打开对应应用完成一次解锁或登录。
+</details>
+
+<details>
+<summary><b>HyperOS 实况通知未同步到手表</b></summary>
+
+- 在 **生态 → 生态解锁 → 手表生态工具** 或 **系统 → 系统环境** 中点击「通知使用权」并开启 WearBridge 权限。
+- 确保手表蓝牙已连接且已开启 **系统 → 进程保活** 防止后台服务被冻结。
+</details>
+
+---
+
+## 免责声明
+
+WearBridge 为独立开源项目，与三星电子（Samsung）或小米科技（Xiaomi）无任何关联或背书关系。"Galaxy"、"Galaxy Watch"、"Galaxy Wearable" 与 "HyperOS" 分别为其各自所有者的商标。请合理合法使用，自行承担相关风险。
+
+## 开源协议
+
+本项目基于 **GNU General Public License v3.0 (GPL-3.0)** 协议开源，详见 [LICENSE](LICENSE)。

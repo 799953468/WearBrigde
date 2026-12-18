@@ -29,7 +29,7 @@ private val SystemTabs = listOf("系统环境", "进程保活")
 
 /**
  * System & Guardian Studio ("系统") screen with Miuix [TabRowWithContour]:
- * - Segment 0 ("系统环境"): Environment readiness, watch/LSPosed tools, DND permissions, theme picker, About & Updates
+ * - Segment 0 ("系统环境"): Environment readiness, watch telemetry/focus, Root Wi-Fi sync, watch/LSPosed tools, DND/listener permissions, theme picker, About & Updates
  * - Segment 1 ("进程保活"): Root process keep-alive guardian, live process monitor, guard policy, and HyperOS/MIUI battery settings
  */
 @Composable
@@ -97,6 +97,14 @@ fun SystemScreen(
                             state = state,
                             onAction = onAction,
                             onOpenSetup = onOpenSetup,
+                        )
+                        WatchTelemetryCard(
+                            state = state,
+                            onAction = onAction,
+                        )
+                        WifiSyncCard(
+                            state = state,
+                            onAction = onAction,
                         )
                         ThemePickerCard(
                             selected = state.themeMode,

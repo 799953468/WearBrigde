@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
@@ -35,10 +34,11 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
- * Unlock & spoof suite grouped by target host app:
+ * Unlock & spoof suite grouped by target host app plus watch companion tools:
  * 1. Galaxy Wearable & Watch Plugin (3 switches)
- * 2. Samsung Health & Samsung Health Monitor (2 switches)
+ * 2. Samsung Health & Samsung Health Monitor (4 switches: region + SHM age gate + SHealth advanced)
  * 3. Samsung Pay / Smart Card (Gear) (2 switches + database repair tool)
+ * 4. Watch Companion Ecosystem Tools (Voice Recorder, Camera Controller, HyperOS Live Updates)
  */
 @Composable
 fun UnlockSuiteSection(
@@ -60,13 +60,16 @@ fun UnlockSuiteSection(
     ).count { it }
     val healthUnlockCount = listOf(
         config.shmRegionUnlock,
+        config.unlockShmAgeGate,
         config.shealthRegionUnlock,
+        config.unlockSHealthAdvanced,
     ).count { it }
     val spayCount = listOf(
         config.spayUpdateCheckDisabled,
         config.spaySkipAccountCheck,
     ).count { it }
     val totalEnabled = state.enabledUnlockCount
+    val totalUnlocks = state.totalUnlockCount
 
     Column(
         modifier = modifier,
@@ -79,7 +82,7 @@ fun UnlockSuiteSection(
             icon = MiuixIcons.Unlock,
             accentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
             accentContainer = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
-            badgeText = "$totalEnabled/${SyncConfig.TOTAL_UNLOCK_SWITCHES} 已解锁",
+            badgeText = "$totalEnabled/$totalUnlocks 已解锁",
             badgeContentColor = if (totalEnabled > 0) colors.unlockAccent else colors.inkTertiary,
             badgeContainerColor = if (totalEnabled > 0) colors.unlockAccentContainer else colors.well,
             badgeDotColor = if (totalEnabled > 0) colors.unlockAccent else null,
@@ -158,7 +161,7 @@ fun UnlockSuiteSection(
             SectionHeader(
                 title = "三星健康与健康监测器",
                 subtitle = "${PackageNames.SHEALTH} · ${PackageNames.SHM}",
-                badgeText = "$healthUnlockCount/2",
+                badgeText = "$healthUnlockCount/4",
                 badgeContentColor = if (healthUnlockCount > 0) colors.unlockAccent else colors.inkTertiary,
                 badgeContainerColor = if (healthUnlockCount > 0) colors.unlockAccentContainer else colors.well,
             )
@@ -174,11 +177,29 @@ fun UnlockSuiteSection(
                 )
                 CardDivider()
                 SwitchPreference(
+                    title = "SHM 年龄限制解除（22 岁，可选）",
+                    summary = "按需跳过健康监测器 22 岁年龄校验，重新打开 SHM 后生效",
+                    checked = config.unlockShmAgeGate,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.ToggleUnlockShmAgeGate(v))
+                    },
+                )
+                CardDivider()
+                SwitchPreference(
                     title = "三星健康地区解锁",
                     summary = "忽略中国区三星账号限制并隐藏功能受限提示；重启三星健康后生效",
                     checked = config.shealthRegionUnlock,
                     onCheckedChange = { v ->
                         onAction(AppUiAction.UpdateConfig { it.copy(shealthRegionUnlock = v) })
+                    },
+                )
+                CardDivider()
+                SwitchPreference(
+                    title = "三星健康进阶解锁",
+                    summary = "解锁 FlavorUtil、睡眠指导+、心脏健康与 Health Connect 进阶能力；重启三星健康后生效",
+                    checked = config.unlockSHealthAdvanced,
+                    onCheckedChange = { v ->
+                        onAction(AppUiAction.ToggleUnlockSHealthAdvanced(v))
                     },
                 )
             }
@@ -238,6 +259,12 @@ fun UnlockSuiteSection(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+
+        // Group 4: Watch Companion Ecosystem Tools
+        CompanionToolsSection(
+            state = state,
+            onAction = onAction,
+        )
     }
 
     ConfirmDialog(
