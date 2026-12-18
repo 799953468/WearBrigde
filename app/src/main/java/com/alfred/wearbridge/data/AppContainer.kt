@@ -5,6 +5,8 @@ import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
+import com.alfred.wearbridge.data.keepalive.KeepAliveRepository
+import com.alfred.wearbridge.data.keepalive.KeepAliveScheduler
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.SystemGateway
@@ -45,5 +47,11 @@ class AppContainer(
         configRepository = configRepository,
         eventLogStore = eventLogStore,
     )
+    val keepAliveRepository: KeepAliveRepository = KeepAliveRepository(
+        context = appContext,
+        shell = shell,
+        eventLogStore = eventLogStore,
+    )
+    val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
 }

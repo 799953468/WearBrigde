@@ -21,6 +21,7 @@ import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
+import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import org.json.JSONObject
@@ -59,6 +60,7 @@ internal object WatchAlarmHook {
         "com.samsung.android.companionapps.alarm.sync.AlarmSyncService"
     private const val DATA_LAYER_UTIL_CLASS =
         "com.samsung.android.companionapps.alarm.sync.DataLayerUtil"
+    private const val DATA_LAYER_UTIL_COMPANION_CLASS = "$DATA_LAYER_UTIL_CLASS\$Companion"
 
     private const val PATH_WATCH_ALARM_DISMISS = "/w_alarm/dismiss"
     private const val PATH_WATCH_ALARM_SNOOZE = "/w_alarm/snooze"
@@ -135,7 +137,9 @@ internal object WatchAlarmHook {
     }
 
     private fun spoofClockInfoIfNeeded(info: Any) {
-        val installed = runOrNull { Reflect.callMethod(info, "getIsInstalled") as? Boolean } ?: false
+        val installed = runOrNull { Reflect.callMethod(info, "isInstalled") as? Boolean }
+            ?: runOrNull { Reflect.getObjectField(info, "isInstalled") as? Boolean }
+            ?: false
         if (installed) return
         Reflect.setObjectField(info, "isInstalled", true)
         Reflect.setObjectField(info, "versionCode", AlarmBridgeContract.SPOOFED_CLOCK_VERSION_CODE)
@@ -377,16 +381,16 @@ internal object WatchAlarmHook {
                 if (!isEnabled) return
                 when (action) {
                     AlarmBridgeContract.ACTION_ALARM_LIST_CHANGED ->
-                        onDeskClockListChanged(ctx, cl, intent)
+                        onDeskClockListChanged(ctx, cl, intent, goAsync())
 
                     AlarmBridgeContract.ACTION_ALARM_ALERT_STARTED ->
-                        onDeskClockAlertStarted(ctx, cl, intent)
+                        onDeskClockAlertStarted(ctx, cl, intent, goAsync())
 
                     AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED ->
-                        onDeskClockAlertStopped(ctx, cl, intent)
+                        onDeskClockAlertStopped(ctx, cl, intent, goAsync())
 
                     AlarmBridgeContract.ACTION_ALARM_SYNC_NOW ->
-                        onManualSyncRequested(ctx, cl)
+                        onManualSyncRequested(ctx, cl, goAsync())
                 }
             }
         }
@@ -396,105 +400,160 @@ internal object WatchAlarmHook {
         }
     }
 
-    private fun onDeskClockListChanged(context: Context, cl: ClassLoader, intent: Intent) {
+    private fun dispatchAsync(
+        pendingResult: BroadcastReceiver.PendingResult,
+        label: String,
+        block: () -> Unit,
+    ) {
+        try {
+            worker.execute {
+                try {
+                    safely(label, block)
+                } finally {
+                    ignoreErrors { pendingResult.finish() }
+                }
+            }
+        } catch (t: Throwable) {
+            HookLog.e("$label dispatch failed", t)
+            ignoreErrors { pendingResult.finish() }
+        }
+    }
+
+    private fun onDeskClockListChanged(
+        context: Context,
+        cl: ClassLoader,
+        intent: Intent,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
         val json = intent.getStringExtra(AlarmBridgeContract.EXTRA_ALARMS_JSON)
         val pushed = if (!json.isNullOrBlank()) AlarmJsonCodec.decodeList(json) else null
         if (pushed != null) {
             latestSnapshot.set(pushed)
         }
-        worker.execute {
-            safely("refresh alarm list to watch") {
-                ensureClockInfoSpoofed(context, cl)
-                invokeRefreshAlarmData(context, cl)
-                val now = System.currentTimeMillis()
-                if (now - lastListReportAt > LIST_REPORT_THROTTLE_MS) {
-                    lastListReportAt = now
-                    val count = pushed?.size ?: latestSnapshot.get()?.size
-                    val countText = if (count != null) "（共 $count 个）" else ""
-                    BridgeEmitter.sendStatus(
-                        context,
-                        StatusKind.ALARM_PHONE_TO_WATCH,
-                        "手机闹钟变化，已同步到手表$countText",
-                    )
-                }
+        dispatchAsync(pendingResult, "refresh alarm list to watch") {
+            ensureClockInfoSpoofed(context, cl)
+            if (!invokeRefreshAlarmData(context, cl)) return@dispatchAsync
+            val now = System.currentTimeMillis()
+            if (now - lastListReportAt > LIST_REPORT_THROTTLE_MS) {
+                lastListReportAt = now
+                val count = pushed?.size ?: latestSnapshot.get()?.size
+                val countText = if (count != null) "（共 $count 个）" else ""
+                BridgeEmitter.sendStatus(
+                    context,
+                    StatusKind.ALARM_PHONE_TO_WATCH,
+                    "手机闹钟变化，已同步到手表$countText",
+                )
             }
         }
     }
 
-    private fun onDeskClockAlertStarted(context: Context, cl: ClassLoader, intent: Intent) {
-        if (!HookConfig.current().alarmAlertSync) return
+    private fun onDeskClockAlertStarted(
+        context: Context,
+        cl: ClassLoader,
+        intent: Intent,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        if (!HookConfig.current().alarmAlertSync) {
+            ignoreErrors { pendingResult.finish() }
+            return
+        }
         val alarm = AlarmJsonCodec.decode(intent.getStringExtra(AlarmBridgeContract.EXTRA_ALARM_JSON))
-            ?: return
-        worker.execute {
-            safely("push alarm alert started to watch") {
-                val model = buildSamsungAlarmItem(
-                    cl,
-                    AlarmProtocolMapper.toSamsung(alarm, System.currentTimeMillis()),
-                ) ?: return@safely
-                val dataLayer = getDataLayerCompanion(cl) ?: return@safely
-                val method = Reflect.findMatchingMethod(dataLayer.javaClass) {
-                    it.name == "sendMessageAlarmStartedAndInsertRecord" && it.parameterCount == 3
-                } ?: error("sendMessageAlarmStartedAndInsertRecord not found")
-                val listener = createNoOpListener(cl, method.parameterTypes[2])
-                method.invoke(dataLayer, context, model, listener)
-                val timeText = AlarmProtocolMapper.formatTime(alarm.hour, alarm.minutes)
-                HookLog.i("pushed ringing alarm id=${alarm.id} $timeText to watch")
-                BridgeEmitter.sendStatus(
-                    context,
-                    StatusKind.ALARM_PHONE_TO_WATCH,
-                    "手机闹钟响铃（$timeText），已推送到手表",
-                )
+            ?: run {
+                HookLog.e("onDeskClockAlertStarted ignored: missing or invalid alarm_json")
+                ignoreErrors { pendingResult.finish() }
+                return
             }
+        dispatchAsync(pendingResult, "push alarm alert started to watch") {
+            ensureClockInfoSpoofed(context, cl)
+            val model = buildSamsungAlarmItem(
+                cl,
+                AlarmProtocolMapper.toSamsung(alarm, System.currentTimeMillis()),
+            ) ?: return@dispatchAsync
+            val dataLayer = getDataLayerCompanion(cl) ?: return@dispatchAsync
+            val method = Reflect.findMatchingMethod(dataLayer.javaClass) {
+                it.name == "sendMessageAlarmStartedAndInsertRecord" && it.parameterCount == 3
+            } ?: error("sendMessageAlarmStartedAndInsertRecord not found")
+            val timeText = AlarmProtocolMapper.formatTime(alarm.hour, alarm.minutes)
+            val listener = createTaskSuccessListener(
+                cl,
+                method.parameterTypes[2],
+                "alarm alert started id=${alarm.id} ($timeText)",
+            )
+            method.invoke(dataLayer, context, model, listener)
+            HookLog.i("pushed ringing alarm id=${alarm.id} $timeText to watch")
+            BridgeEmitter.sendStatus(
+                context,
+                StatusKind.ALARM_PHONE_TO_WATCH,
+                "手机闹钟响铃（$timeText），已推送到手表",
+            )
         }
     }
 
-    private fun onDeskClockAlertStopped(context: Context, cl: ClassLoader, intent: Intent) {
-        if (!HookConfig.current().alarmAlertSync) return
+    private fun onDeskClockAlertStopped(
+        context: Context,
+        cl: ClassLoader,
+        intent: Intent,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        if (!HookConfig.current().alarmAlertSync) {
+            ignoreErrors { pendingResult.finish() }
+            return
+        }
         val alarmId = intent.getIntExtra(AlarmBridgeContract.EXTRA_ALARM_ID, -1)
-        worker.execute {
-            safely("push alarm alert stopped to watch") {
-                val dataLayer = getDataLayerCompanion(cl) ?: return@safely
-                val method = Reflect.findMatchingMethod(dataLayer.javaClass) {
-                    it.name == "sendMessageToOnlyNotificationEnabledAlarmStopped" && it.parameterCount == 3
-                } ?: error("sendMessageToOnlyNotificationEnabledAlarmStopped not found")
-                val listener = createNoOpListener(cl, method.parameterTypes[2])
-                val stopPayload = JSONObject()
-                    .put("msgId", ALARM_STOP_MSG_ID)
-                    .put("id", -1)
-                    .toString()
-                method.invoke(dataLayer, context, stopPayload, listener)
-                HookLog.i("pushed alarm stopped (id=$alarmId) to watch")
-                BridgeEmitter.sendStatus(
-                    context,
-                    StatusKind.ALARM_PHONE_TO_WATCH,
-                    "手机闹钟已停止，已通知手表结束提醒",
-                )
-            }
+        dispatchAsync(pendingResult, "push alarm alert stopped to watch") {
+            val dataLayer = getDataLayerCompanion(cl) ?: return@dispatchAsync
+            val method = Reflect.findMatchingMethod(dataLayer.javaClass) {
+                it.name == "sendMessageToOnlyNotificationEnabledAlarmStopped" && it.parameterCount == 3
+            } ?: error("sendMessageToOnlyNotificationEnabledAlarmStopped not found")
+            val listener = createTaskSuccessListener(
+                cl,
+                method.parameterTypes[2],
+                "alarm alert stopped id=$alarmId",
+            )
+            val stopPayload = JSONObject()
+                .put("msgId", ALARM_STOP_MSG_ID)
+                .put("id", -1)
+                .toString()
+            method.invoke(dataLayer, context, stopPayload, listener)
+            HookLog.i("pushed alarm stopped (id=$alarmId) to watch")
+            BridgeEmitter.sendStatus(
+                context,
+                StatusKind.ALARM_PHONE_TO_WATCH,
+                "手机闹钟已停止，已通知手表结束提醒",
+            )
         }
     }
 
-    private fun onManualSyncRequested(context: Context, cl: ClassLoader) {
-        worker.execute {
-            safely("manual full alarm sync") {
-                ensureClockInfoSpoofed(context, cl)
-                val dataLayer = getDataLayerCompanion(cl) ?: return@safely
-                Reflect.callMethod(dataLayer, "addClockPackageInfo", context)
-                Reflect.callMethod(dataLayer, "initAlarmData", context)
-                val count = latestSnapshot.get()?.size
-                val suffix = if (count != null) "（共 $count 个）" else ""
-                HookLog.i("manual full alarm sync completed$suffix")
-                BridgeEmitter.sendStatus(
-                    context,
-                    StatusKind.ALARM_PHONE_TO_WATCH,
-                    "已手动全量同步手机闹钟到手表$suffix",
-                )
-            }
+    private fun onManualSyncRequested(
+        context: Context,
+        cl: ClassLoader,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        dispatchAsync(pendingResult, "manual full alarm sync") {
+            ensureClockInfoSpoofed(context, cl)
+            val dataLayer = getDataLayerCompanion(cl) ?: return@dispatchAsync
+            Reflect.callMethod(dataLayer, "addClockPackageInfo", context)
+            Reflect.callMethod(dataLayer, "initAlarmData", context)
+            val count = latestSnapshot.get()?.size
+            val suffix = if (count != null) "（共 $count 个）" else ""
+            HookLog.i("manual full alarm sync completed$suffix")
+            BridgeEmitter.sendStatus(
+                context,
+                StatusKind.ALARM_PHONE_TO_WATCH,
+                "已手动全量同步手机闹钟到手表$suffix",
+            )
         }
     }
 
     private fun ensureClockInfoSpoofed(context: Context, cl: ClassLoader) = safely("ensure ClockPackageInfo") {
         val clockInfoCls = Reflect.loadClassOrNull(CLOCK_INFO_CLASS, cl) ?: return@safely
-        val companion = Reflect.getStaticObjectField(clockInfoCls, "INSTANCE") ?: return@safely
+        val companion = Reflect.getStaticFieldByType(
+            clockInfoCls,
+            setOf(CLOCK_INFO_COMPANION_CLASS),
+        ) ?: run {
+            HookLog.e("ClockPackageInfo companion not found on ${clockInfoCls.name}")
+            return@safely
+        }
         val info = runOrNull { Reflect.callMethod(companion, "getINSTANCE") }
         if (info == null) {
             Reflect.callMethod(companion, "initInfo", context)
@@ -503,20 +562,44 @@ internal object WatchAlarmHook {
         }
     }
 
-    private fun invokeRefreshAlarmData(context: Context, cl: ClassLoader) {
-        val dataLayer = getDataLayerCompanion(cl) ?: return
+    private fun invokeRefreshAlarmData(context: Context, cl: ClassLoader): Boolean {
+        val dataLayer = getDataLayerCompanion(cl) ?: return false
         Reflect.callMethod(dataLayer, "refreshAlarmData", context)
+        return true
     }
 
-    private fun getDataLayerCompanion(cl: ClassLoader): Any? = runOrNull {
-        val cls = Reflect.loadClass(DATA_LAYER_UTIL_CLASS, cl)
-        Reflect.getStaticObjectField(cls, "INSTANCE")
+    private fun getDataLayerCompanion(cl: ClassLoader): Any? {
+        val cls = Reflect.loadClassOrNull(DATA_LAYER_UTIL_CLASS, cl) ?: run {
+            HookLog.e("$DATA_LAYER_UTIL_CLASS not found")
+            return null
+        }
+        return Reflect.getStaticFieldByType(
+            cls,
+            setOf(DATA_LAYER_UTIL_COMPANION_CLASS, DATA_LAYER_UTIL_CLASS),
+        ) ?: run {
+            HookLog.e("DataLayerUtil companion not found on ${cls.name}")
+            null
+        }
     }
 
-    private fun createNoOpListener(cl: ClassLoader, listenerInterface: Class<*>): Any =
-        Proxy.newProxyInstance(cl, arrayOf(listenerInterface)) { _, _, _ -> null }
+    private fun createTaskSuccessListener(
+        cl: ClassLoader,
+        listenerInterface: Class<*>,
+        label: String,
+    ): Any = Proxy.newProxyInstance(cl, arrayOf(listenerInterface)) { proxy, method, args ->
+        when (method.name) {
+            "hashCode" -> System.identityHashCode(proxy)
+            "equals" -> proxy === args?.firstOrNull()
+            "toString" -> "WearBridgeTaskListener($label)"
+            "onSuccess" -> {
+                HookLog.i("$label delivered result=${args?.firstOrNull()}")
+                null
+            }
+            else -> null
+        }
+    }
 
-    private fun buildSamsungAlarmItem(cl: ClassLoader, payload: SamsungAlarmPayload): Any? = runOrNull {
+    private fun buildSamsungAlarmItem(cl: ClassLoader, payload: SamsungAlarmPayload): Any? = try {
         val cls = Reflect.loadClass(ALARM_ITEM_MODEL_CLASS, cl)
         val ctor = Reflect.findConstructorExact(
             cls,
@@ -555,6 +638,9 @@ internal object WatchAlarmHook {
             payload.currentTime,
             payload.groupId,
         )
+    } catch (t: Throwable) {
+        HookLog.e("buildSamsungAlarmItem failed for id=${payload.alarmId}", t)
+        null
     }
 
     private fun queryDeskClockAlarms(context: Context): List<BridgeAlarm>? {

@@ -41,6 +41,13 @@ fun SystemScreen(
             )
         }
 
+        item(key = "root_keep_alive") {
+            KeepAliveCard(
+                state = state,
+                onAction = onAction,
+            )
+        }
+
         item(key = "theme_picker") {
             ThemePickerCard(
                 selected = state.themeMode,

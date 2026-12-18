@@ -71,6 +71,31 @@ internal object Reflect {
 
     fun getStaticObjectField(clazz: Class<*>, name: String): Any? = findField(clazz, name).get(null)
 
+    /**
+     * Resolves a static companion/singleton object from [clazz] by checking [candidateFieldNames]
+     * in order and verifying its runtime class name matches [allowedClassNames].
+     *
+     * Prevents misidentifying a singleton `INSTANCE` field (e.g. `ClockPackageInfo.INSTANCE`)
+     * as a Kotlin `Companion` (`ClockPackageInfo$Companion`).
+     */
+    fun getStaticFieldByType(
+        clazz: Class<*>,
+        allowedClassNames: Set<String>,
+        vararg candidateFieldNames: String = arrayOf("Companion", "INSTANCE"),
+    ): Any? {
+        for (name in candidateFieldNames) {
+            val value = try {
+                getStaticObjectField(clazz, name)
+            } catch (_: Throwable) {
+                continue
+            } ?: continue
+            if (value.javaClass.name in allowedClassNames) {
+                return value
+            }
+        }
+        return null
+    }
+
     fun setStaticObjectField(clazz: Class<*>, name: String, value: Any?) {
         findField(clazz, name).set(null, value)
     }

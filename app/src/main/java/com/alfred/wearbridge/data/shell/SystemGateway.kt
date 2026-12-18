@@ -89,7 +89,7 @@ class SystemGateway(
         *managedTargets.flatMap { pkg ->
             listOf(
                 "dumpsys deviceidle whitelist +$pkg",
-                "cmd activity set-standby-bucket $pkg active",
+                "am set-standby-bucket $pkg active 2>/dev/null || cmd usagestats set-standby-bucket $pkg active 2>/dev/null || true",
                 "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
             )
         }.toTypedArray(),

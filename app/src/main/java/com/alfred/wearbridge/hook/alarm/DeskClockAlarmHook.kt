@@ -272,23 +272,52 @@ internal object DeskClockAlarmHook {
     }
 
     private fun installAlarmServiceAlertHooks(cl: ClassLoader) {
-        val serviceCls = Reflect.loadClassOrNull(ALARM_SERVICE_CLASS, cl) ?: return
+        val serviceCls = Reflect.loadClassOrNull(ALARM_SERVICE_CLASS, cl) ?: run {
+            HookLog.e("DeskClock $ALARM_SERVICE_CLASS not found, alert hooks skipped")
+            return
+        }
 
-        for (method in Reflect.findMethods(serviceCls, "handleAlarm")) {
+        val handleAlarmMethods = Reflect.findMethods(serviceCls, "handleAlarm")
+        if (handleAlarmMethods.isEmpty()) {
+            HookLog.e("DeskClock $ALARM_SERVICE_CLASS.handleAlarm not found")
+        }
+        val getCurrentAlarmMethod = runOrNull { Reflect.findMethodExact(serviceCls, "getCurrentAlarm") }
+        for (method in handleAlarmMethods) {
             safely("hook DeskClock AlarmService.handleAlarm") {
                 HookRuntime.hook(method).intercept { chain ->
                     val result = chain.proceed()
                     safely("DeskClock AlarmService.handleAlarm notify") {
                         val service = chain.thisObject as? Context ?: return@safely
                         val alarmObj = chain.args.firstOrNull() ?: return@safely
-                        val bridgeAlarm = extractBridgeAlarm(service, cl, alarmObj, sortOrder = 0)
-                            ?: return@safely
+                        if (getCurrentAlarmMethod != null &&
+                            runOrNull { getCurrentAlarmMethod.invoke(null) } == null
+                        ) {
+                            HookLog.i("DeskClock AlarmService.handleAlarm ignored (no active currentAlarm)")
+                            return@safely
+                        }
+                        val bridgeAlarm = extractBridgeAlarm(
+                            context = service,
+                            cl = cl,
+                            alarmObj = alarmObj,
+                            sortOrder = 0,
+                            forceActive = true,
+                        ) ?: run {
+                            HookLog.e("DeskClock AlarmService.handleAlarm failed to extract alarm")
+                            return@safely
+                        }
                         if (bridgeAlarm.id == TIMER_ALARM_ID) return@safely
                         activeRingingAlarmId.set(bridgeAlarm.id)
                         val config = HookConfig.current()
                         if (!config.alarmSync || !config.alarmAlertSync) return@safely
-                        HookLog.i("DeskClock alarm ringing id=${bridgeAlarm.id} ${bridgeAlarm.hour}:${bridgeAlarm.minutes}")
-                        sendToPlugin(service, AlarmBridgeContract.ACTION_ALARM_ALERT_STARTED) {
+                        HookLog.i(
+                            "DeskClock alarm ringing id=${bridgeAlarm.id} " +
+                                "${bridgeAlarm.hour}:${bridgeAlarm.minutes} alertTime=${bridgeAlarm.alertTime}",
+                        )
+                        sendToPlugin(
+                            context = service,
+                            action = AlarmBridgeContract.ACTION_ALARM_ALERT_STARTED,
+                            highPriority = true,
+                        ) {
                             putExtra(AlarmBridgeContract.EXTRA_ALARM_JSON, AlarmJsonCodec.encodeToString(bridgeAlarm))
                         }
                     }
@@ -309,7 +338,11 @@ internal object DeskClockAlarmHook {
                             val config = HookConfig.current()
                             if (!config.alarmSync || !config.alarmAlertSync) return@safely
                             HookLog.i("DeskClock alarm stopped id=$stoppedId via $methodName")
-                            sendToPlugin(service, AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED) {
+                            sendToPlugin(
+                                context = service,
+                                action = AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED,
+                                highPriority = true,
+                            ) {
                                 putExtra(AlarmBridgeContract.EXTRA_ALARM_ID, stoppedId)
                                 putExtra(AlarmBridgeContract.EXTRA_REASON, methodName)
                             }
@@ -386,6 +419,7 @@ internal object DeskClockAlarmHook {
         alarmObj: Any,
         sortOrder: Int,
         snoozeMin: Int = readSnoozeMinutes(context, cl),
+        forceActive: Boolean = false,
     ): BridgeAlarm? {
         val id = (Reflect.getObjectField(alarmObj, "id") as? Int) ?: return null
         val hour = (Reflect.getObjectField(alarmObj, "hour") as? Int) ?: 0
@@ -398,10 +432,15 @@ internal object DeskClockAlarmHook {
         val daysObj = Reflect.getObjectField(alarmObj, "daysOfWeek")
         val daysOfWeek = runOrNull { daysObj?.let { Reflect.callMethod(it, "getCoded") as? Int } } ?: 0
 
+        // Snoozed one-time alarms have enabled=false in DeskClock DB after their first ring;
+        // forceActive preserves active ringing state and trigger timestamp when pushing alerts.
+        val effectiveEnabled = forceActive || enabled
         val alertTime = when {
+            !effectiveEnabled -> -1L
             rawTime > 0L -> rawTime
-            enabled -> calculateNextAlertTime(context, cl, alarmObj)
-            else -> -1L
+            else -> calculateNextAlertTime(context, cl, alarmObj)
+                .takeIf { it > 0L }
+                ?: if (forceActive) System.currentTimeMillis() else -1L
         }
 
         return BridgeAlarm(
@@ -410,7 +449,7 @@ internal object DeskClockAlarmHook {
             minutes = minutes,
             daysOfWeek = daysOfWeek,
             alertTime = alertTime,
-            enabled = enabled,
+            enabled = effectiveEnabled,
             label = label,
             vibrate = vibrate,
             silent = silent,
@@ -520,11 +559,19 @@ internal object DeskClockAlarmHook {
         return true
     }
 
-    private fun sendToPlugin(context: Context, action: String, extras: Intent.() -> Unit = {}) {
+    private fun sendToPlugin(
+        context: Context,
+        action: String,
+        highPriority: Boolean = false,
+        extras: Intent.() -> Unit = {},
+    ) {
         for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
             safely("send DeskClock broadcast $action -> $pluginPkg") {
                 val intent = Intent(action).apply {
                     setPackage(pluginPkg)
+                    if (highPriority) {
+                        addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    }
                     extras()
                 }
                 context.sendBroadcast(intent)

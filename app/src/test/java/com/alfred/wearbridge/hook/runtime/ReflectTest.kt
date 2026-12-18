@@ -86,10 +86,74 @@ class ReflectTest {
         assertEquals("expected-boom", thrown?.message)
     }
 
+    private class CompanionOnlySample {
+        companion object {
+            fun ping(): String = "companion-pong"
+        }
+    }
+
+    /** Mirrors Samsung ClockPackageInfo: declares both static `Companion` and singleton `INSTANCE`. */
+    private class ClockInfoSample private constructor() {
+        var isInstalled: Boolean = false
+            private set
+
+        companion object {
+            @JvmField
+            var INSTANCE: ClockInfoSample = ClockInfoSample()
+
+            fun getINSTANCE(): ClockInfoSample = INSTANCE
+        }
+    }
+
+    private object SingletonObjectSample {
+        fun ping(): String = "object-pong"
+    }
+
     @Test
     fun booleanTypeHelperRecognizesPrimitiveAndBoxed() {
         assertTrue(Reflect.isBooleanType(Boolean::class.javaPrimitiveType!!))
         assertTrue(Reflect.isBooleanType(Boolean::class.javaObjectType))
         assertFalse(Reflect.isBooleanType(Int::class.javaPrimitiveType!!))
+    }
+
+    @Test
+    fun resolvesKotlinCompanionWithoutMistakingSingletonInstanceField() {
+        // DataLayerUtil shape: only static `Companion` field exists (no `INSTANCE`).
+        val dataLayerCompanion = Reflect.getStaticFieldByType(
+            CompanionOnlySample::class.java,
+            setOf("${CompanionOnlySample::class.java.name}\$Companion", CompanionOnlySample::class.java.name),
+        )
+        assertNotNull(dataLayerCompanion)
+        assertEquals("companion-pong", Reflect.callMethod(dataLayerCompanion!!, "ping"))
+
+        // ClockPackageInfo shape: both `Companion` and singleton `INSTANCE` exist on the class.
+        val clockCompanion = Reflect.getStaticFieldByType(
+            ClockInfoSample::class.java,
+            setOf("${ClockInfoSample::class.java.name}\$Companion"),
+        )
+        assertNotNull(clockCompanion)
+        assertEquals("${ClockInfoSample::class.java.name}\$Companion", clockCompanion!!.javaClass.name)
+        val info = Reflect.callMethod(clockCompanion, "getINSTANCE")
+        assertNotNull(info)
+        // Kotlin `isInstalled` property compiles to `isInstalled()` (not `getIsInstalled()`).
+        assertEquals(false, Reflect.callMethod(info!!, "isInstalled"))
+        Reflect.setObjectField(info, "isInstalled", true)
+        assertEquals(true, Reflect.callMethod(info, "isInstalled"))
+
+        // If searching strictly for Companion on a class that only has INSTANCE of itself, reject mismatch.
+        assertNull(
+            Reflect.getStaticFieldByType(
+                SingletonObjectSample::class.java,
+                setOf("${SingletonObjectSample::class.java.name}\$Companion"),
+            ),
+        )
+
+        // Kotlin `object` shape: resolves `INSTANCE` when self class is allowed.
+        val obj = Reflect.getStaticFieldByType(
+            SingletonObjectSample::class.java,
+            setOf("${SingletonObjectSample::class.java.name}\$Companion", SingletonObjectSample::class.java.name),
+        )
+        assertNotNull(obj)
+        assertEquals("object-pong", Reflect.callMethod(obj!!, "ping"))
     }
 }

@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.data.health.HealthBridgeState
+import com.alfred.wearbridge.data.keepalive.KeepAliveState
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.EventRecord
 import com.alfred.wearbridge.data.telemetry.SyncStatus
@@ -51,6 +52,7 @@ data class AppUiState(
     val weeklyTrend: List<DailySyncStat> = emptyList(),
     val events: List<EventRecord> = emptyList(),
     val healthBridge: HealthBridgeState = HealthBridgeState(),
+    val keepAlive: KeepAliveState = KeepAliveState(),
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,

@@ -12,12 +12,14 @@ import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.health.HealthBridgeState
+import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
 import com.alfred.wearbridge.data.shell.ShellResult
 import com.alfred.wearbridge.data.telemetry.DailySyncBucket
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
 import com.alfred.wearbridge.data.update.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,14 +51,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
+    private val keepAliveRepository = container.keepAliveRepository
+    private val keepAliveScheduler = container.keepAliveScheduler
     private val updateRepository = container.updateRepository
     private val systemGateway = container.systemGateway
 
     private val _environment = MutableStateFlow(EnvironmentState())
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
+    private val _keepAlive = MutableStateFlow(keepAliveRepository.cachedState())
     private val _update = MutableStateFlow(UpdateState())
     private val _busyTask = MutableStateFlow<String?>(null)
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
+    private var keepAliveRefreshJob: Job? = null
 
     private val _effects = MutableSharedFlow<AppUiEffect>(extraBufferCapacity = 16)
     val effects: SharedFlow<AppUiEffect> = _effects.asSharedFlow()
@@ -101,7 +107,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         persistedFlow,
         ephemeralFlow,
         eventLogStore.events,
-    ) { persisted, ephemeral, events ->
+        _keepAlive,
+        keepAliveRepository.config,
+    ) { persisted, ephemeral, events, keepAlive, keepAliveConfig ->
         AppUiState(
             onboarded = persisted.onboarded,
             themeMode = persisted.themeMode,
@@ -111,6 +119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(persisted.dailyBuckets),
             events = events,
             healthBridge = ephemeral.healthBridge,
+            keepAlive = keepAlive.copy(config = keepAliveConfig),
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -126,6 +135,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             weeklyTrend = SyncStatsAggregator.buildWeeklyTrend(syncStatusStore.dailyBuckets.value),
             events = eventLogStore.events.value,
             healthBridge = _healthBridge.value,
+            keepAlive = _keepAlive.value,
         ),
     )
 
@@ -210,6 +220,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemGateway.openUrl(ctx, action.url)
             }
 
+            AppUiAction.RefreshKeepAliveStatus -> refreshKeepAliveStatus()
+            is AppUiAction.UpdateKeepAliveConfig -> updateKeepAliveConfig(action.transform)
+            AppUiAction.ApplyKeepAliveNow -> runKeepAliveApply(trigger = "manual")
+            AppUiAction.RestoreKeepAliveDefaults -> runKeepAliveRestoreDefaults()
+
             AppUiAction.RefreshHealthSummary -> refreshHealthSummary()
             AppUiAction.RunHealthSyncNow -> runHealthSyncNow()
             AppUiAction.RequestHealthDump -> runHealthDump()
@@ -292,6 +307,92 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) { environmentRepository.collect() }
             _environment.value = EnvironmentState(report = report, isChecking = false)
+            if (report[CheckItem.ROOT] == true) {
+                refreshKeepAliveStatus()
+            } else {
+                keepAliveRefreshJob?.cancel()
+                keepAliveRefreshJob = null
+                _keepAlive.update { it.copy(isLoading = false, hasChecked = true, targets = emptyList()) }
+            }
+        }
+    }
+
+    private fun refreshKeepAliveStatus() {
+        keepAliveRefreshJob?.cancel()
+        _keepAlive.update { it.copy(isLoading = true) }
+        keepAliveRefreshJob = viewModelScope.launch {
+            val next = withContext(Dispatchers.IO) { keepAliveRepository.inspectStatus() }
+            _keepAlive.value = next
+        }
+    }
+
+    private fun updateKeepAliveConfig(transform: (KeepAliveConfig) -> KeepAliveConfig) {
+        val prev = keepAliveRepository.currentConfig()
+        val next = keepAliveRepository.updateConfig(transform)
+        keepAliveScheduler.syncSchedule(next)
+
+        when {
+            !prev.enabled && next.enabled -> {
+                if (_environment.value.report[CheckItem.ROOT] == true) {
+                    runKeepAliveApply(trigger = "enable")
+                } else {
+                    emitMessage("已开启 Root 进程保活，授予 Root 权限后将自动加固")
+                }
+            }
+
+            prev.enabled && !next.enabled -> {
+                emitMessage("已停用 Root 进程保活定时守护")
+            }
+
+            prev.includeExtendedApps != next.includeExtendedApps &&
+                _environment.value.report[CheckItem.ROOT] == true -> {
+                refreshKeepAliveStatus()
+            }
+        }
+    }
+
+    private fun runKeepAliveApply(trigger: String) {
+        if (_busyTask.value != null) return
+        val title = "Root 进程保活"
+        _busyTask.value = title
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                keepAliveRepository.applyKeepAlive(trigger = trigger)
+            }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure(title, result.detail)
+            }
+            if (_environment.value.isChecking) {
+                refreshKeepAliveStatus()
+            } else {
+                refreshEnvironment()
+            }
+        }
+    }
+
+    private fun runKeepAliveRestoreDefaults() {
+        if (_busyTask.value != null) return
+        val title = "恢复系统默认策略"
+        _busyTask.value = title
+        viewModelScope.launch {
+            keepAliveScheduler.cancelAll()
+            val result = withContext(Dispatchers.IO) {
+                keepAliveRepository.restoreDefaults()
+            }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure(title, result.detail)
+            }
+            if (_environment.value.isChecking) {
+                refreshKeepAliveStatus()
+            } else {
+                refreshEnvironment()
+            }
         }
     }
 

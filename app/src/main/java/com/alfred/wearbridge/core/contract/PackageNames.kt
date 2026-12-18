@@ -17,6 +17,7 @@ object PackageNames {
     val PLUGIN_PACKAGES: List<String> = listOf(PLUGIN, PLUGIN_WATCH7)
     fun isWatchPlugin(packageName: String): Boolean = packageName in PLUGIN_PACKAGES
     const val WEARABLE = "com.samsung.android.app.watchmanager"
+    const val SAMSUNG_ACCESSORY = "com.samsung.accessory"
     const val SHM = "com.samsung.android.shealthmonitor"
     const val SHEALTH = "com.sec.android.app.shealth"
     const val SPAY_GEAR = "com.samsung.android.samsungpay.gear"

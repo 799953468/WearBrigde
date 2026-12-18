@@ -101,4 +101,30 @@ class AlarmProtocolMapperTest {
         assertEquals(0, payload.snoozeDuration)
         assertEquals(1, payload.snoozeRepeat)
     }
+
+    @Test
+    fun mapsRingingOneTimeAlarmWithActiveStateAndTriggerTimestamp() {
+        val triggerMs = 1_797_400_200_000L
+        val alarm = BridgeAlarm(
+            id = 9,
+            hour = 7,
+            minutes = 30,
+            daysOfWeek = AlarmProtocolMapper.XIAOMI_NO_DAY,
+            alertTime = triggerMs,
+            enabled = true,
+            label = "晨会",
+            vibrate = true,
+            silent = false,
+            snoozeMinutes = 10,
+            snoozeRepeatCount = 3,
+        )
+        val payload = AlarmProtocolMapper.toSamsung(alarm, nowMs = triggerMs)
+        assertEquals(9, payload.alarmId)
+        assertEquals("晨会", payload.alarmName)
+        assertEquals(730, payload.alarmTime)
+        assertEquals(1, payload.enable)
+        assertEquals(triggerMs, payload.alertTime)
+        assertEquals(AlarmProtocolMapper.SAMSUNG_REPEAT_ONCE, payload.repeatType)
+        assertEquals(triggerMs, payload.currentTime)
+    }
 }

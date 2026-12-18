@@ -3,6 +3,7 @@ package com.alfred.wearbridge.presentation
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
+import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
 
 /** All user intents dispatched from the Compose UI into [MainViewModel.onAction]. */
 sealed interface AppUiAction {
@@ -31,6 +32,12 @@ sealed interface AppUiAction {
     data object OpenWearable : AppUiAction
     data class OpenStore(val packageName: String) : AppUiAction
     data class OpenUrl(val url: String) : AppUiAction
+
+    // Root process keep-alive actions
+    data object RefreshKeepAliveStatus : AppUiAction
+    data class UpdateKeepAliveConfig(val transform: (KeepAliveConfig) -> KeepAliveConfig) : AppUiAction
+    data object ApplyKeepAliveNow : AppUiAction
+    data object RestoreKeepAliveDefaults : AppUiAction
 
     // Samsung Health -> Mi Health bridge actions
     data object RefreshHealthSummary : AppUiAction
