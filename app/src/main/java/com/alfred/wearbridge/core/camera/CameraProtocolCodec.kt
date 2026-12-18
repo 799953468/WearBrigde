@@ -1,0 +1,426 @@
+package com.alfred.wearbridge.core.camera
+
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Pure-JVM protocol codec, command router, timer/zoom policy, and thumbnail scaling math
+ * for Galaxy Watch Camera Controller Tier A (`/camera_controller` & `/camera_controller_image`).
+ *
+ * Intentionally avoids Android runtime classes (`org.json`, `android.graphics.*`) so every
+ * protocol transformation and edge case is directly unit-testable on the JVM.
+ */
+object CameraProtocolCodec {
+
+    /** Parsed `/camera_controller` wire message: `{"msgId":"...","value":"..."}`. */
+    data class CameraMessage(
+        val msgId: String,
+        val value: String = "",
+    )
+
+    /** Target scaled dimensions for JPEG thumbnails bounded by [MediaBridgeContract.THUMBNAIL_MAX_EDGE_PX]. */
+    data class ScaledSize(
+        val width: Int,
+        val height: Int,
+        val inSampleSize: Int,
+    )
+
+    /**
+     * Commands intercepted from `ServiceConnection.parseReceivedMessageFromConsumer` and
+     * forwarded to WearBridge over [MediaBridgeContract.ACTION_CAMERA_COMMAND].
+     */
+    val BRIDGED_COMMANDS: Set<String> = setOf(
+        MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+        MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+        MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE,
+        MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED,
+        MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE,
+        MediaBridgeContract.CMD_REQUEST_START_RECORDING,
+        MediaBridgeContract.CMD_REQUEST_STOP_RECORDING,
+        MediaBridgeContract.CMD_REQUEST_PAUSE_RECORDING,
+        MediaBridgeContract.CMD_REQUEST_RESUME_RECORDING,
+        MediaBridgeContract.CMD_REQUEST_SWITCH_TO_PHOTO,
+        MediaBridgeContract.CMD_REQUEST_SWITCH_TO_VIDEO,
+        MediaBridgeContract.CMD_REQUEST_CURRENT_STATES,
+        MediaBridgeContract.CMD_REQUEST_CANCEL_TIMER,
+        MediaBridgeContract.CMD_SET_TIMER_STATE,
+        MediaBridgeContract.CMD_SET_ZOOM_LEVEL,
+        MediaBridgeContract.CMD_INCREASE_ZOOM_VALUE,
+        MediaBridgeContract.CMD_DECREASE_ZOOM_VALUE,
+        MediaBridgeContract.CMD_SET_LENS_STATE,
+        MediaBridgeContract.CMD_SET_FLASH_STATE,
+    )
+
+    /**
+     * Commands that trigger Samsung `SemWifiDisplay` (`semStartScanWifiDisplays` /
+     * `semDisconnectWifiDisplay`) and must be swallowed cleanly on non-Samsung phones.
+     */
+    val UNSAFE_WFD_COMMANDS: Set<String> = setOf(
+        MediaBridgeContract.CMD_REQUEST_WFD_ON,
+        MediaBridgeContract.CMD_REQUEST_WFD_DISCONNECT,
+    )
+
+    val SUPPORTED_TIMER_SECONDS: Set<Int> = setOf(0, 3, 5, 10)
+
+    const val MIN_ZOOM_LEVEL: Double = 1.0
+    const val MAX_ZOOM_LEVEL: Double = 10.0
+    const val ZOOM_STEP: Double = 0.5
+
+    /** Returns `true` when [msgId] should be bridged to WearBridge's phone camera controller. */
+    fun isBridgedCommand(msgId: String?): Boolean = msgId != null && msgId in BRIDGED_COMMANDS
+
+    /** Returns `true` when [msgId] touches Samsung `SemWifiDisplay` APIs unavailable on AOSP. */
+    fun isUnsafeWfdCommand(msgId: String?): Boolean = msgId != null && msgId in UNSAFE_WFD_COMMANDS
+
+    /** Normalizes watch launch events into [MediaBridgeContract.CMD_REQUEST_CAMERA_START]. */
+    fun normalizeIncomingCommand(msgId: String): String = when (msgId) {
+        MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED -> MediaBridgeContract.CMD_REQUEST_CAMERA_START
+        MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED -> MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE
+        else -> msgId
+    }
+
+    /**
+     * Parses a `/camera_controller` JSON payload `{"msgId":"...","value":...}` without relying on
+     * `org.json` stubs. Supports string, number, boolean, null, or nested-object `value` fields.
+     */
+    fun parseMessage(json: String?): CameraMessage? {
+        if (json.isNullOrBlank()) return null
+        val trimmed = json.trim()
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+        val msgId = extractJsonStringValue(trimmed, "msgId")?.takeIf { it.isNotEmpty() } ?: return null
+        val value = extractJsonRawOrStringValue(trimmed, "value").orEmpty()
+        return CameraMessage(msgId = msgId, value = value)
+    }
+
+    /** Encodes a `/camera_controller` JSON payload with a string `value` (or omitted when null). */
+    fun encodeMessage(msgId: String, value: String? = null): String = buildString {
+        append("{\"msgId\":\"")
+        append(escapeJson(msgId))
+        append('"')
+        if (value != null) {
+            append(",\"value\":\"")
+            append(escapeJson(value))
+            append('"')
+        }
+        append('}')
+    }
+
+    /** Encodes a `/camera_controller` JSON payload with an integer `value`. */
+    fun encodeIntMessage(msgId: String, value: Int): String =
+        "{\"msgId\":\"${escapeJson(msgId)}\",\"value\":$value}"
+
+    /** Encodes a `/camera_controller` JSON payload with a boolean `value`. */
+    fun encodeBooleanMessage(msgId: String, value: Boolean): String =
+        "{\"msgId\":\"${escapeJson(msgId)}\",\"value\":$value}"
+
+    /**
+     * Encodes the `on-set-current-states` JSON snapshot sent to the watch so its UI enables
+     * shutter, timer, mode switch, zoom, and lens controls cleanly.
+     */
+    fun buildCurrentStatesJson(
+        modeName: String = "Photo",
+        lensState: String = "back",
+        timerSeconds: Int = 0,
+        flashState: String = "auto",
+        zoomLevel: Double = 1.0,
+        isRecording: Boolean = false,
+    ): String {
+        val normalizedTimer = normalizeTimerSeconds(timerSeconds)
+        val timerToken = timerSecondsToProtocolValue(normalizedTimer)
+        val clampedZoom = clampZoomLevel(zoomLevel)
+        return buildString {
+            append('{')
+            append("\"modeName\":\"").append(escapeJson(modeName)).append("\",")
+            append("\"isSupported\":true,")
+            append("\"lensState\":\"").append(escapeJson(lensState)).append("\",")
+            append("\"timerState\":\"").append(timerToken).append("\",")
+            append("\"flashState\":\"").append(escapeJson(flashState)).append("\",")
+            append("\"zoomLevel\":").append(formatZoom(clampedZoom)).append(',')
+            append("\"minZoom\":").append(formatZoom(MIN_ZOOM_LEVEL)).append(',')
+            append("\"maxZoom\":").append(formatZoom(MAX_ZOOM_LEVEL)).append(',')
+            append("\"isRecording\":").append(isRecording)
+            append('}')
+        }
+    }
+
+    /** Encodes `on-set-camera-state` payload expected by `AidlStubBinder.java:371`. */
+    fun buildCameraStateJson(
+        modeName: String,
+        isSupported: Boolean = true,
+        timestampMs: Long,
+    ): String =
+        "{\"modeName\":\"${escapeJson(modeName)}\",\"isSupported\":$isSupported,\"timestamp\":$timestampMs}"
+
+    /**
+     * Parses watch timer strings (`"off"`, `"0"`, `"2"`, `"3"`, `"3s"`, `"5"`, `"5s"`, `"10"`, `"10s"`,
+     * `"TIMER_3S"`, etc.) into one of the supported Tier A countdown durations: `0`, `3`, `5`, or `10` seconds.
+     */
+    fun parseTimerSeconds(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val normalized = raw.trim().lowercase()
+        if (normalized == "off" || normalized == "none" || normalized == "0" || normalized == "0s") {
+            return 0
+        }
+        val digits = normalized.filter { it.isDigit() }
+        val parsed = digits.toIntOrNull() ?: return 0
+        return normalizeTimerSeconds(parsed)
+    }
+
+    /** Maps any integer duration to the nearest supported Tier A countdown bucket (0, 3, 5, 10s). */
+    fun normalizeTimerSeconds(seconds: Int): Int = when {
+        seconds <= 0 -> 0
+        seconds <= 3 -> 3
+        seconds <= 5 -> 5
+        else -> 10
+    }
+
+    fun timerSecondsToProtocolValue(seconds: Int): String = when (normalizeTimerSeconds(seconds)) {
+        0 -> "off"
+        3 -> "3"
+        5 -> "5"
+        else -> "10"
+    }
+
+    /** Parses a watch zoom level string and clamps it within `[MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL]`. */
+    fun parseZoomLevel(raw: String?, fallback: Double = MIN_ZOOM_LEVEL): Double {
+        if (raw.isNullOrBlank()) return clampZoomLevel(fallback)
+        val cleaned = raw.trim().removeSuffix("x").removeSuffix("X")
+        val parsed = cleaned.toDoubleOrNull() ?: return clampZoomLevel(fallback)
+        return clampZoomLevel(parsed)
+    }
+
+    fun clampZoomLevel(level: Double): Double {
+        if (level.isNaN() || level.isInfinite()) return MIN_ZOOM_LEVEL
+        val clamped = level.coerceIn(MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL)
+        return (clamped * 10.0).roundToInt() / 10.0
+    }
+
+    fun stepZoom(current: Double, increase: Boolean): Double {
+        val delta = if (increase) ZOOM_STEP else -ZOOM_STEP
+        return clampZoomLevel(current + delta)
+    }
+
+    fun formatZoom(level: Double): String {
+        val clamped = clampZoomLevel(level)
+        val scaled = (clamped * 10.0).roundToInt()
+        val whole = scaled / 10
+        val frac = scaled % 10
+        return "$whole.$frac"
+    }
+
+    /** Toggles or normalizes lens state (`"back"` <-> `"front"`). */
+    fun resolveNextLensState(current: String, requested: String?): String {
+        val clean = requested?.trim()?.lowercase().orEmpty()
+        return when (clean) {
+            "front", "1" -> "front"
+            "back", "rear", "0" -> "back"
+            else -> if (current.equals("front", ignoreCase = true)) "back" else "front"
+        }
+    }
+
+    /** Normalizes flash state (`"off"`, `"on"`, `"auto"`). */
+    fun normalizeFlashState(requested: String?, current: String = "auto"): String {
+        return when (requested?.trim()?.lowercase()) {
+            "off", "0" -> "off"
+            "on", "1" -> "on"
+            "auto", "2" -> "auto"
+            else -> when (current.lowercase()) {
+                "off" -> "on"
+                "on" -> "auto"
+                else -> "off"
+            }
+        }
+    }
+
+    /**
+     * Parses the major version number from the watch Camera Controller app version string
+     * (e.g. `"5.0.00.31"` -> `5`), matching `AidlStubBinder.onUpdateThumbnail2` (`major >= 3`).
+     */
+    fun parseWatchMajorVersion(versionName: String?): Int {
+        if (versionName.isNullOrBlank()) return 0
+        val firstSegment = versionName.trim().substringBefore('.')
+        return firstSegment.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    }
+
+    /**
+     * Computes scaled width, height, and power-of-two `inSampleSize` so the longest edge does not
+     * exceed [maxEdgePx] while preserving aspect ratio.
+     */
+    fun computeThumbnailSize(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        maxEdgePx: Int = MediaBridgeContract.THUMBNAIL_MAX_EDGE_PX,
+    ): ScaledSize {
+        require(sourceWidth > 0 && sourceHeight > 0) {
+            "Source dimensions must be positive: ${sourceWidth}x${sourceHeight}"
+        }
+        require(maxEdgePx > 0) { "maxEdgePx must be positive: $maxEdgePx" }
+
+        val longest = max(sourceWidth, sourceHeight)
+        var inSampleSize = 1
+        while (longest / (inSampleSize * 2) >= maxEdgePx) {
+            inSampleSize *= 2
+        }
+
+        if (longest <= maxEdgePx) {
+            return ScaledSize(width = sourceWidth, height = sourceHeight, inSampleSize = 1)
+        }
+
+        val scale = maxEdgePx.toDouble() / longest.toDouble()
+        val targetWidth = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val targetHeight = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
+        return ScaledSize(width = targetWidth, height = targetHeight, inSampleSize = inSampleSize)
+    }
+
+    /** Escapes a string for embedding inside a JSON double-quoted literal. */
+    fun escapeJson(value: String): String = buildString(value.length + 8) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch.code < 0x20) {
+                    append("\\u")
+                    append(ch.code.toString(16).padStart(4, '0'))
+                } else {
+                    append(ch)
+                }
+            }
+        }
+    }
+
+    private fun extractJsonStringValue(json: String, key: String): String? {
+        val valueStart = findKeyValueStart(json, key) ?: return null
+        if (valueStart >= json.length || json[valueStart] != '"') return null
+        return readJsonString(json, valueStart)?.first
+    }
+
+    private fun extractJsonRawOrStringValue(json: String, key: String): String? {
+        val valueStart = findKeyValueStart(json, key) ?: return null
+        if (valueStart >= json.length) return null
+        return when (json[valueStart]) {
+            '"' -> readJsonString(json, valueStart)?.first
+            '{' -> readBalanced(json, valueStart, '{', '}')
+            '[' -> readBalanced(json, valueStart, '[', ']')
+            else -> {
+                var end = valueStart
+                while (end < json.length && json[end] !in charArrayOf(',', '}', ' ', '\t', '\r', '\n')) {
+                    end++
+                }
+                val token = json.substring(valueStart, end)
+                if (token == "null") null else token
+            }
+        }
+    }
+
+    private fun findKeyValueStart(json: String, key: String): Int? {
+        var idx = 0
+        var depth = 0
+        while (idx < json.length) {
+            val ch = json[idx]
+            when (ch) {
+                '{' -> {
+                    depth++
+                    idx++
+                }
+                '}' -> {
+                    depth--
+                    idx++
+                }
+                '"' -> {
+                    val parsed = readJsonString(json, idx) ?: return null
+                    val token = parsed.first
+                    idx = parsed.second
+                    if (depth == 1 && token == key) {
+                        var cursor = skipWhitespace(json, idx)
+                        if (cursor < json.length && json[cursor] == ':') {
+                            cursor = skipWhitespace(json, cursor + 1)
+                            return cursor
+                        }
+                    }
+                }
+                else -> idx++
+            }
+        }
+        return null
+    }
+
+    private fun skipWhitespace(s: String, start: Int): Int {
+        var i = start
+        while (i < s.length && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) {
+            i++
+        }
+        return i
+    }
+
+    private fun readJsonString(s: String, quoteStart: Int): Pair<String, Int>? {
+        if (quoteStart >= s.length || s[quoteStart] != '"') return null
+        val sb = StringBuilder()
+        var i = quoteStart + 1
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\\') {
+                if (i + 1 >= s.length) return null
+                val next = s[i + 1]
+                when (next) {
+                    '"' -> sb.append('"')
+                    '\\' -> sb.append('\\')
+                    '/' -> sb.append('/')
+                    'b' -> sb.append('\b')
+                    'f' -> sb.append('\u000C')
+                    'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
+                    't' -> sb.append('\t')
+                    'u' -> {
+                        if (i + 5 >= s.length) return null
+                        val hex = s.substring(i + 2, i + 6).toIntOrNull(16) ?: return null
+                        sb.append(hex.toChar())
+                        i += 4
+                    }
+                    else -> sb.append(next)
+                }
+                i += 2
+            } else if (ch == '"') {
+                return sb.toString() to (i + 1)
+            } else {
+                sb.append(ch)
+                i++
+            }
+        }
+        return null
+    }
+
+    private fun readBalanced(s: String, start: Int, open: Char, close: Char): String? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var i = start
+        while (i < s.length) {
+            val ch = s[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    open -> depth++
+                    close -> {
+                        depth--
+                        if (depth == 0) return s.substring(start, i + 1)
+                    }
+                }
+            }
+            i++
+        }
+        return null
+    }
+}

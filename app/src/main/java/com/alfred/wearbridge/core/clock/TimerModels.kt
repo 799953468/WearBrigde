@@ -1,0 +1,162 @@
+package com.alfred.wearbridge.core.clock
+
+import com.alfred.wearbridge.core.health.PureJson
+import java.util.Locale
+
+/**
+ * Snapshot of a ringing phone timer sent from `DeskClockTimerHook` to `WatchTimerHook`.
+ */
+data class BridgeTimerAlert(
+    val inputTimerMillis: Long,
+    val label: String,
+    val alertStartedAtMs: Long,
+    val completedTimers: Int = 1,
+)
+
+/**
+ * Snapshot of Xiaomi DeskClock's persisted timer state (`TimerDao.getTimer`).
+ */
+data class BridgeTimerState(
+    val state: Int,
+    val durationMs: Long,
+    val remainMs: Long,
+    val endTimeMs: Long,
+    val label: String,
+) {
+    companion object {
+        const val STATE_STOP = 0
+        const val STATE_RUNNING = 1
+        const val STATE_PAUSE = 2
+        const val STATE_TIME_OFF = 3
+    }
+}
+
+/**
+ * Commands sent by the Galaxy Watch over DataLayer `/w_timer/` paths.
+ */
+enum class WatchTimerCommand {
+    DISMISS,
+    RESTART,
+    FORWARD_TO_PHONE,
+}
+
+/**
+ * Pure-JVM codec and protocol mapper between Xiaomi DeskClock timers and Samsung Watch
+ * `TimerDataLayerUtil` / `TimerSyncService` payloads.
+ */
+object TimerProtocolCodec {
+    const val PATH_WATCH_TIMER_DISMISS = "/w_timer/dismiss"
+    const val PATH_WATCH_TIMER_RESTART = "/w_timer/restart"
+    const val PATH_WATCH_TIMER_FORWARD_TO_PHONE = "/w_timer/for_phone"
+
+    const val SAMSUNG_TIMER_STOPPED_PAYLOAD = "Timer Stopped case"
+    const val SAMSUNG_TIMER_MUTED_PAYLOAD = "Timer Muted case"
+
+    /** Matches Xiaomi `TimerDao.TIMER_MIN_LENGTH` and `TimerDao.TIMER_MAX_LENGTH`. */
+    const val MIN_TIMER_DURATION_MS = 1_000L
+    const val MAX_TIMER_DURATION_MS = 86_400_000L
+
+    fun parseWatchPath(path: String?): WatchTimerCommand? = when (path) {
+        PATH_WATCH_TIMER_DISMISS -> WatchTimerCommand.DISMISS
+        PATH_WATCH_TIMER_RESTART -> WatchTimerCommand.RESTART
+        PATH_WATCH_TIMER_FORWARD_TO_PHONE -> WatchTimerCommand.FORWARD_TO_PHONE
+        else -> null
+    }
+
+    /**
+     * Builds the exact JSON payload expected by Samsung's
+     * `TimerDataLayerUtil.Companion.sendMessageAllTimerStarted(context, data, listener)`
+     * (verified against `TimerActionReceiver.handleTimerStartedAction` and `TImerConstants`).
+     */
+    fun toSamsungTimerStartedJson(alert: BridgeTimerAlert): String {
+        val sb = StringBuilder(128)
+        sb.append('{')
+        PureJson.appendKey(sb, "inputTimerMillis", first = true)
+        sb.append(alert.inputTimerMillis.coerceAtLeast(0L))
+        PureJson.appendKey(sb, "onGoingTimerName")
+        PureJson.appendString(sb, alert.label)
+        PureJson.appendKey(sb, "currentTime")
+        sb.append(alert.alertStartedAtMs.coerceAtLeast(0L))
+        PureJson.appendKey(sb, "completedTimers")
+        sb.append(alert.completedTimers.coerceAtLeast(1))
+        sb.append('}')
+        return sb.toString()
+    }
+
+    fun encodeBridgeAlert(alert: BridgeTimerAlert): String = toSamsungTimerStartedJson(alert)
+
+    fun decodeBridgeAlert(json: String?): BridgeTimerAlert? {
+        if (json.isNullOrBlank()) return null
+        val root = try {
+            PureJson.parse(json) as? Map<*, *>
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val inputTimerMillis = (root["inputTimerMillis"] as? Number)?.toLong() ?: 0L
+        val label = (root["onGoingTimerName"] as? String).orEmpty()
+        val currentTime = (root["currentTime"] as? Number)?.toLong() ?: 0L
+        val completedTimers = ((root["completedTimers"] as? Number)?.toInt() ?: 1).coerceAtLeast(1)
+        return BridgeTimerAlert(
+            inputTimerMillis = inputTimerMillis.coerceAtLeast(0L),
+            label = label,
+            alertStartedAtMs = currentTime.coerceAtLeast(0L),
+            completedTimers = completedTimers,
+        )
+    }
+
+    fun encodeTimerState(state: BridgeTimerState): String {
+        val sb = StringBuilder(128)
+        sb.append('{')
+        PureJson.appendKey(sb, "state", first = true)
+        sb.append(state.state)
+        PureJson.appendKey(sb, "durationMs")
+        sb.append(state.durationMs.coerceAtLeast(0L))
+        PureJson.appendKey(sb, "remainMs")
+        sb.append(state.remainMs.coerceAtLeast(0L))
+        PureJson.appendKey(sb, "endTimeMs")
+        sb.append(state.endTimeMs.coerceAtLeast(0L))
+        PureJson.appendKey(sb, "label")
+        PureJson.appendString(sb, state.label)
+        sb.append('}')
+        return sb.toString()
+    }
+
+    fun decodeTimerState(json: String?): BridgeTimerState? {
+        if (json.isNullOrBlank()) return null
+        val root = try {
+            PureJson.parse(json) as? Map<*, *>
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return BridgeTimerState(
+            state = (root["state"] as? Number)?.toInt() ?: BridgeTimerState.STATE_STOP,
+            durationMs = ((root["durationMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+            remainMs = ((root["remainMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+            endTimeMs = ((root["endTimeMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+            label = (root["label"] as? String).orEmpty(),
+        )
+    }
+
+    /**
+     * Picks a valid restart duration within Xiaomi `TimerDao`'s accepted range
+     * (`1_000L..86_400_000L`), trying [preferredMs] first then [fallbackMs].
+     */
+    fun sanitizeRestartDurationMs(preferredMs: Long, fallbackMs: Long = 0L): Long? {
+        if (preferredMs in MIN_TIMER_DURATION_MS..MAX_TIMER_DURATION_MS) return preferredMs
+        if (fallbackMs in MIN_TIMER_DURATION_MS..MAX_TIMER_DURATION_MS) return fallbackMs
+        return null
+    }
+
+    /** Formats a timer duration in ms as `MM:SS` or `H:MM:SS` for human-readable status/logs. */
+    fun formatDurationLabel(durationMs: Long): String {
+        val totalSeconds = (durationMs.coerceAtLeast(0L) + 500L) / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
+    }
+}

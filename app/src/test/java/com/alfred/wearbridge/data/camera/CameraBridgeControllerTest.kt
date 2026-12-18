@@ -1,0 +1,160 @@
+package com.alfred.wearbridge.data.camera
+
+import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.shell.ShellExecutor
+import com.alfred.wearbridge.data.shell.ShellResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executor
+
+class CameraBridgeControllerTest {
+
+    private val directExecutor = Executor { it.run() }
+
+    @Test
+    fun startShutterTimerAndThumbnailReplyFollowExpectedTierAFlow() {
+        val shellCommands = mutableListOf<String>()
+        val pushedStates = mutableListOf<Pair<String, String>>()
+        val pushedThumbnails = mutableListOf<Pair<String, CapturedThumbnail>>()
+        val sleptDurations = mutableListOf<Long>()
+        var launchedMode: String? = null
+
+        val fakeThumb = CapturedThumbnail(
+            jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+            mimeType = MediaBridgeContract.MIME_IMAGE_JPEG,
+            timestampMs = 1_700_000_005_000L,
+        )
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(0, "")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { mode, _ ->
+                launchedMode = mode
+                false // Force Root `am start` fallback path to verify command.
+            },
+            fetchLatestThumbnail = { fakeThumb },
+            broadcastThumbnail = { pkg, thumb -> pushedThumbnails.add(pkg to thumb) },
+            broadcastStatePush = { _, cmd, value -> pushedStates.add(cmd to value) },
+            sleepMs = { ms -> sleptDurations.add(ms) },
+            nowMs = { 1_700_000_000_000L },
+            logger = {},
+        )
+
+        // 1. Start camera -> launches Xiaomi Camera and pushes started + state snapshot.
+        controller.executeCommandSync(
+            MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            "",
+            PackageNames.PLUGIN,
+        )
+        assertEquals("Photo", launchedMode)
+        assertTrue(shellCommands.any { it.contains("com.android.camera") && it.contains("STILL_IMAGE_CAMERA") })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_CAMERA_STARTED })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES })
+
+        // 2. Configure 3-second timer.
+        controller.executeCommandSync(MediaBridgeContract.CMD_SET_TIMER_STATE, "3s", PackageNames.PLUGIN)
+        assertEquals(3, controller.currentState().timerSeconds)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_TIMER_STATE && it.second == "3" })
+
+        // 3. Take picture -> waits 3000ms, triggers KEYCODE_CAMERA (27), pushes thumbnail back.
+        shellCommands.clear()
+        sleptDurations.clear()
+        controller.executeCommandSync(MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE, "", PackageNames.PLUGIN)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_TIMER_START && it.second == "3" })
+        assertTrue(sleptDurations.sum() >= 3_000L)
+        assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_CAMERA))
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_PICTURE_TAKEN })
+        assertEquals(1, pushedThumbnails.size)
+        assertEquals(PackageNames.PLUGIN, pushedThumbnails[0].first)
+        assertEquals(4, pushedThumbnails[0].second.jpegBytes.size)
+    }
+
+    @Test
+    fun fallsBackToVolumeDownWhenCameraKeyeventFailsAndSupportsRecordingZoomLens() {
+        val shellCommands = mutableListOf<String>()
+        val pushedStates = mutableListOf<Pair<String, String>>()
+        val launched = mutableListOf<Pair<String, Boolean>>()
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                if (cmds.firstOrNull() == CameraBridgeController.CMD_KEYEVENT_CAMERA) {
+                    ShellResult(1, "keyevent 27 failed")
+                } else {
+                    ShellResult(0, "")
+                }
+            },
+            executor = directExecutor,
+            launchCameraIntent = { mode, front ->
+                launched.add(mode to front)
+                true
+            },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, cmd, value -> pushedStates.add(cmd to value) },
+            sleepMs = {},
+            nowMs = { 10_000L },
+            logger = {},
+        )
+
+        // Start recording switches to Video mode and falls back from keyevent 27 -> 25.
+        controller.executeCommandSync(MediaBridgeContract.CMD_REQUEST_START_RECORDING, "", "unknown.pkg")
+        assertTrue(controller.currentState().isRecording)
+        assertEquals("Video", controller.currentState().modeName)
+        assertEquals(listOf("Video" to false), launched)
+        assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_CAMERA))
+        assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_VOLUME_DOWN))
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_START_RECORDING })
+
+        // Stop recording clears recording state.
+        controller.executeCommandSync(MediaBridgeContract.CMD_REQUEST_STOP_RECORDING, "", PackageNames.PLUGIN)
+        assertFalse(controller.currentState().isRecording)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_STOP_RECORDING })
+
+        // Zoom increase & set-zoom-level clamp & dispatch zoom keyevents.
+        shellCommands.clear()
+        controller.executeCommandSync(MediaBridgeContract.CMD_INCREASE_ZOOM_VALUE, "", PackageNames.PLUGIN)
+        assertEquals(1.5, controller.currentState().zoomLevel, 0.001)
+        assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_ZOOM_IN))
+
+        controller.executeCommandSync(MediaBridgeContract.CMD_SET_ZOOM_LEVEL, "1.0", PackageNames.PLUGIN)
+        assertEquals(1.0, controller.currentState().zoomLevel, 0.001)
+        assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_ZOOM_OUT))
+
+        // Lens toggle launches front camera and notifies watch.
+        controller.executeCommandSync(MediaBridgeContract.CMD_SET_LENS_STATE, "", PackageNames.PLUGIN)
+        assertEquals("front", controller.currentState().lensState)
+        assertEquals("Video" to true, launched.last())
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_LENS_STATE && it.second == "front" })
+    }
+
+    @Test
+    fun resolvesUnknownPluginPackagesSafelyToDefaultPlugin() {
+        assertEquals(
+            PackageNames.PLUGIN,
+            CameraBridgeController.resolveTargetPluginPackage("com.evil.attacker"),
+        )
+        assertEquals(
+            PackageNames.PLUGIN_WATCH7,
+            CameraBridgeController.resolveTargetPluginPackage(PackageNames.PLUGIN_WATCH7),
+        )
+        assertEquals(
+            PackageNames.WATER_PLUGIN,
+            CameraBridgeController.resolveTargetPluginPackage(PackageNames.WATER_PLUGIN),
+        )
+    }
+
+    private class FakeShell(
+        private val handler: (Array<out String>) -> ShellResult,
+    ) : ShellExecutor {
+        override fun exec(vararg commands: String, timeoutSec: Long): ShellResult = handler(commands)
+    }
+}

@@ -7,12 +7,15 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.dnd.WearingMuteController
+import com.alfred.wearbridge.data.camera.CameraBridgeController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.keepalive.KeepAliveRepository
 import com.alfred.wearbridge.data.keepalive.KeepAliveScheduler
+import com.alfred.wearbridge.data.live.LiveUpdatesStore
+import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.SystemGateway
@@ -47,6 +50,9 @@ class AppContainer(
         shell = shell,
         eventLogStore = eventLogStore,
     )
+    val liveUpdatesStore: LiveUpdatesStore = LiveUpdatesStore(appContext)
+    val cameraBridgeController: CameraBridgeController = CameraBridgeController(appContext, shell)
+    val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(appContext, shell)
     val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
     val bridgeEventProcessor: BridgeEventProcessor = BridgeEventProcessor(
         configRepository = configRepository,
@@ -57,6 +63,9 @@ class AppContainer(
         watchTelemetryNotifier = watchTelemetryNotifier,
         wearingMuteController = wearingMuteController,
         wifiSyncRepository = wifiSyncRepository,
+        liveUpdatesStore = liveUpdatesStore,
+        cameraBridgeController = cameraBridgeController,
+        voiceRecorderBridge = voiceRecorderBridge,
     )
     val environmentRepository: EnvironmentRepository = EnvironmentRepository(
         context = appContext,

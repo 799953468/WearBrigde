@@ -1,0 +1,106 @@
+package com.alfred.wearbridge.core.camera
+
+/**
+ * Shared IPC contract, config keys, and protocol constants between the hooked Galaxy Wearable
+ * plugin processes and the WearBridge companion app for:
+ * - Feature #6: Voice Recorder Wi-Fi Direct unlock + Xiaomi Sound Recorder auto-import
+ * - Feature #7: Watch Camera Controller Tier A (shutter, timer, recording, zoom, thumbnail reply)
+ */
+object MediaBridgeContract {
+    // ---- Remote preference keys (synced via SyncConfig -> HookRuntime.remotePreferences()) ----
+    const val KEY_VOICE_RECORDER_ENHANCE_ENABLED = "voice_recorder_enhance_enabled"
+    const val KEY_VOICE_RECORDER_MI_IMPORT = "voice_recorder_mi_import"
+    const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
+
+    const val DEFAULT_VOICE_RECORDER_ENHANCE_ENABLED = true
+    const val DEFAULT_VOICE_RECORDER_MI_IMPORT = true
+    const val DEFAULT_CAMERA_CONTROLLER_ENABLED = false
+
+    // ---- IPC Broadcast Actions ----
+    const val ACTION_CAMERA_COMMAND = "com.alfred.wearbridge.action.CAMERA_COMMAND"
+    const val ACTION_CAMERA_THUMBNAIL = "com.alfred.wearbridge.action.CAMERA_THUMBNAIL"
+    const val ACTION_CAMERA_STATE_PUSH = "com.alfred.wearbridge.action.CAMERA_STATE_PUSH"
+    const val ACTION_RECORDER_FILE_RECEIVED = "com.alfred.wearbridge.action.RECORDER_FILE_RECEIVED"
+
+    // ---- IPC Extras ----
+    const val EXTRA_COMMAND = "command"
+    const val EXTRA_VALUE = "value"
+    const val EXTRA_PLUGIN_PACKAGE = "plugin_package"
+    const val EXTRA_THUMBNAIL_BYTES = "thumbnail_bytes"
+    const val EXTRA_MIME_TYPE = "mime_type"
+    const val EXTRA_TIMESTAMP = "timestamp"
+    const val EXTRA_SOURCE_PATH = "source_path"
+    const val EXTRA_FILE_NAME = "file_name"
+
+    // ---- Thumbnail constraints ----
+    const val THUMBNAIL_MAX_EDGE_PX = 320
+    const val THUMBNAIL_JPEG_QUALITY = 75
+    const val THUMBNAIL_MAX_BYTES = 180 * 1024
+    const val MIME_IMAGE_JPEG = "image/jpeg"
+    const val THUMBNAIL_TYPE_PHOTO = 0
+    const val THUMBNAIL_TYPE_VIDEO = 1
+
+    // ---- Camera Controller DataLayer paths & OOBE enable payload ----
+    const val PATH_CAMERA_CONTROLLER = "/camera_controller"
+    const val PATH_CAMERA_CONTROLLER_OOBE = "/camera_controller_oobe"
+    const val PATH_CAMERA_CONTROLLER_IMAGE = "/camera_controller_image"
+    const val OOBE_ENABLE_ONE_UI_VERSION = 70000
+    const val OOBE_ENABLE_ONE_UI_VERSION_STR = "70000"
+    const val OOBE_APP_DISABLE = "app_disable"
+
+    // ---- Camera Controller Watch -> Phone command IDs (verified against ProviderConstant.java) ----
+    const val CMD_REQUEST_CAMERA_START = "request-camera-start"
+    const val CMD_NOTIFY_APP_LAUNCHED = "notify-camera-controller-app-launched"
+    const val CMD_REQUEST_CAMERA_TERMINATE = "request-camera-terminate"
+    const val CMD_NOTIFY_APP_TERMINATED = "notify-camera-controller-app-terminated"
+    const val CMD_REQUEST_TAKE_PICTURE = "request-take-picture"
+    const val CMD_REQUEST_START_RECORDING = "request-start-recording"
+    const val CMD_REQUEST_STOP_RECORDING = "request-stop-recording"
+    const val CMD_REQUEST_PAUSE_RECORDING = "request-pause-recording"
+    const val CMD_REQUEST_RESUME_RECORDING = "request-resume-recording"
+    const val CMD_REQUEST_SWITCH_TO_PHOTO = "request-switch-to-photo"
+    const val CMD_REQUEST_SWITCH_TO_VIDEO = "request-switch-to-video"
+    const val CMD_REQUEST_CURRENT_STATES = "request-current-states"
+    const val CMD_REQUEST_CANCEL_TIMER = "request-cancel-timer"
+    const val CMD_SET_TIMER_STATE = "set-timer-state"
+    const val CMD_SET_ZOOM_LEVEL = "set-zoom-level"
+    const val CMD_INCREASE_ZOOM_VALUE = "increase-zoom-value"
+    const val CMD_DECREASE_ZOOM_VALUE = "decrease-zoom-value"
+    const val CMD_SET_LENS_STATE = "set-lens-state"
+    const val CMD_SET_FLASH_STATE = "set-flash-state"
+    const val CMD_REQUEST_WFD_ON = "request-wfd-on"
+    const val CMD_REQUEST_WFD_DISCONNECT = "request-wfd-disconnect"
+    const val CMD_NOTIFY_IS_WATCH_MEMORY_FULL = "notify-is-watch-memory-full"
+
+    // ---- Camera Controller Phone -> Watch state/event IDs (verified against ProviderConstant.java) ----
+    const val EVT_ON_CAMERA_STARTED = "on-camera-started"
+    const val EVT_ON_CAMERA_TERMINATED = "on-camera-terminated"
+    const val EVT_ON_PICTURE_TAKEN = "on-picture-taken"
+    const val EVT_ON_START_CAPTURE = "on-start-capture"
+    const val EVT_ON_STOP_CAPTURE = "on-stop-capture"
+    const val EVT_ON_START_RECORDING = "on-start-recording"
+    const val EVT_ON_STOP_RECORDING = "on-stop-recording"
+    const val EVT_ON_PAUSE_RECORDING = "on-pause-recording"
+    const val EVT_ON_RESUME_RECORDING = "on-resume-recording"
+    const val EVT_ON_SET_CURRENT_STATES = "on-set-current-states"
+    const val EVT_ON_SET_CAMERA_STATE = "on-set-camera-state"
+    const val EVT_ON_SET_TIMER_STATE = "on-set-timer-state"
+    const val EVT_ON_TIMER_START = "on_timer_start"
+    const val EVT_ON_CANCEL_TIMER = "on-cancel-timer"
+    const val EVT_ON_SET_ZOOM_LEVEL = "on-set-zoom-level"
+    const val EVT_ON_SET_ZOOM_RANGE = "on-set-zoom-range"
+    const val EVT_ON_SET_LENS_STATE = "on-set-lens-state"
+    const val EVT_ON_SET_FLASH_STATE = "on-set-flash-state"
+    const val EVT_ON_SET_SUPPORTED = "on-set-supported"
+    const val EVT_ON_SUPPORT_PHOTO_VIDEO_MODE_CHANGE = "on-support-photo-video-mode-change"
+    const val EVT_ON_UPDATE_THUMBNAIL2 = "on-update-thumbnail2"
+    const val EVT_REQUEST_IS_WATCH_MEMORY_FULL = "request-is-watch-memory-full"
+    const val EVT_SCREEN_UNLOCKED = "screen-unlocked"
+    const val EVT_SCREEN_LOCKED = "screen-locked"
+    const val EVT_ENABLE_WATCH_APP = "wearbridge-enable-watch-app"
+
+    // ---- Voice Recorder paths ----
+    const val DEFAULT_MI_SOUND_RECORDER_DIR = "/sdcard/MIUI/sound_recorder"
+    const val XIAOMI_CAMERA_PACKAGE = "com.android.camera"
+    const val XIAOMI_CAMERA_ACTIVITY = "com.android.camera/.Camera"
+}

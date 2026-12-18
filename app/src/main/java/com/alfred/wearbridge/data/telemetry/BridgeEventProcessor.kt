@@ -3,6 +3,7 @@ package com.alfred.wearbridge.data.telemetry
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.AutomationActions
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
@@ -13,13 +14,18 @@ import com.alfred.wearbridge.core.dnd.DndApplyResult
 import com.alfred.wearbridge.core.dnd.DndController
 import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.core.dnd.WearingMuteResult
+import com.alfred.wearbridge.core.live.LiveBridgeCapability
+import com.alfred.wearbridge.core.live.LiveBridgeContract
 import com.alfred.wearbridge.core.telemetry.WatchBatterySample
 import com.alfred.wearbridge.core.telemetry.WatchChargingState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.camera.CameraBridgeController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
+import com.alfred.wearbridge.data.live.LiveUpdatesStore
+import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
 /**
@@ -35,6 +41,9 @@ class BridgeEventProcessor(
     private val watchTelemetryNotifier: WatchTelemetryNotifier? = null,
     private val wearingMuteController: WearingMuteController? = null,
     private val wifiSyncRepository: WifiSyncRepository? = null,
+    private val liveUpdatesStore: LiveUpdatesStore? = null,
+    private val cameraBridgeController: CameraBridgeController? = null,
+    private val voiceRecorderBridge: VoiceRecorderBridge? = null,
 ) {
 
     fun onReceive(context: Context, intent: Intent) {
@@ -47,6 +56,9 @@ class BridgeEventProcessor(
             BridgeActions.WATCH_WEARING_CHANGED -> onWatchWearingChanged(context, intent)
             BridgeActions.WATCH_THEATER_MODE -> onWatchTheaterMode(context, intent)
             BridgeActions.WIFI_SYNC_RESULT -> onWifiSyncResult(intent)
+            LiveBridgeContract.ACTION_LIVE_BRIDGE_STATUS -> onLiveBridgeStatus(intent)
+            MediaBridgeContract.ACTION_CAMERA_COMMAND -> onCameraCommand(intent)
+            MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED -> onRecorderFileReceived(intent)
             Intent.ACTION_SCREEN_ON -> onScreenInteractiveChanged(screenOn = true)
             Intent.ACTION_SCREEN_OFF -> onScreenInteractiveChanged(screenOn = false)
         }
@@ -361,6 +373,74 @@ class BridgeEventProcessor(
         if (configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
             eventLogStore.add(
                 message = detail,
+                direction = SyncDirection.PHONE_TO_WATCH,
+                time = time,
+            )
+        }
+    }
+
+    /** Routes an incoming Watch Camera Controller command to [CameraBridgeController]. */
+    fun onCameraCommand(intent: Intent) {
+        val config = configRepository.currentSyncConfig()
+        if (!config.cameraControllerEnabled) return
+        val command = intent.getStringExtra(MediaBridgeContract.EXTRA_COMMAND)?.trim().orEmpty()
+        if (command.isEmpty()) return
+        val value = intent.getStringExtra(MediaBridgeContract.EXTRA_VALUE).orEmpty()
+        val pluginPackage = intent.getStringExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE).orEmpty()
+
+        cameraBridgeController?.handleCameraCommand(command, value, pluginPackage)
+        if (config.reportEvents) {
+            val detail = if (value.isBlank()) {
+                "手表相机指令：$command"
+            } else {
+                "手表相机指令：$command ($value)"
+            }
+            eventLogStore.add(
+                message = detail,
+                direction = SyncDirection.WATCH_TO_PHONE,
+            )
+        }
+    }
+
+    /** Routes a received Watch Voice Recorder file notification to [VoiceRecorderBridge]. */
+    fun onRecorderFileReceived(intent: Intent) {
+        val config = configRepository.currentSyncConfig()
+        if (!config.voiceRecorderEnhanceEnabled && !config.voiceRecorderMiImport) return
+        val sourcePath = intent.getStringExtra(MediaBridgeContract.EXTRA_SOURCE_PATH)?.trim().orEmpty()
+        val fileName = intent.getStringExtra(MediaBridgeContract.EXTRA_FILE_NAME)?.trim().orEmpty()
+        if (sourcePath.isEmpty() || fileName.isEmpty()) return
+
+        voiceRecorderBridge?.handleReceivedRecording(
+            sourcePath = sourcePath,
+            fileName = fileName,
+            importToMi = config.voiceRecorderMiImport,
+        )
+        if (config.reportEvents) {
+            val suffix = if (config.voiceRecorderMiImport) "，已触发导入小米录音机" else ""
+            eventLogStore.add(
+                message = "收到手表录音：$fileName$suffix",
+                direction = SyncDirection.WATCH_TO_PHONE,
+            )
+        }
+    }
+
+    private fun onLiveBridgeStatus(intent: Intent) {
+        val time = intent.getLongExtra(LiveBridgeContract.EXTRA_TIMESTAMP_MS, System.currentTimeMillis())
+        val capability = LiveBridgeCapability.fromName(
+            intent.getStringExtra(LiveBridgeContract.EXTRA_CAPABILITY),
+        )
+        val nodeId = intent.getStringExtra(LiveBridgeContract.EXTRA_NODE_ID)
+        val detail = intent.getStringExtra(LiveBridgeContract.EXTRA_DETAIL)
+        val delivered = intent.getBooleanExtra(LiveBridgeContract.EXTRA_DELIVERED, false)
+
+        liveUpdatesStore?.updateCapability(
+            capability = capability,
+            nodeId = nodeId,
+            detail = detail,
+        )
+        if (delivered && configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
+            eventLogStore.add(
+                message = "实况桥接：$detail",
                 direction = SyncDirection.PHONE_TO_WATCH,
                 time = time,
             )

@@ -87,6 +87,20 @@ data class SyncConfig(
     val wearingAutoMutePhone: Boolean = false,
     /** Enable Root-driven Wi-Fi password sync to Galaxy Watch. */
     val wifiConfigSyncEnabled: Boolean = true,
+    /** Sync Xiaomi DeskClock timers with Galaxy Watch native Timer app. */
+    val timerSyncEnabled: Boolean = true,
+    /** Sync Xiaomi DeskClock world clock cities with Galaxy Watch World Clock. */
+    val worldClockSyncEnabled: Boolean = true,
+    /** Unlock Samsung calendar enhancement features (China holidays, incremental & cross-profile sync). */
+    val calendarEnhanceEnabled: Boolean = true,
+    /** Unlock Wi-Fi Direct high-speed transfer for Watch Voice Recorder and suppress VoiceNote update prompt. */
+    val voiceRecorderEnhanceEnabled: Boolean = true,
+    /** Automatically import received Watch recordings into Xiaomi Sound Recorder directory. */
+    val voiceRecorderMiImport: Boolean = true,
+    /** Opt-in Watch Camera Controller Tier A bridge for Xiaomi Camera. */
+    val cameraControllerEnabled: Boolean = false,
+    /** Bridge Xiaomi HyperOS Focus Notifications / Live Updates to Galaxy Watch Now Bar. */
+    val liveUpdatesBridgeEnabled: Boolean = true,
 ) {
     /** True when at least one watch -> phone channel is enabled. */
     val anyWatchToPhone: Boolean
@@ -149,6 +163,13 @@ data class SyncConfig(
         .putBoolean(KEY_THEATER_MODE_SYNC, theaterModeSync)
         .putBoolean(KEY_WEARING_AUTO_MUTE_PHONE, wearingAutoMutePhone)
         .putBoolean(KEY_WIFI_CONFIG_SYNC_ENABLED, wifiConfigSyncEnabled)
+        .putBoolean(KEY_TIMER_SYNC_ENABLED, timerSyncEnabled)
+        .putBoolean(KEY_WORLD_CLOCK_SYNC_ENABLED, worldClockSyncEnabled)
+        .putBoolean(KEY_CALENDAR_ENHANCE_ENABLED, calendarEnhanceEnabled)
+        .putBoolean(KEY_VOICE_RECORDER_ENHANCE_ENABLED, voiceRecorderEnhanceEnabled)
+        .putBoolean(KEY_VOICE_RECORDER_MI_IMPORT, voiceRecorderMiImport)
+        .putBoolean(KEY_CAMERA_CONTROLLER_ENABLED, cameraControllerEnabled)
+        .putBoolean(KEY_LIVE_UPDATES_BRIDGE_ENABLED, liveUpdatesBridgeEnabled)
 
     companion object {
         const val PREFS_NAME = "config"
@@ -185,6 +206,13 @@ data class SyncConfig(
         const val KEY_THEATER_MODE_SYNC = "theater_mode_sync"
         const val KEY_WEARING_AUTO_MUTE_PHONE = "wearing_auto_mute_phone"
         const val KEY_WIFI_CONFIG_SYNC_ENABLED = "wifi_config_sync_enabled"
+        const val KEY_TIMER_SYNC_ENABLED = "timer_sync_enabled"
+        const val KEY_WORLD_CLOCK_SYNC_ENABLED = "world_clock_sync_enabled"
+        const val KEY_CALENDAR_ENHANCE_ENABLED = "calendar_enhance_enabled"
+        const val KEY_VOICE_RECORDER_ENHANCE_ENABLED = "voice_recorder_enhance_enabled"
+        const val KEY_VOICE_RECORDER_MI_IMPORT = "voice_recorder_mi_import"
+        const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
+        const val KEY_LIVE_UPDATES_BRIDGE_ENABLED = "live_updates_bridge_enabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
 
@@ -288,6 +316,31 @@ data class SyncConfig(
             wifiConfigSyncEnabled = prefs.getBoolean(
                 KEY_WIFI_CONFIG_SYNC_ENABLED,
                 DEFAULT.wifiConfigSyncEnabled,
+            ),
+            timerSyncEnabled = prefs.getBoolean(KEY_TIMER_SYNC_ENABLED, DEFAULT.timerSyncEnabled),
+            worldClockSyncEnabled = prefs.getBoolean(
+                KEY_WORLD_CLOCK_SYNC_ENABLED,
+                DEFAULT.worldClockSyncEnabled,
+            ),
+            calendarEnhanceEnabled = prefs.getBoolean(
+                KEY_CALENDAR_ENHANCE_ENABLED,
+                DEFAULT.calendarEnhanceEnabled,
+            ),
+            voiceRecorderEnhanceEnabled = prefs.getBoolean(
+                KEY_VOICE_RECORDER_ENHANCE_ENABLED,
+                DEFAULT.voiceRecorderEnhanceEnabled,
+            ),
+            voiceRecorderMiImport = prefs.getBoolean(
+                KEY_VOICE_RECORDER_MI_IMPORT,
+                DEFAULT.voiceRecorderMiImport,
+            ),
+            cameraControllerEnabled = prefs.getBoolean(
+                KEY_CAMERA_CONTROLLER_ENABLED,
+                DEFAULT.cameraControllerEnabled,
+            ),
+            liveUpdatesBridgeEnabled = prefs.getBoolean(
+                KEY_LIVE_UPDATES_BRIDGE_ENABLED,
+                DEFAULT.liveUpdatesBridgeEnabled,
             ),
         )
     }

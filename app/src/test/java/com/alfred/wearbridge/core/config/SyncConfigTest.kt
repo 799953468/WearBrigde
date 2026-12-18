@@ -50,13 +50,27 @@ class SyncConfigTest {
             theaterModeSync = false,
             wearingAutoMutePhone = true,
             wifiConfigSyncEnabled = false,
+            timerSyncEnabled = false,
+            worldClockSyncEnabled = false,
+            calendarEnhanceEnabled = false,
+            voiceRecorderEnhanceEnabled = false,
+            voiceRecorderMiImport = false,
+            cameraControllerEnabled = true,
+            liveUpdatesBridgeEnabled = false,
         )
         val prefs = FakePrefs()
         config.writeTo(prefs.edit()).apply()
         assertEquals(config, SyncConfig.from(prefs))
-        // Verify exact coordinated remote pref keys used by unlocks-dev.
+        // Verify exact coordinated remote pref keys used by Wave 1 & Wave 2 hooks.
         assertTrue(prefs.getBoolean("unlock_shm_age_gate", false))
         assertFalse(prefs.getBoolean("unlock_shealth_advanced", true))
+        assertFalse(prefs.getBoolean("timer_sync_enabled", true))
+        assertFalse(prefs.getBoolean("world_clock_sync_enabled", true))
+        assertFalse(prefs.getBoolean("calendar_enhance_enabled", true))
+        assertFalse(prefs.getBoolean("voice_recorder_enhance_enabled", true))
+        assertFalse(prefs.getBoolean("voice_recorder_mi_import", true))
+        assertTrue(prefs.getBoolean("camera_controller_enabled", false))
+        assertFalse(prefs.getBoolean("live_updates_bridge_enabled", true))
     }
 
     @Test
@@ -149,6 +163,13 @@ class SyncConfigTest {
         assertTrue(defaults.suppressWindowMs in SyncConfig.SUPPRESS_WINDOW_CHOICES)
         assertTrue(defaults.healthAutoSync)
         assertEquals(60, defaults.healthSyncIntervalMin)
+        assertTrue(defaults.timerSyncEnabled)
+        assertTrue(defaults.worldClockSyncEnabled)
+        assertTrue(defaults.calendarEnhanceEnabled)
+        assertTrue(defaults.voiceRecorderEnhanceEnabled)
+        assertTrue(defaults.voiceRecorderMiImport)
+        assertFalse(defaults.cameraControllerEnabled)
+        assertTrue(defaults.liveUpdatesBridgeEnabled)
         val intervalMinutes = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.map { it.first }
         assertEquals(listOf(0, 30, 60, 120, 360), intervalMinutes)
         assertTrue(defaults.healthSyncIntervalMin in intervalMinutes)

@@ -5,10 +5,17 @@ import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
 import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
+import com.alfred.wearbridge.hook.camera.WatchCameraControllerHook
+import com.alfred.wearbridge.hook.clock.DeskClockTimerHook
+import com.alfred.wearbridge.hook.clock.WatchCalendarHook
+import com.alfred.wearbridge.hook.clock.WatchTimerHook
+import com.alfred.wearbridge.hook.clock.WatchWorldClockHook
 import com.alfred.wearbridge.hook.dnd.ReverseDndHook
 import com.alfred.wearbridge.hook.dnd.SleepSignalHook
 import com.alfred.wearbridge.hook.health.MiHealthSinkHook
 import com.alfred.wearbridge.hook.health.SHealthDumpHook
+import com.alfred.wearbridge.hook.live.WatchNowBarHook
+import com.alfred.wearbridge.hook.recorder.WatchVoiceRecorderHook
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -56,12 +63,19 @@ class HookEntry : XposedModule() {
                     if (PackageNames.isWatchPlugin(param.packageName)) {
                         safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
                         safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
+                        safely("watch timer") { WatchTimerHook.install(target) }
+                        safely("watch world clock") { WatchWorldClockHook.install(target) }
+                        safely("watch calendar") { WatchCalendarHook.install(target) }
+                        safely("watch voice recorder") { WatchVoiceRecorderHook.install(target) }
+                        safely("watch camera controller") { WatchCameraControllerHook.install(target) }
+                        safely("watch now bar") { WatchNowBarHook.install(target) }
                     }
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }
             }
             PackageNames.DESKCLOCK -> {
                 safely("DeskClock alarm early") { DeskClockAlarmHook.installEarly(target) }
+                safely("DeskClock timer") { DeskClockTimerHook.install(target) }
                 afterAppCreate(target) { app -> DeskClockAlarmHook.install(target, app) }
             }
             // Must cover every host process, so do not gate on isFirstPackage.
