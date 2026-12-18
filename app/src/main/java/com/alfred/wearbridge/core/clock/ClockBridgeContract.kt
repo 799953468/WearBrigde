@@ -19,6 +19,9 @@ object ClockBridgeContract {
     const val METHOD_PREFIX = "__wearbridge_clock_"
     const val METHOD_TIMER_DISMISS = "${METHOD_PREFIX}timer_dismiss__"
     const val METHOD_TIMER_RESTART = "${METHOD_PREFIX}timer_restart__"
+    const val METHOD_TIMER_PAUSE = "${METHOD_PREFIX}timer_pause__"
+    const val METHOD_TIMER_RESUME = "${METHOD_PREFIX}timer_resume__"
+    const val METHOD_TIMER_CANCEL = "${METHOD_PREFIX}timer_cancel__"
     const val METHOD_TIMER_STATE = "${METHOD_PREFIX}timer_state__"
     const val METHOD_WORLDCLOCK_LIST = "${METHOD_PREFIX}worldclock_list__"
 
@@ -27,10 +30,14 @@ object ClockBridgeContract {
     const val KEY_WORLD_CLOCK_SYNC_ENABLED = "world_clock_sync_enabled"
     const val KEY_CALENDAR_ENHANCE_ENABLED = "calendar_enhance_enabled"
 
-    /** DeskClock -> Watch plugin broadcasts for timer alert lifecycle. */
+    /** DeskClock -> Watch plugin broadcasts for timer lifecycle and alert sync. */
+    const val ACTION_TIMER_STATE_CHANGED = "${PackageNames.MODULE}.ACTION_TIMER_STATE_CHANGED"
     const val ACTION_TIMER_ALERT_STARTED = "${PackageNames.MODULE}.ACTION_TIMER_ALERT_STARTED"
     const val ACTION_TIMER_ALERT_STOPPED = "${PackageNames.MODULE}.ACTION_TIMER_ALERT_STOPPED"
     const val ACTION_TIMER_ALERT_MUTED = "${PackageNames.MODULE}.ACTION_TIMER_ALERT_MUTED"
+
+    /** Watch notification action -> Watch plugin internal broadcast for remote timer controls. */
+    const val ACTION_WATCH_TIMER_CONTROL = "${PackageNames.MODULE}.ACTION_WATCH_TIMER_CONTROL"
 
     /** DeskClock / companion -> Watch plugin broadcasts for world clock city sync. */
     const val ACTION_WORLDCLOCK_LIST_CHANGED = "${PackageNames.MODULE}.ACTION_WORLDCLOCK_LIST_CHANGED"
@@ -43,6 +50,18 @@ object ClockBridgeContract {
     const val EXTRA_REASON = "reason"
     const val EXTRA_OK = "ok"
     const val EXTRA_ERROR = "error"
+    const val EXTRA_TIMER_CONTROL_CMD = "timer_control_cmd"
+
+    const val CMD_TIMER_PAUSE = "pause"
+    const val CMD_TIMER_RESUME = "resume"
+    const val CMD_TIMER_CANCEL = "cancel"
+
+    /**
+     * Marker extra attached to live countdown notifications posted by `WatchTimerHook`.
+     * Allows `:persist` bridge hooks to pass them through when `timer_sync_enabled` is on,
+     * even if the general HyperOS `live_updates_bridge_enabled` switch is off.
+     */
+    const val EXTRA_WEARBRIDGE_TIMER_LIVE = "wearbridge.timer_live.bridged"
 
     /**
      * Spoofed Samsung Clock versionCode for WorldClock `ClockPackageInfo`.

@@ -1,16 +1,26 @@
 package com.alfred.wearbridge.hook.clock
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import com.alfred.wearbridge.core.clock.BridgeTimerState
 import com.alfred.wearbridge.core.clock.ClockBridgeContract
+import com.alfred.wearbridge.core.clock.TimerLiveCardSpec
 import com.alfred.wearbridge.core.clock.TimerProtocolCodec
 import com.alfred.wearbridge.core.clock.WatchTimerCommand
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.core.live.LiveBridgeContract
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -48,9 +58,23 @@ internal object WatchTimerHook {
         "$TIMER_DATA_LAYER_UTIL_CLASS\$Companion"
 
     private const val ACTION_DESKCLOCK_TIMER_DISMISS = "action.timer_dismiss"
+    private const val ACTION_DESKCLOCK_PROVIDER_PAUSE = "provider.timer_pause"
+    private const val ACTION_DESKCLOCK_PROVIDER_RESUME = "provider.timer_resume"
+    private const val ACTION_DESKCLOCK_PROVIDER_CANCEL = "provider.timer_cancel"
+
+    private const val CHANNEL_TIMER_LIVE = "wearbridge_timer_live"
+    private const val TIMER_LIVE_NOTIF_ID = 51_990
+    private const val REQ_CODE_PAUSE = 51_991
+    private const val REQ_CODE_RESUME = 51_992
+    private const val REQ_CODE_CANCEL = 51_993
+
+    /** Standard WearableExtender action flags: availableOffline (1) | hintDisplayActionInline (4). */
+    private const val WEARABLE_EXTENDER_KEY = "android.wearable.EXTENSIONS"
+    private const val WEARABLE_ACTION_FLAGS_INLINE = 1 or 4
 
     private val earlyInstalled = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
+    private val liveCardActive = AtomicBoolean(false)
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "WearBridge-WatchTimer").apply { isDaemon = true }
@@ -209,16 +233,28 @@ internal object WatchTimerHook {
     private fun registerBridgeReceiver(app: Application, cl: ClassLoader) {
         if (!receiverRegistered.compareAndSet(false, true)) return
         val filter = IntentFilter().apply {
+            addAction(ClockBridgeContract.ACTION_TIMER_STATE_CHANGED)
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_STARTED)
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED)
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_MUTED)
+            addAction(ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 val ctx = context?.applicationContext ?: app
-                if (!isEnabled) return
+                if (!isEnabled) {
+                    if (action == ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ||
+                        action == ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED
+                    ) {
+                        cancelLiveTimerNotification(ctx)
+                    }
+                    return
+                }
                 when (action) {
+                    ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ->
+                        onDeskClockTimerStateChanged(ctx, intent, goAsync())
+
                     ClockBridgeContract.ACTION_TIMER_ALERT_STARTED ->
                         onDeskClockTimerStarted(ctx, cl, intent, goAsync())
 
@@ -227,6 +263,9 @@ internal object WatchTimerHook {
 
                     ClockBridgeContract.ACTION_TIMER_ALERT_MUTED ->
                         onDeskClockTimerMuted(ctx, cl, intent, goAsync())
+
+                    ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL ->
+                        onWatchTimerControl(ctx, intent, goAsync())
                 }
             }
         }
@@ -234,6 +273,251 @@ internal object WatchTimerHook {
             app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             HookLog.i("watch timer bridge receiver registered")
         }
+    }
+
+    private fun onDeskClockTimerStateChanged(
+        context: Context,
+        intent: Intent,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        val state = TimerProtocolCodec.decodeTimerState(
+            intent.getStringExtra(ClockBridgeContract.EXTRA_TIMER_JSON),
+        ) ?: run {
+            HookLog.e("onDeskClockTimerStateChanged ignored: missing or invalid timer_json")
+            ignoreErrors { pendingResult.finish() }
+            return
+        }
+        val reason = intent.getStringExtra(ClockBridgeContract.EXTRA_REASON).orEmpty()
+        ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "sync live timer card to watch") {
+            val spec = TimerProtocolCodec.buildLiveCardSpec(state)
+            if (spec == null) {
+                val wasActive = cancelLiveTimerNotification(context)
+                HookLog.i("watch live timer card cleared reason=$reason state=${state.state} wasActive=$wasActive")
+                if (wasActive && state.state == BridgeTimerState.STATE_STOP) {
+                    BridgeEmitter.sendStatus(
+                        context,
+                        StatusKind.ALARM_PHONE_TO_WATCH,
+                        "手机倒计时已取消，已清除手表实时卡片",
+                    )
+                }
+                return@dispatchBroadcastAsync
+            }
+
+            val posted = postLiveTimerNotification(context, spec)
+            HookLog.i(
+                "watch live timer card posted=$posted reason=$reason state=${state.state} " +
+                    "title='${spec.title}' text='${spec.text}' whenMs=${spec.whenMs}",
+            )
+            if (posted) {
+                val statusMsg = when (state.state) {
+                    BridgeTimerState.STATE_RUNNING -> {
+                        val dur = TimerProtocolCodec.formatDurationLabel(
+                            state.durationMs.takeIf { it > 0L } ?: state.remainMs,
+                        )
+                        "手机倒计时启动（$dur），已同步实时卡片到手表"
+                    }
+                    BridgeTimerState.STATE_PAUSE -> {
+                        val rem = TimerProtocolCodec.formatDurationLabel(state.remainMs)
+                        "手机倒计时已暂停（剩余 $rem），已更新手表卡片"
+                    }
+                    else -> null
+                }
+                if (statusMsg != null) {
+                    BridgeEmitter.sendStatus(context, StatusKind.ALARM_PHONE_TO_WATCH, statusMsg)
+                }
+            }
+        }
+    }
+
+    private fun onWatchTimerControl(
+        context: Context,
+        intent: Intent,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        val cmd = intent.getStringExtra(ClockBridgeContract.EXTRA_TIMER_CONTROL_CMD).orEmpty()
+        ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "watch remote timer control ($cmd)") {
+            val (ipcMethod, fallbackAction, statusLabel) = when (cmd) {
+                ClockBridgeContract.CMD_TIMER_PAUSE -> Triple(
+                    ClockBridgeContract.METHOD_TIMER_PAUSE,
+                    ACTION_DESKCLOCK_PROVIDER_PAUSE,
+                    "手表已暂停手机倒计时",
+                )
+                ClockBridgeContract.CMD_TIMER_RESUME -> Triple(
+                    ClockBridgeContract.METHOD_TIMER_RESUME,
+                    ACTION_DESKCLOCK_PROVIDER_RESUME,
+                    "手表已继续手机倒计时",
+                )
+                ClockBridgeContract.CMD_TIMER_CANCEL -> Triple(
+                    ClockBridgeContract.METHOD_TIMER_CANCEL,
+                    ACTION_DESKCLOCK_PROVIDER_CANCEL,
+                    "手表已取消手机倒计时",
+                )
+                else -> {
+                    HookLog.e("unknown watch timer control command: '$cmd'")
+                    return@dispatchBroadcastAsync
+                }
+            }
+
+            val response = ClockHookSupport.callDeskClockBridge(
+                context = context,
+                method = ipcMethod,
+            )
+            var ok = response?.getBoolean(ClockBridgeContract.EXTRA_OK, false) == true
+            if (!ok) {
+                safely("fallback broadcast DeskClock timer control $cmd") {
+                    context.sendBroadcast(
+                        Intent(fallbackAction).setPackage(PackageNames.DESKCLOCK),
+                    )
+                    ok = true
+                }
+            }
+            if (cmd == ClockBridgeContract.CMD_TIMER_CANCEL) {
+                cancelLiveTimerNotification(context)
+            }
+            HookLog.i("watch timer control cmd=$cmd ok=$ok")
+            if (ok) {
+                BridgeEmitter.sendStatus(
+                    context,
+                    StatusKind.ALARM_WATCH_TO_PHONE,
+                    statusLabel,
+                )
+            }
+        }
+    }
+
+    private fun postLiveTimerNotification(context: Context, spec: TimerLiveCardSpec): Boolean {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        ensureTimerLiveChannel(nm)
+
+        val iconRes = context.applicationInfo.icon.takeIf { it != 0 }
+            ?: android.R.drawable.ic_lock_idle_alarm
+
+        val extras = Bundle().apply {
+            putBoolean(LiveBridgeContract.EXTRA_WEARBRIDGE_LIVE_BRIDGE, true)
+            putBoolean(ClockBridgeContract.EXTRA_WEARBRIDGE_TIMER_LIVE, true)
+            putString(LiveBridgeContract.EXTRA_LIVE_KEY, "wearbridge_timer_live")
+            putString(LiveBridgeContract.EXTRA_SOURCE_PACKAGE, PackageNames.DESKCLOCK)
+            putString(LiveBridgeContract.EXTRA_CATEGORY, "TIMER")
+            if (Build.VERSION.SDK_INT >= 36) {
+                putBoolean(LiveBridgeContract.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            }
+        }
+
+        val builder = Notification.Builder(context, CHANNEL_TIMER_LIVE)
+            .setSmallIcon(iconRes)
+            .setContentTitle(spec.title)
+            .setContentText(spec.text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .addExtras(extras)
+            .addAction(
+                buildControlAction(
+                    context = context,
+                    cmd = spec.primaryActionCmd,
+                    title = spec.primaryActionTitle,
+                    requestCode = if (spec.isPaused) REQ_CODE_RESUME else REQ_CODE_PAUSE,
+                    iconRes = if (spec.isPaused) {
+                        android.R.drawable.ic_media_play
+                    } else {
+                        android.R.drawable.ic_media_pause
+                    },
+                ),
+            )
+            .addAction(
+                buildControlAction(
+                    context = context,
+                    cmd = spec.secondaryActionCmd,
+                    title = spec.secondaryActionTitle,
+                    requestCode = REQ_CODE_CANCEL,
+                    iconRes = android.R.drawable.ic_menu_close_clear_cancel,
+                ),
+            )
+
+        if (spec.showChronometer && spec.whenMs > 0L) {
+            builder.setWhen(spec.whenMs)
+            builder.setShowWhen(true)
+            builder.setUsesChronometer(true)
+            builder.setChronometerCountDown(spec.chronometerCountDown)
+        } else {
+            builder.setShowWhen(false)
+            builder.setUsesChronometer(false)
+            builder.setChronometerCountDown(false)
+        }
+
+        if (Build.VERSION.SDK_INT >= 36 && spec.shortCriticalText.isNotBlank()) {
+            runOrNull {
+                val method = Notification.Builder::class.java
+                    .getMethod("setShortCriticalText", String::class.java)
+                method.invoke(builder, spec.shortCriticalText)
+            }
+        }
+
+        return try {
+            nm.notify(LiveBridgeContract.LIVE_NOTIFICATION_TAG, TIMER_LIVE_NOTIF_ID, builder.build())
+            liveCardActive.set(true)
+            true
+        } catch (t: Throwable) {
+            HookLog.e("post live timer notification failed", t)
+            false
+        }
+    }
+
+    private fun buildControlAction(
+        context: Context,
+        cmd: String,
+        title: String,
+        requestCode: Int,
+        iconRes: Int,
+    ): Notification.Action {
+        val intent = Intent(ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL).apply {
+            setPackage(context.packageName)
+            putExtra(ClockBridgeContract.EXTRA_TIMER_CONTROL_CMD, cmd)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val wearableExtras = Bundle().apply {
+            putBundle(
+                WEARABLE_EXTENDER_KEY,
+                Bundle().apply {
+                    putInt("flags", WEARABLE_ACTION_FLAGS_INLINE)
+                },
+            )
+        }
+        return Notification.Action.Builder(
+            Icon.createWithResource(context, iconRes),
+            title,
+            pi,
+        ).addExtras(wearableExtras).build()
+    }
+
+    private fun cancelLiveTimerNotification(context: Context): Boolean {
+        val wasActive = liveCardActive.getAndSet(false)
+        runOrNull {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm?.cancel(LiveBridgeContract.LIVE_NOTIFICATION_TAG, TIMER_LIVE_NOTIF_ID)
+        }
+        return wasActive
+    }
+
+    private fun ensureTimerLiveChannel(nm: NotificationManager) {
+        if (nm.getNotificationChannel(CHANNEL_TIMER_LIVE) != null) return
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_TIMER_LIVE,
+                "WearBridge 实时倒计时同步",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "小米时钟启动倒计时后同步到手表显示实时倒计时卡片与快捷控制"
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
     }
 
     private fun onDeskClockTimerStarted(
@@ -250,6 +534,8 @@ internal object WatchTimerHook {
             return
         }
         ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "push timer started to watch") {
+            // Clear the running countdown card so it never competes with the native ringing screen.
+            cancelLiveTimerNotification(context)
             val payload = TimerProtocolCodec.toSamsungTimerStartedJson(alert)
             val durationText = TimerProtocolCodec.formatDurationLabel(alert.inputTimerMillis)
             val statusReported = AtomicBoolean(false)
@@ -284,6 +570,7 @@ internal object WatchTimerHook {
     ) {
         val reason = intent.getStringExtra(ClockBridgeContract.EXTRA_REASON).orEmpty()
         ClockHookSupport.dispatchBroadcastAsync(worker, pendingResult, "push timer stopped to watch") {
+            cancelLiveTimerNotification(context)
             val statusReported = AtomicBoolean(false)
             val invoked = invokeTimerDataLayer(
                 context = context,

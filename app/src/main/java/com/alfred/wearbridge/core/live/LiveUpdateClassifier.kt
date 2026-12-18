@@ -14,6 +14,9 @@ object LiveUpdateClassifier {
     /** Xiaomi DeskClock `AlarmHelper.TIMER_ALARM_ID` used for foreground ringing timer alerts. */
     const val DESKCLOCK_TIMER_ALERT_NOTIFICATION_ID = -2
 
+    /** Xiaomi DeskClock `TimerService` notification id used for running/paused countdown cards. */
+    const val DESKCLOCK_TIMER_RUNNING_NOTIFICATION_ID = -4
+
     /** Packages that MUST NEVER be bridged back to the watch (prevents infinite notification loops). */
     private val IGNORED_PACKAGES: Set<String> = buildSet {
         add(PackageNames.MODULE)
@@ -97,10 +100,10 @@ object LiveUpdateClassifier {
      * Classifies [input] and extracts a normalized [LiveUpdatePayload], or returns `null` if the
      * notification is not an eligible live update / HyperOS Focus card.
      *
-     * When [timerSyncEnabled] is `true`, Xiaomi DeskClock's foreground timer expiry alert
-     * (`id == -2` / `"00:00"` / timer-finished Focus alert) is excluded so it does not compete as
-     * a plain notification with Samsung's native `/c_timer/started` watch ringing UI, while active
-     * countdown Focus notifications (`id == -4`) remain eligible.
+     * When [timerSyncEnabled] is `true`, Xiaomi DeskClock's timer notifications (both running/paused
+     * countdown cards `id == -4` and foreground expiry alerts `id == -2`) are excluded here because
+     * `DeskClockTimerHook` + `WatchTimerHook` directly bridge the full timer lifecycle with
+     * pause/resume/cancel watch actions and native `/c_timer/started` expiry ringing.
      */
     fun classify(
         input: RawNotificationInput,
@@ -110,7 +113,7 @@ object LiveUpdateClassifier {
         if (isLoopbackOrExcluded(input)) return null
 
         val focusFields = parseMiuiFocusParam(input.miuiFocusParamJson)
-        if (timerSyncEnabled && isDeskClockTimerExpiryAlert(input, focusFields)) {
+        if (timerSyncEnabled && isDeskClockManagedTimerNotification(input, focusFields)) {
             return null
         }
         val isHyperOsFocus = input.miuiFocusEnable ||
@@ -319,13 +322,15 @@ object LiveUpdateClassifier {
         }
     }
 
-    private fun isDeskClockTimerExpiryAlert(
+    private fun isDeskClockManagedTimerNotification(
         input: RawNotificationInput,
         focusFields: MiuiFocusFields,
     ): Boolean {
         if (input.packageName != PackageNames.DESKCLOCK) return false
         if (input.id == DESKCLOCK_TIMER_ALERT_NOTIFICATION_ID) return true
-        if (input.showChronometer) return false
+        if (input.id == DESKCLOCK_TIMER_RUNNING_NOTIFICATION_ID) return true
+        if (input.showChronometer && input.chronometerCountDown) return true
+        if (focusFields.business.equals("countdown", ignoreCase = true)) return true
         val focusTitle = focusFields.title?.trim()
         val notifTitle = input.title?.trim()
         if (focusTitle == "00:00" || notifTitle == "00:00") return true

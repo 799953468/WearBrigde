@@ -24,6 +24,9 @@ class ClockHookReflectionTest {
     fun bridgeMethodPrefixes_doNotCollideWithAlarmBridgeContract() {
         assertFalse(ClockBridgeContract.METHOD_TIMER_DISMISS.startsWith(AlarmBridgeContract.METHOD_PREFIX))
         assertFalse(ClockBridgeContract.METHOD_TIMER_RESTART.startsWith(AlarmBridgeContract.METHOD_PREFIX))
+        assertFalse(ClockBridgeContract.METHOD_TIMER_PAUSE.startsWith(AlarmBridgeContract.METHOD_PREFIX))
+        assertFalse(ClockBridgeContract.METHOD_TIMER_RESUME.startsWith(AlarmBridgeContract.METHOD_PREFIX))
+        assertFalse(ClockBridgeContract.METHOD_TIMER_CANCEL.startsWith(AlarmBridgeContract.METHOD_PREFIX))
         assertFalse(ClockBridgeContract.METHOD_TIMER_STATE.startsWith(AlarmBridgeContract.METHOD_PREFIX))
         assertFalse(ClockBridgeContract.METHOD_WORLDCLOCK_LIST.startsWith(AlarmBridgeContract.METHOD_PREFIX))
         assertEquals(AlarmBridgeContract.DESKCLOCK_BRIDGE_URI, ClockBridgeContract.DESKCLOCK_BRIDGE_URI)

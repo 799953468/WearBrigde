@@ -41,6 +41,24 @@ enum class WatchTimerCommand {
 }
 
 /**
+ * Pure-JVM presentation model for a live countdown notification bridged to the watch
+ * immediately when a phone timer starts or pauses.
+ */
+data class TimerLiveCardSpec(
+    val title: String,
+    val text: String,
+    val shortCriticalText: String,
+    val showChronometer: Boolean,
+    val chronometerCountDown: Boolean,
+    val whenMs: Long,
+    val isPaused: Boolean,
+    val primaryActionCmd: String,
+    val primaryActionTitle: String,
+    val secondaryActionCmd: String,
+    val secondaryActionTitle: String,
+)
+
+/**
  * Pure-JVM codec and protocol mapper between Xiaomi DeskClock timers and Samsung Watch
  * `TimerDataLayerUtil` / `TimerSyncService` payloads.
  */
@@ -157,6 +175,67 @@ object TimerProtocolCodec {
             String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
         } else {
             String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
+    }
+
+    /**
+     * Builds the watch live countdown card spec for [state], or returns `null` when [state]
+     * represents a stopped/finished timer whose live card should be removed.
+     */
+    fun buildLiveCardSpec(
+        state: BridgeTimerState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): TimerLiveCardSpec? {
+        val cleanLabel = state.label.trim()
+        val title = cleanLabel.ifEmpty { "倒计时" }
+        return when (state.state) {
+            BridgeTimerState.STATE_RUNNING -> {
+                val effectiveEndMs = when {
+                    state.endTimeMs > nowMs -> state.endTimeMs
+                    state.remainMs > 0L -> nowMs + state.remainMs
+                    state.durationMs > 0L -> nowMs + state.durationMs
+                    else -> return null
+                }
+                val totalMs = state.durationMs.takeIf { it > 0L }
+                    ?: (effectiveEndMs - nowMs).coerceAtLeast(0L)
+                val totalLabel = formatDurationLabel(totalMs)
+                TimerLiveCardSpec(
+                    title = title,
+                    text = "计时中 · 共 $totalLabel",
+                    shortCriticalText = cleanLabel.ifEmpty { totalLabel },
+                    showChronometer = true,
+                    chronometerCountDown = true,
+                    whenMs = effectiveEndMs,
+                    isPaused = false,
+                    primaryActionCmd = ClockBridgeContract.CMD_TIMER_PAUSE,
+                    primaryActionTitle = "暂停",
+                    secondaryActionCmd = ClockBridgeContract.CMD_TIMER_CANCEL,
+                    secondaryActionTitle = "取消",
+                )
+            }
+
+            BridgeTimerState.STATE_PAUSE -> {
+                val remainMs = state.remainMs.coerceAtLeast(0L)
+                val remainLabel = formatDurationLabel(remainMs)
+                val totalPart = state.durationMs.takeIf { it > 0L }?.let {
+                    " / ${formatDurationLabel(it)}"
+                }.orEmpty()
+                TimerLiveCardSpec(
+                    title = title,
+                    text = "已暂停 · 剩余 $remainLabel$totalPart",
+                    shortCriticalText = "暂停 $remainLabel",
+                    showChronometer = false,
+                    chronometerCountDown = false,
+                    whenMs = 0L,
+                    isPaused = true,
+                    primaryActionCmd = ClockBridgeContract.CMD_TIMER_RESUME,
+                    primaryActionTitle = "继续",
+                    secondaryActionCmd = ClockBridgeContract.CMD_TIMER_CANCEL,
+                    secondaryActionTitle = "取消",
+                )
+            }
+
+            else -> null
         }
     }
 }

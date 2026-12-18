@@ -115,4 +115,84 @@ class TimerProtocolCodecTest {
         assertEquals(1_766_055_000_000L, (parsed["currentTime"] as Number).toLong())
         assertEquals(1, (parsed["completedTimers"] as Number).toInt())
     }
+
+    @Test
+    fun buildLiveCardSpec_formatsRunningPausedAndStoppedStates() {
+        val nowMs = 1_766_055_000_000L
+
+        val running = TimerProtocolCodec.buildLiveCardSpec(
+            BridgeTimerState(
+                state = BridgeTimerState.STATE_RUNNING,
+                durationMs = 300_000L,
+                remainMs = 299_500L,
+                endTimeMs = nowMs + 299_500L,
+                label = "煮面",
+            ),
+            nowMs = nowMs,
+        )
+        assertNotNull(running)
+        assertEquals("煮面", running!!.title)
+        assertEquals("计时中 · 共 05:00", running.text)
+        assertEquals("煮面", running.shortCriticalText)
+        assertEquals(true, running.showChronometer)
+        assertEquals(true, running.chronometerCountDown)
+        assertEquals(nowMs + 299_500L, running.whenMs)
+        assertEquals(false, running.isPaused)
+        assertEquals(ClockBridgeContract.CMD_TIMER_PAUSE, running.primaryActionCmd)
+        assertEquals("暂停", running.primaryActionTitle)
+        assertEquals(ClockBridgeContract.CMD_TIMER_CANCEL, running.secondaryActionCmd)
+        assertEquals("取消", running.secondaryActionTitle)
+
+        // Running without label or explicit endTimeMs falls back to remainMs + default title.
+        val runningFallback = TimerProtocolCodec.buildLiveCardSpec(
+            BridgeTimerState(
+                state = BridgeTimerState.STATE_RUNNING,
+                durationMs = 90_000L,
+                remainMs = 90_000L,
+                endTimeMs = 0L,
+                label = "   ",
+            ),
+            nowMs = nowMs,
+        )
+        assertNotNull(runningFallback)
+        assertEquals("倒计时", runningFallback!!.title)
+        assertEquals("01:30", runningFallback.shortCriticalText)
+        assertEquals(nowMs + 90_000L, runningFallback.whenMs)
+
+        // Paused card disables chronometer and switches primary action to Resume.
+        val paused = TimerProtocolCodec.buildLiveCardSpec(
+            BridgeTimerState(
+                state = BridgeTimerState.STATE_PAUSE,
+                durationMs = 300_000L,
+                remainMs = 125_000L,
+                endTimeMs = 0L,
+                label = "煮面",
+            ),
+            nowMs = nowMs,
+        )
+        assertNotNull(paused)
+        assertEquals("煮面", paused!!.title)
+        assertEquals("已暂停 · 剩余 02:05 / 05:00", paused.text)
+        assertEquals("暂停 02:05", paused.shortCriticalText)
+        assertEquals(false, paused.showChronometer)
+        assertEquals(false, paused.chronometerCountDown)
+        assertEquals(0L, paused.whenMs)
+        assertEquals(true, paused.isPaused)
+        assertEquals(ClockBridgeContract.CMD_TIMER_RESUME, paused.primaryActionCmd)
+        assertEquals("继续", paused.primaryActionTitle)
+
+        // Stopped and expired states clear the live card.
+        assertNull(
+            TimerProtocolCodec.buildLiveCardSpec(
+                BridgeTimerState(BridgeTimerState.STATE_STOP, 60_000L, 0L, 0L, ""),
+                nowMs = nowMs,
+            ),
+        )
+        assertNull(
+            TimerProtocolCodec.buildLiveCardSpec(
+                BridgeTimerState(BridgeTimerState.STATE_TIME_OFF, 60_000L, 0L, 0L, ""),
+                nowMs = nowMs,
+            ),
+        )
+    }
 }

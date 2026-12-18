@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
+import com.alfred.wearbridge.core.clock.ClockBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.live.LiveBridgeCapability
 import com.alfred.wearbridge.core.live.LiveBridgeContract
@@ -72,6 +73,8 @@ internal object WatchNowBarHook {
         "com.samsung.android.companionservice.notificationbridge.utils.NotificationUtil"
     private const val NOTIFICATION_CHECKER_CLASS =
         "com.samsung.android.companionservice.notificationbridge.extender.NotificationChecker"
+    private const val ACTION_CONTROL_FEATURE_CLASS =
+        "com.samsung.android.companionservice.notificationbridge.extender.feature.ActionControlFeature"
     private const val NOTIFICATION_BRIDGE_APP_CLASS =
         "com.samsung.android.companionservice.notificationbridge.application.NotificationBridgeApplication"
     private const val LIVE_UPDATES_CONFIG_CLASS =
@@ -103,6 +106,9 @@ internal object WatchNowBarHook {
 
     private val isEnabled: Boolean
         get() = HookConfig.current().liveUpdatesBridgeEnabled
+
+    private val isTimerSyncEnabled: Boolean
+        get() = HookConfig.current().timerSyncEnabled
 
     fun install(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
@@ -152,14 +158,14 @@ internal object WatchNowBarHook {
     }
 
     private fun installPersistNotificationBridgeHooks(cl: ClassLoader, processName: String) {
-        // 1. Allow WearBridge live-update notifications past NotificationUtil.isOnGoingNotification.
+        // 1. Allow WearBridge live-update / live-timer notifications past NotificationUtil.isOnGoingNotification.
         val utilCls = Reflect.loadClassOrNull(NOTIFICATION_UTIL_CLASS, cl)
         if (utilCls != null) {
             for (method in Reflect.findMethods(utilCls, "isOnGoingNotification")) {
                 safely("hook NotificationUtil.isOnGoingNotification") {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull() as? StatusBarNotification
-                        if (isEnabled && isWearBridgeLiveNotification(sbn)) {
+                        if (isBridgedNotificationAllowed(sbn)) {
                             return@intercept false
                         }
                         chain.proceed()
@@ -168,14 +174,14 @@ internal object WatchNowBarHook {
             }
         }
 
-        // 2. Allow WearBridge live-update notifications past NotificationChecker filters.
+        // 2. Allow WearBridge live-update / live-timer notifications past NotificationChecker filters.
         val checkerCls = Reflect.loadClassOrNull(NOTIFICATION_CHECKER_CLASS, cl)
         if (checkerCls != null) {
             for (method in Reflect.findMethods(checkerCls, "checkIgnoreCase")) {
                 safely("hook NotificationChecker.checkIgnoreCase") {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull { it is StatusBarNotification } as? StatusBarNotification
-                        if (isEnabled && isWearBridgeLiveNotification(sbn)) {
+                        if (isBridgedNotificationAllowed(sbn)) {
                             return@intercept false
                         }
                         chain.proceed()
@@ -186,7 +192,7 @@ internal object WatchNowBarHook {
                 safely("hook NotificationChecker.isPluginNotification") {
                     HookRuntime.hook(method).intercept { chain ->
                         val pkg = chain.args.firstOrNull() as? String
-                        if (isEnabled && pkg != null && PackageNames.isWatchPlugin(pkg)) {
+                        if ((isEnabled || isTimerSyncEnabled) && pkg != null && PackageNames.isWatchPlugin(pkg)) {
                             return@intercept true
                         }
                         chain.proceed()
@@ -197,7 +203,7 @@ internal object WatchNowBarHook {
                 safely("hook NotificationChecker.shouldSendToWatch") {
                     HookRuntime.hook(method).intercept { chain ->
                         val sbn = chain.args.firstOrNull() as? StatusBarNotification
-                        if (isEnabled && isWearBridgeLiveNotification(sbn)) {
+                        if (isBridgedNotificationAllowed(sbn)) {
                             return@intercept true
                         }
                         chain.proceed()
@@ -207,7 +213,26 @@ internal object WatchNowBarHook {
             HookLog.i("WatchNowBarHook notification-bridge bypass active in $processName")
         }
 
-        // 3. Observe NotificationBridgeApplication.initCompanionSDK for diagnostic logging.
+        // 3. Unblock watch action buttons (e.g. Pause/Resume/Cancel on live timer cards) for
+        // plugin-owned WearBridge notifications. Samsung's ActionControlFeature otherwise sets
+        // `action_disable = "block"` whenever `isPluginNotification(pkg)` is true.
+        val actionControlCls = Reflect.loadClassOrNull(ACTION_CONTROL_FEATURE_CLASS, cl)
+        if (actionControlCls != null) {
+            for (method in Reflect.findMethods(actionControlCls, "getExtraBlockAction")) {
+                safely("hook ActionControlFeature.getExtraBlockAction") {
+                    HookRuntime.hook(method).intercept { chain ->
+                        val sbn = chain.args.firstOrNull() as? StatusBarNotification
+                        if (isBridgedNotificationAllowed(sbn)) {
+                            return@intercept null
+                        }
+                        chain.proceed()
+                    }
+                }
+            }
+            HookLog.i("WatchNowBarHook action-control unblock active in $processName")
+        }
+
+        // 4. Observe NotificationBridgeApplication.initCompanionSDK for diagnostic logging.
         val bridgeAppCls = Reflect.loadClassOrNull(NOTIFICATION_BRIDGE_APP_CLASS, cl)
         if (bridgeAppCls != null) {
             for (method in Reflect.findMethods(bridgeAppCls, "initCompanionSDK")) {
@@ -578,6 +603,18 @@ internal object WatchNowBarHook {
         if (sbn == null) return false
         val extras = sbn.notification?.extras ?: return false
         return extras.getBoolean(LiveBridgeContract.EXTRA_WEARBRIDGE_LIVE_BRIDGE, false)
+    }
+
+    private fun isWearBridgeTimerLiveNotification(sbn: StatusBarNotification?): Boolean {
+        if (sbn == null) return false
+        val extras = sbn.notification?.extras ?: return false
+        return extras.getBoolean(ClockBridgeContract.EXTRA_WEARBRIDGE_TIMER_LIVE, false)
+    }
+
+    private fun isBridgedNotificationAllowed(sbn: StatusBarNotification?): Boolean {
+        if (sbn == null) return false
+        if (isWearBridgeTimerLiveNotification(sbn)) return isTimerSyncEnabled
+        return isEnabled && isWearBridgeLiveNotification(sbn)
     }
 
     private fun mapAndroidCategory(category: LiveUpdateCategory): String = when (category) {

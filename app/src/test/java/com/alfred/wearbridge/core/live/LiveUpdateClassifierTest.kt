@@ -281,7 +281,7 @@ class LiveUpdateClassifierTest {
     }
 
     @Test
-    fun excludesDeskClockTimerExpiryAlertWhenTimerSyncEnabled_butKeepsActiveCountdown() {
+    fun excludesDeskClockTimerNotificationsWhenTimerSyncEnabled_andBridgesWhenDisabled() {
         val expiryFocusParam = """
             {
               "param_v2": {
@@ -316,11 +316,12 @@ class LiveUpdateClassifierTest {
         )
         assertNull(LiveUpdateClassifier.classify(expiryByTitle, nowMs = 5_000L, timerSyncEnabled = true))
 
-        // Active running countdown (id == -4, chronometer countdown) remains bridged during countdown.
+        // Active running countdown (id == -4) is excluded when timerSyncEnabled == true because
+        // WatchTimerHook already bridges it directly with pause/resume/cancel controls.
         val activeCountdown = RawNotificationInput(
             key = "0|com.android.deskclock|-4|null|10050",
             packageName = PackageNames.DESKCLOCK,
-            id = -4,
+            id = LiveUpdateClassifier.DESKCLOCK_TIMER_RUNNING_NOTIFICATION_ID,
             isOngoing = true,
             showChronometer = true,
             chronometerCountDown = true,
@@ -330,7 +331,10 @@ class LiveUpdateClassifierTest {
             miuiFocusParamJson = """{"scene":"timer","ticker":"计时器","content":"计时中","param_v2":{"business":"countdown"}}""",
             hasMiuiFocusExtra = true,
         )
-        val bridged = LiveUpdateClassifier.classify(activeCountdown, nowMs = 5_000L, timerSyncEnabled = true)
+        assertNull(LiveUpdateClassifier.classify(activeCountdown, nowMs = 5_000L, timerSyncEnabled = true))
+
+        // When dedicated timer sync is disabled, the generic live-update bridge still handles it.
+        val bridged = LiveUpdateClassifier.classify(activeCountdown, nowMs = 5_000L, timerSyncEnabled = false)
         assertNotNull(bridged)
         assertEquals(LiveUpdateCategory.TIMER, bridged!!.category)
         assertTrue(bridged.showChronometer)

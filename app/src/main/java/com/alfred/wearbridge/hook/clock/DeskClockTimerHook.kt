@@ -57,6 +57,8 @@ internal object DeskClockTimerHook {
 
     private const val WORLDCLOCK_URI = "content://com.android.deskclock/worldclock"
     private const val ACTION_PROVIDER_TIMER_CANCEL = "provider.timer_cancel"
+    private const val ACTION_PROVIDER_TIMER_PAUSE = "provider.timer_pause"
+    private const val ACTION_PROVIDER_TIMER_RESUME = "provider.timer_resume"
     private const val EXTRA_TIMER_INTENT = "timer.intent.extra"
     private const val EXTRA_TIMER_INTENT_DURATION = "timer.intent.extra.duration"
     private const val EXTRA_TIMER_NAME = "action.timer_name"
@@ -67,6 +69,7 @@ internal object DeskClockTimerHook {
 
     private val lastTimerDurationMs = AtomicLong(0L)
     private val lastTimerLabel = AtomicReference("")
+    private val lastBroadcastedStateKey = AtomicReference("")
 
     private val debounceLock = Any()
     private var pendingWorldClockPush: ScheduledFuture<*>? = null
@@ -194,6 +197,42 @@ internal object DeskClockTimerHook {
                     }
                 }
 
+                ClockBridgeContract.METHOD_TIMER_PAUSE -> {
+                    if (!isTimerSyncEnabled) {
+                        Bundle().apply {
+                            putBoolean(ClockBridgeContract.EXTRA_OK, false)
+                            putString(ClockBridgeContract.EXTRA_ERROR, "timer_sync_disabled")
+                        }
+                    } else {
+                        val ok = sendTimerControlBroadcast(context, ACTION_PROVIDER_TIMER_PAUSE, "pause")
+                        Bundle().apply { putBoolean(ClockBridgeContract.EXTRA_OK, ok) }
+                    }
+                }
+
+                ClockBridgeContract.METHOD_TIMER_RESUME -> {
+                    if (!isTimerSyncEnabled) {
+                        Bundle().apply {
+                            putBoolean(ClockBridgeContract.EXTRA_OK, false)
+                            putString(ClockBridgeContract.EXTRA_ERROR, "timer_sync_disabled")
+                        }
+                    } else {
+                        val ok = sendTimerControlBroadcast(context, ACTION_PROVIDER_TIMER_RESUME, "resume")
+                        Bundle().apply { putBoolean(ClockBridgeContract.EXTRA_OK, ok) }
+                    }
+                }
+
+                ClockBridgeContract.METHOD_TIMER_CANCEL -> {
+                    if (!isTimerSyncEnabled) {
+                        Bundle().apply {
+                            putBoolean(ClockBridgeContract.EXTRA_OK, false)
+                            putString(ClockBridgeContract.EXTRA_ERROR, "timer_sync_disabled")
+                        }
+                    } else {
+                        val ok = sendTimerControlBroadcast(context, ACTION_PROVIDER_TIMER_CANCEL, "cancel")
+                        Bundle().apply { putBoolean(ClockBridgeContract.EXTRA_OK, ok) }
+                    }
+                }
+
                 ClockBridgeContract.METHOD_TIMER_STATE -> {
                     val state = readTimerState(context, cl)
                     Bundle().apply {
@@ -244,22 +283,172 @@ internal object DeskClockTimerHook {
             for (method in Reflect.findMethods(serviceCls, methodName)) {
                 safely("hook DeskClock TimerService.$methodName") {
                     HookRuntime.hook(method).intercept { chain ->
+                        var argDuration = 0L
+                        var argLabel = ""
                         safely("capture DeskClock Timer metadata") {
                             val timerObj = chain.args.firstOrNull() ?: return@safely
-                            val duration = runOrNull { Reflect.callMethod(timerObj, "getDuration") as? Long }
+                            argDuration = runOrNull { Reflect.callMethod(timerObj, "getDuration") as? Long }
                                 ?: runOrNull { Reflect.callMethod(timerObj, "getRemain") as? Long }
                                 ?: 0L
-                            val label = runOrNull { Reflect.callMethod(timerObj, "getLabel") as? String }
+                            argLabel = runOrNull { Reflect.callMethod(timerObj, "getLabel") as? String }
                                 .orEmpty()
-                            if (duration > 0L) {
-                                lastTimerDurationMs.set(duration)
+                            if (argDuration > 0L) {
+                                lastTimerDurationMs.set(argDuration)
                             }
-                            lastTimerLabel.set(label)
+                            lastTimerLabel.set(argLabel)
                         }
-                        chain.proceed()
+                        val result = chain.proceed()
+                        safely("broadcast DeskClock TimerService.$methodName state") {
+                            val service = chain.thisObject as? Context ?: hostApp ?: return@safely
+                            val state = extractTimerStateFromService(
+                                serviceObj = chain.thisObject,
+                                fallbackDurationMs = argDuration,
+                                fallbackLabel = argLabel,
+                            ) ?: return@safely
+                            if (state.state == BridgeTimerState.STATE_RUNNING && state.endTimeMs > 0L) {
+                                broadcastTimerState(service, state, reason = methodName)
+                            }
+                        }
+                        result
                     }
                 }
             }
+        }
+
+        for (method in Reflect.findMethods(serviceCls, "pauseTimer")) {
+            safely("hook DeskClock TimerService.pauseTimer") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    safely("broadcast DeskClock TimerService.pauseTimer state") {
+                        val service = chain.thisObject as? Context ?: hostApp ?: return@safely
+                        val state = extractTimerStateFromService(serviceObj = chain.thisObject) ?: return@safely
+                        if (state.state == BridgeTimerState.STATE_PAUSE) {
+                            broadcastTimerState(service, state, reason = "pauseTimer")
+                        }
+                    }
+                    result
+                }
+            }
+        }
+
+        for (method in Reflect.findMethods(serviceCls, "cancelTimer")) {
+            safely("hook DeskClock TimerService.cancelTimer") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    safely("broadcast DeskClock TimerService.cancelTimer state") {
+                        val service = chain.thisObject as? Context ?: hostApp ?: return@safely
+                        val stopped = BridgeTimerState(
+                            state = BridgeTimerState.STATE_STOP,
+                            durationMs = lastTimerDurationMs.get().coerceAtLeast(0L),
+                            remainMs = 0L,
+                            endTimeMs = 0L,
+                            label = lastTimerLabel.get().orEmpty(),
+                        )
+                        broadcastTimerState(service, stopped, reason = "cancelTimer")
+                    }
+                    result
+                }
+            }
+        }
+
+        for (method in Reflect.findMethods(serviceCls, "timerOff")) {
+            safely("hook DeskClock TimerService.timerOff") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    safely("broadcast DeskClock TimerService.timerOff state") {
+                        val service = chain.thisObject as? Context ?: hostApp ?: return@safely
+                        val finished = BridgeTimerState(
+                            state = BridgeTimerState.STATE_TIME_OFF,
+                            durationMs = lastTimerDurationMs.get().coerceAtLeast(0L),
+                            remainMs = 0L,
+                            endTimeMs = 0L,
+                            label = lastTimerLabel.get().orEmpty(),
+                        )
+                        broadcastTimerState(service, finished, reason = "timerOff")
+                    }
+                    result
+                }
+            }
+        }
+    }
+
+    private fun extractTimerStateFromService(
+        serviceObj: Any?,
+        fallbackDurationMs: Long = 0L,
+        fallbackLabel: String = "",
+    ): BridgeTimerState? {
+        if (serviceObj == null) return null
+        val timerObj = runOrNull { Reflect.getObjectField(serviceObj, "mTimer") } ?: return null
+        val state = (runOrNull { Reflect.callMethod(timerObj, "getState") as? Int }) ?: return null
+        val duration = ((runOrNull { Reflect.callMethod(timerObj, "getDuration") as? Long }) ?: 0L)
+            .takeIf { it > 0L }
+            ?: fallbackDurationMs.takeIf { it > 0L }
+            ?: lastTimerDurationMs.get().coerceAtLeast(0L)
+        val remain = ((runOrNull { Reflect.callMethod(timerObj, "getRemain") as? Long }) ?: 0L)
+            .coerceAtLeast(0L)
+        val endTime = ((runOrNull { Reflect.callMethod(timerObj, "getTime") as? Long }) ?: 0L)
+            .coerceAtLeast(0L)
+        val label = (runOrNull { Reflect.callMethod(timerObj, "getLabel") as? String })
+            .orEmpty()
+            .ifBlank { fallbackLabel }
+            .ifBlank { lastTimerLabel.get().orEmpty() }
+        if (duration > 0L) {
+            lastTimerDurationMs.set(duration)
+        }
+        if (label.isNotBlank()) {
+            lastTimerLabel.set(label)
+        }
+        return BridgeTimerState(
+            state = state,
+            durationMs = duration,
+            remainMs = remain,
+            endTimeMs = endTime,
+            label = label,
+        )
+    }
+
+    private fun broadcastTimerState(context: Context, state: BridgeTimerState, reason: String) {
+        if (!isTimerSyncEnabled) {
+            HookLog.i("DeskClock timer state ($reason) skipped: timer_sync_enabled=false")
+            return
+        }
+        val stateKey = when (state.state) {
+            BridgeTimerState.STATE_RUNNING ->
+                "1:${state.durationMs}:${state.endTimeMs / 1000L}:${state.label}"
+            BridgeTimerState.STATE_PAUSE ->
+                "2:${state.durationMs}:${state.remainMs / 1000L}:${state.label}"
+            else -> "${state.state}:clear"
+        }
+        if (stateKey == lastBroadcastedStateKey.getAndSet(stateKey)) {
+            return
+        }
+        HookLog.i(
+            "DeskClock timer state changed reason=$reason state=${state.state} " +
+                "duration=${TimerProtocolCodec.formatDurationLabel(state.durationMs)} " +
+                "remain=${TimerProtocolCodec.formatDurationLabel(state.remainMs)} " +
+                "endTimeMs=${state.endTimeMs} label='${state.label}'",
+        )
+        ClockHookSupport.sendToPlugins(
+            context = context,
+            action = ClockBridgeContract.ACTION_TIMER_STATE_CHANGED,
+            highPriority = true,
+        ) {
+            putExtra(ClockBridgeContract.EXTRA_TIMER_JSON, TimerProtocolCodec.encodeTimerState(state))
+            putExtra(ClockBridgeContract.EXTRA_REASON, reason)
+        }
+    }
+
+    private fun sendTimerControlBroadcast(context: Context, action: String, label: String): Boolean {
+        val appContext = context.applicationContext ?: context
+        return try {
+            appContext.sendBroadcast(
+                Intent(action).setPackage(PackageNames.DESKCLOCK),
+            )
+            HookLog.i("DeskClock timer remote control dispatched: $label ($action)")
+            true
+        } catch (t: Throwable) {
+            HookLog.e("DeskClock timer remote control failed: $label ($action)", t)
+            false
         }
     }
 
