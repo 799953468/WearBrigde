@@ -136,6 +136,8 @@ internal object WearableDeviceHook {
         // BatteryProviderFactory -> keep AOSP BatteryProvider instead of BatteryProviderOneUi5
         // (which calls missing com.samsung.android.os.SemCompanionDeviceBatteryInfo when OneUI >= 5.1.1).
         "com.samsung.android.companionservice.batteryprovider.providers.BatteryProviderFactory",
+        // Dashboard devicebar.Util OneUI/SEM checks (SEM_PLATFORM_INT / SemFloatingFeature).
+        DEVICE_BAR_UTIL,
     )
 
     private val settingsListSaMethods = setOf(
@@ -256,12 +258,16 @@ internal object WearableDeviceHook {
         }
         HookLog.i("wearable device spoof installed (with SA & AOSP compat passthrough)")
 
-        // Guard 1: Dashboard device-bar OneUI / SEM checks.
+        // Guard 1: Dashboard device-bar OneUI / SEM checks (Kotlin `object Util` instance methods).
+        var deviceBarHooked = 0
         for (methodName in deviceBarFalseFlags) {
             safely("wearable guard $methodName") {
-                HookDsl.hookStaticBool(cl, DEVICE_BAR_UTIL, methodName, false)
+                if (HookDsl.hookNoArgBool(cl, DEVICE_BAR_UTIL, methodName, false) != null) {
+                    deviceBarHooked++
+                }
             }
         }
+        HookLog.i("wearable guard: devicebar.Util flags pinned ($deviceBarHooked/${deviceBarFalseFlags.size})")
 
         // Guard 2: MessagePreference SEP version check.
         safely("wearable guard message") {

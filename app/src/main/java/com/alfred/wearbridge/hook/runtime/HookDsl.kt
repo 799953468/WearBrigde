@@ -28,6 +28,21 @@ internal object HookDsl {
         return method
     }
 
+    /**
+     * Replaces a 0-arg boolean/Boolean method (static or instance, e.g. Kotlin `object` / `Companion`)
+     * with a constant [value].
+     */
+    fun hookNoArgBool(
+        cl: ClassLoader,
+        className: String,
+        methodName: String,
+        value: Boolean,
+    ): Method? {
+        val method = findNoArgBool(cl, className, methodName) ?: return null
+        HookRuntime.hook(method).intercept { value }
+        return method
+    }
+
     /** Finds a 0-arg boolean/Boolean method (static or instance) on [className]. */
     fun findNoArgBool(cl: ClassLoader, className: String, methodName: String): Method? {
         val cls = Reflect.loadClassOrNull(className, cl) ?: return null

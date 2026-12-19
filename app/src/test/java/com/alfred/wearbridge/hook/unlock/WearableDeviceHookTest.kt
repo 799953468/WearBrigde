@@ -1,6 +1,8 @@
 package com.alfred.wearbridge.hook.unlock
 
+import com.alfred.wearbridge.hook.runtime.HookDsl
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,6 +122,8 @@ class WearableDeviceHookTest {
             "com.samsung.android.waterplugin.activity.inlinecue.ui.BNRInlineCue" to "openStore",
             "com.samsung.android.companionservice.service.pay.ApkUtils" to "install",
             "com.samsung.android.companionservice.batteryprovider.providers.BatteryProviderFactory" to "getBatteryProvider",
+            "com.samsung.android.waterplugin.dashboard.devicebar.Util" to "isSupportedPopOver",
+            "com.samsung.android.waterplugin.dashboard.devicebar.Util" to "isSupportedSemBlur",
             "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils" to "getPrimaryIMEI",
         )
 
@@ -200,6 +204,19 @@ class WearableDeviceHookTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun findNoArgBoolMatchesKotlinObjectInstanceMethods() {
+        val cl = SampleKotlinObject::class.java.classLoader!!
+        val clsName = SampleKotlinObject::class.java.name
+        assertNotNull(HookDsl.findNoArgBool(cl, clsName, "isSupportedPopOver"))
+        assertNotNull(HookDsl.findNoArgBool(cl, clsName, "isSupportedSemBlur"))
+    }
+
+    private object SampleKotlinObject {
+        fun isSupportedPopOver(): Boolean = true
+        fun isSupportedSemBlur(): Boolean = true
     }
 
     @Test
