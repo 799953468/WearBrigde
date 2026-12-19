@@ -43,8 +43,11 @@ internal object WatchVendorSpoofHook {
                 val data = message?.let { Reflect.getObjectField(it, "data") }
                     as? MutableMap<String, String>
                 if (data != null) {
-                    data["vender"] = "samsung"
-                    HookLog.i("capability vender -> samsung (keys=${data.keys})")
+                    // The map can be unmodifiable in some plugin versions; a failed vendor
+                    // rewrite must never crash the capability exchange itself.
+                    runCatching { data["vender"] = "samsung" }
+                        .onFailure { HookLog.i("capability vender write failed: ${it.message}") }
+                        .onSuccess { HookLog.i("capability vender -> samsung (keys=${data.keys})") }
                 }
                 result
             }

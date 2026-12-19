@@ -11,6 +11,7 @@
     <!-- Android 11+ package visibility: check watch plugins, companion apps, and keep-alive targets -->
     <queries>
         <package android:name="com.samsung.wearable.watchuniteplugin" />
+        <package android:name="com.samsung.wearable.watch6plugin" />
         <package android:name="com.samsung.wearable.watch7plugin" />
         <package android:name="com.samsung.android.waterplugin" />
         <package android:name="com.samsung.android.app.watchmanager" />

@@ -16,7 +16,7 @@ internal inline fun safely(name: String, block: () -> Unit) {
     try {
         block()
     } catch (t: Throwable) {
-        HookLog.e("$name failed", t)
+        HookLog.e("$name failed: ${t.javaClass.simpleName}: ${t.message}", t)
     }
 }
 
