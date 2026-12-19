@@ -14,8 +14,6 @@ import com.alfred.wearbridge.core.dnd.DndApplyResult
 import com.alfred.wearbridge.core.dnd.DndController
 import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.core.dnd.WearingMuteResult
-import com.alfred.wearbridge.core.live.LiveBridgeCapability
-import com.alfred.wearbridge.core.live.LiveBridgeContract
 import com.alfred.wearbridge.core.telemetry.WatchBatterySample
 import com.alfred.wearbridge.core.telemetry.WatchChargingState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
@@ -24,7 +22,6 @@ import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.camera.CameraBridgeController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
-import com.alfred.wearbridge.data.live.LiveUpdatesStore
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
@@ -41,7 +38,6 @@ class BridgeEventProcessor(
     private val watchTelemetryNotifier: WatchTelemetryNotifier? = null,
     private val wearingMuteController: WearingMuteController? = null,
     private val wifiSyncRepository: WifiSyncRepository? = null,
-    private val liveUpdatesStore: LiveUpdatesStore? = null,
     private val cameraBridgeController: CameraBridgeController? = null,
     private val voiceRecorderBridge: VoiceRecorderBridge? = null,
 ) {
@@ -56,7 +52,6 @@ class BridgeEventProcessor(
             BridgeActions.WATCH_WEARING_CHANGED -> onWatchWearingChanged(context, intent)
             BridgeActions.WATCH_THEATER_MODE -> onWatchTheaterMode(context, intent)
             BridgeActions.WIFI_SYNC_RESULT -> onWifiSyncResult(intent)
-            LiveBridgeContract.ACTION_LIVE_BRIDGE_STATUS -> onLiveBridgeStatus(intent)
             MediaBridgeContract.ACTION_CAMERA_COMMAND -> onCameraCommand(intent)
             MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED -> onRecorderFileReceived(intent)
             Intent.ACTION_SCREEN_ON -> onScreenInteractiveChanged(screenOn = true)
@@ -420,29 +415,6 @@ class BridgeEventProcessor(
             eventLogStore.add(
                 message = "收到手表录音：$fileName$suffix",
                 direction = SyncDirection.WATCH_TO_PHONE,
-            )
-        }
-    }
-
-    private fun onLiveBridgeStatus(intent: Intent) {
-        val time = intent.getLongExtra(LiveBridgeContract.EXTRA_TIMESTAMP_MS, System.currentTimeMillis())
-        val capability = LiveBridgeCapability.fromName(
-            intent.getStringExtra(LiveBridgeContract.EXTRA_CAPABILITY),
-        )
-        val nodeId = intent.getStringExtra(LiveBridgeContract.EXTRA_NODE_ID)
-        val detail = intent.getStringExtra(LiveBridgeContract.EXTRA_DETAIL)
-        val delivered = intent.getBooleanExtra(LiveBridgeContract.EXTRA_DELIVERED, false)
-
-        liveUpdatesStore?.updateCapability(
-            capability = capability,
-            nodeId = nodeId,
-            detail = detail,
-        )
-        if (delivered && configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
-            eventLogStore.add(
-                message = "实况桥接：$detail",
-                direction = SyncDirection.PHONE_TO_WATCH,
-                time = time,
             )
         }
     }

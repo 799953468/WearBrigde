@@ -3,7 +3,6 @@ package com.alfred.wearbridge.presentation
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.health.HealthCategory
-import com.alfred.wearbridge.core.live.LiveUpdatesSnapshot
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
@@ -116,8 +115,6 @@ data class AppUiState(
     val keepAlive: KeepAliveState = KeepAliveState(),
     val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
     val wifiSync: WifiSyncUiState = WifiSyncUiState(),
-    val liveUpdates: LiveUpdatesSnapshot = LiveUpdatesSnapshot(),
-    val notificationListenerEnabled: Boolean = false,
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,

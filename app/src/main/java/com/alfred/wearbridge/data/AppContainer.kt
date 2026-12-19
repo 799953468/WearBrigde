@@ -14,7 +14,6 @@ import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.keepalive.KeepAliveRepository
 import com.alfred.wearbridge.data.keepalive.KeepAliveScheduler
-import com.alfred.wearbridge.data.live.LiveUpdatesStore
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
@@ -52,7 +51,6 @@ class AppContainer(
         shell = shell,
         eventLogStore = eventLogStore,
     )
-    val liveUpdatesStore: LiveUpdatesStore = LiveUpdatesStore(appContext)
     val cameraBridgeController: CameraBridgeController = CameraBridgeController(appContext, shell)
     val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(appContext, shell)
     val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
@@ -65,7 +63,6 @@ class AppContainer(
         watchTelemetryNotifier = watchTelemetryNotifier,
         wearingMuteController = wearingMuteController,
         wifiSyncRepository = wifiSyncRepository,
-        liveUpdatesStore = liveUpdatesStore,
         cameraBridgeController = cameraBridgeController,
         voiceRecorderBridge = voiceRecorderBridge,
     )

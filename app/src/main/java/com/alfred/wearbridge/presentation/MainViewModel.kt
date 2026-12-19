@@ -12,13 +12,11 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
-import com.alfred.wearbridge.core.live.LiveUpdatesSnapshot
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
-import com.alfred.wearbridge.data.live.LiveUpdatesStore
 import com.alfred.wearbridge.data.shell.ShellResult
 import com.alfred.wearbridge.data.telemetry.DailySyncBucket
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
@@ -67,7 +65,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val watchTelemetryNotifier = container.watchTelemetryNotifier
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
-    private val liveUpdatesStore = container.liveUpdatesStore
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -84,9 +81,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
     private val _keepAlive = MutableStateFlow(keepAliveRepository.cachedState())
     private val _wifiSyncing = MutableStateFlow(false)
-    private val _notificationListenerEnabled = MutableStateFlow(
-        liveUpdatesStore.refreshListenerPermission(),
-    )
     private val _update = MutableStateFlow(
         UpdateState(channel = updateRepository.currentChannel()),
     )
@@ -120,8 +114,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private data class CompanionSnapshot(
         val watchTelemetry: WatchTelemetryState,
         val wifiSync: WifiSyncUiState,
-        val liveUpdates: LiveUpdatesSnapshot,
-        val notificationListenerEnabled: Boolean,
     )
 
     private val persistedFlow = combine(
@@ -155,14 +147,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         watchTelemetryStore.state,
         wifiSyncRepository.status,
         _wifiSyncing,
-        liveUpdatesStore.snapshot,
-        _notificationListenerEnabled,
-    ) { watchTelemetry, wifiStatus, wifiSyncing, liveUpdates, listenerEnabled ->
+    ) { watchTelemetry, wifiStatus, wifiSyncing ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
-            liveUpdates = liveUpdates,
-            notificationListenerEnabled = listenerEnabled,
         )
     }
 
@@ -185,8 +173,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = keepAlive,
             watchTelemetry = companion.watchTelemetry,
             wifiSync = companion.wifiSync,
-            liveUpdates = companion.liveUpdates,
-            notificationListenerEnabled = companion.notificationListenerEnabled,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -205,8 +191,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = _keepAlive.value,
             watchTelemetry = watchTelemetryStore.state.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
-            liveUpdates = liveUpdatesStore.snapshot.value,
-            notificationListenerEnabled = _notificationListenerEnabled.value,
             update = _update.value,
         ),
     )
@@ -263,15 +247,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             AppUiAction.OpenDndSettings -> emitIntent("无法打开系统勿扰权限设置") { ctx ->
                 systemGateway.openDndAccessSettings(ctx)
-            }
-
-            AppUiAction.OpenNotificationListenerSettings -> emitIntent("无法打开系统通知使用权设置") { ctx ->
-                try {
-                    ctx.startActivity(LiveUpdatesStore.buildNotificationListenerSettingsIntent())
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
             }
 
             AppUiAction.RequestBatteryWhitelistApp -> emitIntent("无法打开电池优化设置") { ctx ->
@@ -371,14 +346,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is AppUiAction.ToggleCameraController -> {
                 updateSyncConfig { it.copy(cameraControllerEnabled = action.enabled) }
                 notifyWatchCameraOobeSync()
-            }
-
-            is AppUiAction.ToggleLiveUpdatesBridge -> {
-                updateSyncConfig { it.copy(liveUpdatesBridgeEnabled = action.enabled) }
-                if (action.enabled && !liveUpdatesStore.refreshListenerPermission()) {
-                    _notificationListenerEnabled.value = false
-                    emitMessage("请授予「通知使用权」以接收 HyperOS 实况通知")
-                }
             }
 
             // Extended unlock suite toggles
@@ -513,7 +480,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshEnvironment() {
-        _notificationListenerEnabled.value = liveUpdatesStore.refreshListenerPermission()
         syncUpdateInstallPermissionOnResume()
         if (_environment.value.isChecking) return
         _environment.update { it.copy(isChecking = true) }

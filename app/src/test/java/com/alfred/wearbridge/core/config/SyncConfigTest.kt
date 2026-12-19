@@ -56,7 +56,6 @@ class SyncConfigTest {
             voiceRecorderEnhanceEnabled = false,
             voiceRecorderMiImport = false,
             cameraControllerEnabled = true,
-            liveUpdatesBridgeEnabled = false,
         )
         val prefs = FakePrefs()
         config.writeTo(prefs.edit()).apply()
@@ -70,7 +69,6 @@ class SyncConfigTest {
         assertFalse(prefs.getBoolean("voice_recorder_enhance_enabled", true))
         assertFalse(prefs.getBoolean("voice_recorder_mi_import", true))
         assertTrue(prefs.getBoolean("camera_controller_enabled", false))
-        assertFalse(prefs.getBoolean("live_updates_bridge_enabled", true))
     }
 
     @Test
@@ -169,7 +167,6 @@ class SyncConfigTest {
         assertTrue(defaults.voiceRecorderEnhanceEnabled)
         assertTrue(defaults.voiceRecorderMiImport)
         assertFalse(defaults.cameraControllerEnabled)
-        assertTrue(defaults.liveUpdatesBridgeEnabled)
         val intervalMinutes = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.map { it.first }
         assertEquals(listOf(0, 30, 60, 120, 360), intervalMinutes)
         assertTrue(defaults.healthSyncIntervalMin in intervalMinutes)

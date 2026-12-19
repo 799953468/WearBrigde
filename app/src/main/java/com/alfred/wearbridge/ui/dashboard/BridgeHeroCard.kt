@@ -57,8 +57,7 @@ fun BridgeHeroCard(
     val healthPillarActive = config.miHealthSync
     val unlockPillarActive = state.enabledUnlockCount > 0 ||
         config.voiceRecorderEnhanceEnabled ||
-        config.cameraControllerEnabled ||
-        config.liveUpdatesBridgeEnabled
+        config.cameraControllerEnabled
     val keepAlivePillarActive = (ka.config.enabled && state.isRootGranted) ||
         config.wifiConfigSyncEnabled ||
         config.watchBatteryTelemetry

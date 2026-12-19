@@ -391,9 +391,8 @@ fun DashboardScreen(
             val companionToolsCount = listOf(
                 config.voiceRecorderEnhanceEnabled,
                 config.cameraControllerEnabled,
-                config.liveUpdatesBridgeEnabled,
             ).count { it }
-            val ecoTotalCount = totalUnlocks + 3
+            val ecoTotalCount = totalUnlocks + 2
             val ecoEnabledCount = unlockCount + companionToolsCount
             val unlockValue = when {
                 unlockCount == totalUnlocks && companionToolsCount > 0 -> "全套解锁 + $companionToolsCount 工具"
@@ -427,7 +426,7 @@ fun DashboardScreen(
                 CapabilityTile(
                     title = "生态与工具",
                     value = unlockValue,
-                    detail = "解锁 · 相机 · 录音 · 实况",
+                    detail = "解锁 · 相机 · 录音",
                     icon = MiuixIcons.Unlock,
                     accentColor = colors.primary,
                     accentContainer = colors.primaryContainer,

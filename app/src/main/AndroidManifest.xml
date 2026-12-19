@@ -58,22 +58,11 @@
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_THEATER_MODE" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_DISCONNECT_ALERT" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WIFI_SYNC_RESULT" />
-                <action android:name="cn.com.nameidi.wearbridge.action.LIVE_BRIDGE_STATUS" />
                 <action android:name="com.alfred.wearbridge.action.CAMERA_COMMAND" />
                 <action android:name="com.alfred.wearbridge.action.CAMERA_STATE_PUSH" />
                 <action android:name="com.alfred.wearbridge.action.RECORDER_FILE_RECEIVED" />
             </intent-filter>
         </receiver>
-
-        <service
-            android:name=".data.live.LiveUpdatesListenerService"
-            android:label="WearBridge 实况通知桥接"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <service
             android:name=".data.health.HealthSyncJobService"

@@ -27,7 +27,6 @@ sealed interface AppUiAction {
 
     // Non-root system settings & external app navigation
     data object OpenDndSettings : AppUiAction
-    data object OpenNotificationListenerSettings : AppUiAction
     data object RequestBatteryWhitelistApp : AppUiAction
     data class OpenBatteryConfig(val packageName: String, val label: String) : AppUiAction
     data object OpenAutostart : AppUiAction
@@ -54,7 +53,6 @@ sealed interface AppUiAction {
     data class ToggleVoiceRecorderEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
     data class ToggleCameraController(val enabled: Boolean) : AppUiAction
-    data class ToggleLiveUpdatesBridge(val enabled: Boolean) : AppUiAction
 
     // Extended unlock suite actions
     data class ToggleUnlockShmAgeGate(val enabled: Boolean) : AppUiAction

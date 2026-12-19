@@ -15,7 +15,6 @@ import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SectionHeader
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -165,31 +164,6 @@ fun EnvironmentToolsSection(
                     title = "系统勿扰权限设置",
                     summary = "无 Root 时可在此手动授予本应用勿扰权限",
                     onClick = { onAction(AppUiAction.OpenDndSettings) },
-                )
-                CardDivider()
-                ArrowPreference(
-                    title = "通知使用权（实况通知桥接）",
-                    summary = if (state.notificationListenerEnabled) {
-                        "已授予，HyperOS 实况通知可实时桥接至手表 Now Bar"
-                    } else {
-                        "未授予，点按前往系统设置开启以启用澎湃 OS 实况通知桥接"
-                    },
-                    endActions = {
-                        StatusPill(
-                            text = if (state.notificationListenerEnabled) "已授予" else "去开启",
-                            contentColor = if (state.notificationListenerEnabled) {
-                                colors.primary
-                            } else {
-                                colors.warning
-                            },
-                            containerColor = if (state.notificationListenerEnabled) {
-                                colors.primaryContainer
-                            } else {
-                                colors.warningContainer
-                            },
-                        )
-                    },
-                    onClick = { onAction(AppUiAction.OpenNotificationListenerSettings) },
                 )
             }
         }

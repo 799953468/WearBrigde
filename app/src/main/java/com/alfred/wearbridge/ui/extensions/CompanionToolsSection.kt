@@ -1,51 +1,22 @@
 package com.alfred.wearbridge.ui.extensions
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.alfred.wearbridge.core.live.LiveBridgeCapability
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
-import com.alfred.wearbridge.ui.components.ActionChip
-import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
-import com.alfred.wearbridge.ui.components.InlineCallout
-import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import com.alfred.wearbridge.ui.theme.WearBridgeTokens
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val liveSyncTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /**
  * Watch companion ecosystem tools card rendered inside Extensions Seg 0 ("生态解锁"):
  * 1. Watch Voice Recorder enhancement (Wi-Fi Direct high-speed transfer + Mi Sound Recorder import)
  * 2. Watch Camera Controller for Xiaomi Camera (experimental remote shutter / zoom / thumbnail)
- * 3. HyperOS Focus / Live Updates <-> Watch Now Bar bridge with live status & permission CTA
  */
 @Composable
 fun CompanionToolsSection(
@@ -54,16 +25,12 @@ fun CompanionToolsSection(
     modifier: Modifier = Modifier,
 ) {
     val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
     val config = state.config
-    val live = state.liveUpdates
-    val listenerGranted = state.notificationListenerEnabled
 
     val recorderEnabled = config.voiceRecorderEnhanceEnabled || config.voiceRecorderMiImport
     val activeToolCount = listOf(
         recorderEnabled,
         config.cameraControllerEnabled,
-        config.liveUpdatesBridgeEnabled,
     ).count { it }
 
     Column(
@@ -72,8 +39,8 @@ fun CompanionToolsSection(
     ) {
         SectionHeader(
             title = "手表生态工具",
-            subtitle = "录音高速导入、遥控小米相机与澎湃 OS 实况通知桥接",
-            badgeText = "$activeToolCount/3 已启用",
+            subtitle = "录音高速导入与遥控小米相机",
+            badgeText = "$activeToolCount/2 已启用",
             badgeContentColor = if (activeToolCount > 0) colors.primary else colors.inkTertiary,
             badgeContainerColor = if (activeToolCount > 0) colors.primaryContainer else colors.well,
         )
@@ -110,168 +77,5 @@ fun CompanionToolsSection(
                 },
             )
         }
-
-        // 3. HyperOS Live Updates <-> Watch Now Bar
-        SurfaceCard {
-            SwitchPreference(
-                title = "HyperOS 实况通知 ↔ 手表 Now Bar",
-                summary = "监听小米澎湃 OS 焦点通知与实况卡片（打车/外卖/导航/航旅/计时），同步到手表 Now Bar",
-                checked = config.liveUpdatesBridgeEnabled,
-                onCheckedChange = { enabled ->
-                    onAction(AppUiAction.ToggleLiveUpdatesBridge(enabled))
-                },
-            )
-            CardDivider()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val bridgeActive = config.liveUpdatesBridgeEnabled && listenerGranted
-                val statusLabel = when {
-                    !config.liveUpdatesBridgeEnabled -> "已关闭"
-                    !listenerGranted -> "未授予通知使用权"
-                    live.activeCount > 0 -> "已桥接 ${live.activeCount} 条实况"
-                    live.capability == LiveBridgeCapability.NOWBAR_AND_NOTIFICATION_BRIDGE -> "Now Bar 已就绪"
-                    live.capability == LiveBridgeCapability.NOTIFICATION_BRIDGE_ONLY -> "实时通知已就绪"
-                    live.capability == LiveBridgeCapability.PLUGIN_DISCONNECTED -> "手表未连接"
-                    live.listenerConnected -> "监听已连接 · 待触发"
-                    else -> "监听服务就绪"
-                }
-                val statusFg = when {
-                    !config.liveUpdatesBridgeEnabled -> colors.inkTertiary
-                    !listenerGranted -> colors.warning
-                    live.activeCount > 0 -> colors.primary
-                    live.capability == LiveBridgeCapability.PLUGIN_DISCONNECTED -> colors.warning
-                    else -> colors.primary
-                }
-                val statusBg = when {
-                    !config.liveUpdatesBridgeEnabled -> colors.well
-                    !listenerGranted -> colors.warningContainer
-                    live.activeCount > 0 -> colors.primaryContainer
-                    live.capability == LiveBridgeCapability.PLUGIN_DISCONNECTED -> colors.warningContainer
-                    else -> colors.primaryContainer
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "实况桥接状态",
-                        modifier = Modifier.weight(1f),
-                        style = type.label,
-                        color = colors.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    StatusPill(
-                        text = statusLabel,
-                        contentColor = statusFg,
-                        containerColor = statusBg,
-                        dotColor = if (bridgeActive) statusFg else null,
-                    )
-                }
-
-                if (!listenerGranted) {
-                    InlineCallout(
-                        text = "需要授予「通知使用权」才能读取澎湃 OS 实况通知并桥接到手表。",
-                        tone = CalloutTone.WARNING,
-                        icon = MiuixIcons.Info,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ActionChip(
-                            text = "通知使用权",
-                            icon = MiuixIcons.Settings,
-                            prominent = true,
-                            accentColor = colors.warning,
-                            onClick = { onAction(AppUiAction.OpenNotificationListenerSettings) },
-                        )
-                    }
-                } else {
-                    val lastTitle = live.lastBridgedTitle?.takeIf { it.isNotBlank() }
-                    if (lastTitle != null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(WearBridgeTokens.TileShape)
-                                .background(colors.well)
-                                .border(
-                                    WearBridgeTokens.HairlineBorder,
-                                    colors.cardBorder,
-                                    WearBridgeTokens.TileShape,
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (live.activeCount > 0) colors.primary else colors.primarySoft,
-                                            CircleShape,
-                                        ),
-                                )
-                                Text(
-                                    text = "最近同步：$lastTitle",
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    style = type.label,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                live.lastBridgedCategory?.let { cat ->
-                                    MicroBadge(
-                                        text = cat.label,
-                                        contentColor = colors.primary,
-                                        containerColor = colors.primaryContainer,
-                                    )
-                                }
-                            }
-                            val detailParts = buildList {
-                                live.lastBridgedText?.takeIf { it.isNotBlank() }?.let(::add)
-                                if (live.lastBridgedAtMs > 0L) {
-                                    add(formatLiveSyncTime(live.lastBridgedAtMs))
-                                }
-                            }
-                            if (detailParts.isNotEmpty()) {
-                                Text(
-                                    text = detailParts.joinToString(" · "),
-                                    style = type.caption,
-                                    color = colors.inkSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = if (config.liveUpdatesBridgeEnabled) {
-                                "通知使用权已就绪；收到打车、外卖、导航或计时等澎湃 OS 实况通知时将自动桥接。"
-                            } else {
-                                "开启开关后将自动桥接澎湃 OS 实况通知到手表 Now Bar。"
-                            },
-                            style = type.caption,
-                            color = colors.inkTertiary,
-                        )
-                    }
-                }
-            }
-        }
     }
 }
-
-private fun formatLiveSyncTime(epochMs: Long): String =
-    liveSyncTimeFormatter.format(
-        Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
-    )

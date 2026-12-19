@@ -2,7 +2,7 @@
 
 # WearBridge
 
-**把三星手机专属的 Galaxy Watch 全生态能力带到小米 / 非三星 Android 手机：双向勿扰睡眠与影院模式、闹钟/倒计时/世界时钟/日历联动、21 类健康数据静默桥接、9 项三星生态解锁、手表录音/相机/HyperOS 实况通知桥接、手表电量焦点通知、Root Wi-Fi 同步与进程保活。**
+**把三星手机专属的 Galaxy Watch 全生态能力带到小米 / 非三星 Android 手机：双向勿扰睡眠与影院模式、闹钟/倒计时/世界时钟/日历联动、21 类健康数据静默桥接、9 项三星生态解锁、手表录音与遥控相机、手表电量焦点通知、Root Wi-Fi 同步与进程保活。**
 
 基于 **LSPosed (libxposed API 102+)** 与 **[miuix](https://github.com/compose-miuix-ui/miuix)** 打造的现代化全功能伴侣套件。
 
@@ -10,7 +10,7 @@
 ![libxposed](https://img.shields.io/badge/libxposed-API%20102%2B-blue)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-miuix%200.9.4-4285F4)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/799953468/WearBrigde?include_prereleases)](https://github.com/799953468/WearBrigde/releases)
 
 </div>
@@ -74,11 +74,10 @@
 > [!WARNING]
 > ECG 心电图与血压监测属于医疗参考功能，在未获所在地区监管批准时使用可能存在合规与测量准确性风险，请自行评估。
 
-### 5. 手表生态工具（录音 / 相机 / 实况通知）
+### 5. 手表生态工具（录音 / 相机）
 
 - **手表录音增强**：解锁手表录音机 Wi-Fi Direct 高速传输、去除 VoiceNote 更新弹窗，并自动将接收到的录音文件导入小米录音机目录
 - **手表遥控小米相机（实验性）**：解锁手表端相机控制器 App，支持远程快门、定时拍摄、录像、变焦控制与实时缩略图回传
-- **HyperOS 实况通知 ↔ 手表 Now Bar**：通过 Android 通知使用权捕获小米澎湃 OS 焦点通知与进行中实况卡片（打车出行、外卖配送、实时导航、航旅高铁、计时器等），实时桥接至手表 Now Bar 与通知通道（内置防回环标记，避免重复推送）
 
 ### 6. 手表遥测、Root Wi-Fi 同步、进程保活与更新通道（系统中心）
 
@@ -112,7 +111,7 @@
 
    | 目标包名 | 作用说明 |
    |---|---|
-   | `com.samsung.wearable.watchuniteplugin` | Galaxy Watch8 / Ultra 通用手表插件（勿扰/睡眠/影院/电量/Wi-Fi/闹钟/倒计时/世界时钟/日历/录音/相机/实况） |
+   | `com.samsung.wearable.watchuniteplugin` | Galaxy Watch8 / Ultra 通用手表插件（勿扰/睡眠/影院/电量/Wi-Fi/闹钟/倒计时/世界时钟/日历/录音/相机） |
    | `com.samsung.wearable.watch7plugin` | Galaxy Watch7 专用插件（同上，按实际已安装的插件勾选） |
    | `com.samsung.android.waterplugin` | Galaxy Watch4 / 5 / 6 / FE 插件（同上，按实际已安装的插件勾选） |
    | `com.samsung.android.samsungpay.gear` | 可选：三星智能卡去更新检测与账号登录修复 |
@@ -124,7 +123,7 @@
    > 模块本应用（`cn.com.nameidi.wearbridge`）**无需**勾选进自身作用域，配置通过 libxposed 远程偏好服务实时下发。
 
 4. 重启手机（或重启对应宿主应用）。
-5. 打开 WearBridge，按引导完成权限检查（支持 **Root 一键修复**），若需使用 **HyperOS 实况通知 ↔ 手表 Now Bar**，请授予「通知使用权」。
+5. 打开 WearBridge，按引导完成权限检查（支持 **Root 一键修复**）。
 
 ---
 
@@ -134,7 +133,7 @@ WearBridge 采用 4 标签页 Bento 设计（全面适配浅色 / 深色 / Monet
 
 - **总览**：实时连接与手表电量/佩戴状态卡片、5 大能力矩阵快捷入口、最近同步事件时间线与 7 日趋势图
 - **联动**：分段管理「勿扰与睡眠（含影院模式与戴表静音）」与「时钟与日历（闹钟 / 倒计时 / 世界时钟 / 日历增强）」
-- **生态**：分段管理「生态解锁（9 项解锁开关 + 手表录音/相机/实况通知工具）」与「健康桥接（21 类数据能力总览、无头同步配置与队列诊断台）」
+- **生态**：分段管理「生态解锁（9 项解锁开关 + 手表录音/相机工具）」与「健康桥接（21 类数据能力总览、无头同步配置与队列诊断台）」
 - **系统**：分段管理「系统环境（权限体检、手表遥测与焦点通知、Root Wi-Fi 同步、外观主题、双通道更新与 8 包名作用域清单）」与「进程保活（Root 进程实时监控与防杀守护）」
 
 ---
@@ -179,19 +178,18 @@ cd WearBrigde
 - 若三星健康开启了应用锁，或小米运动健康尚未登录/选择地区，请先手动打开对应应用完成一次解锁或登录。
 </details>
 
-<details>
-<summary><b>HyperOS 实况通知未同步到手表</b></summary>
-
-- 在 **生态 → 生态解锁 → 手表生态工具** 或 **系统 → 系统环境** 中点击「通知使用权」并开启 WearBridge 权限。
-- 确保手表蓝牙已连接且已开启 **系统 → 进程保活** 防止后台服务被冻结。
-</details>
-
 ---
 
 ## 免责声明
 
 WearBridge 为独立开源项目，与三星电子（Samsung）或小米科技（Xiaomi）无任何关联或背书关系。"Galaxy"、"Galaxy Watch"、"Galaxy Wearable" 与 "HyperOS" 分别为其各自所有者的商标。请合理合法使用，自行承担相关风险。
 
-## 开源协议
+## 许可协议
 
-本项目基于 **GNU General Public License v3.0 (GPL-3.0)** 协议开源，详见 [LICENSE](LICENSE)。
+Copyright © 2026 [799953468](https://github.com/799953468)
+
+本项目采用 **[知识共享 署名-非商业性使用-相同方式共享 4.0 国际许可协议 (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)**，详见 [LICENSE](LICENSE)。
+
+- **署名（BY）**：使用、复制、分发或修改本项目时，必须显著标明原作者（799953468）及原始仓库来源，并说明所做的修改。
+- **非商业性使用（NC）**：严禁将本项目及其衍生作品用于任何商业用途。
+- **相同方式共享（SA）**：如果对本项目进行修改、转换或二次创作，必须以相同的 **CC BY-NC-SA 4.0** 协议分发衍生作品。

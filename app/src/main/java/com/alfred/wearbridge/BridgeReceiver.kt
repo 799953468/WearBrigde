@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 
 /**
  * Receives explicit broadcasts from hooked processes: fallback DND path, events, health dumps,
- * watch telemetry, live-update bridge feedback, camera commands, and voice recorder transfers.
+ * watch telemetry, camera commands, and voice recorder transfers.
  */
 class BridgeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

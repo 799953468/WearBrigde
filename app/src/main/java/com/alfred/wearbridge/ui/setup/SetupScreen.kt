@@ -203,7 +203,7 @@ fun SetupScreen(
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "为小米等非三星安卓手机补全 Galaxy Watch 全套能力：双向联动、21 类健康桥接、实况与相机/录音、Root 保活及 Wi-Fi 同步。",
+                                    text = "为小米等非三星安卓手机补全 Galaxy Watch 全套能力：双向联动、21 类健康桥接、相机/录音与穿戴解锁、Root 保活及 Wi-Fi 同步。",
                                     style = type.cardSummary,
                                     color = colors.inkSecondary,
                                 )
@@ -217,7 +217,7 @@ fun SetupScreen(
                             MicroBadge("勿扰 · 影院 · 静音", colors.primary, colors.primaryContainer)
                             MicroBadge("闹钟 · 倒计时 · 日历", colors.primary, colors.primaryContainer)
                             MicroBadge("21 类健康桥接", colors.primary, colors.primaryContainer)
-                            MicroBadge("解锁 · 实况 · 相机", colors.primary, colors.primaryContainer)
+                            MicroBadge("解锁 · 录音 · 相机", colors.primary, colors.primaryContainer)
                             MicroBadge("Root 保活 · Wi-Fi", colors.primary, colors.primaryContainer)
                         }
                     }

@@ -14,7 +14,6 @@ import com.alfred.wearbridge.hook.dnd.ReverseDndHook
 import com.alfred.wearbridge.hook.dnd.SleepSignalHook
 import com.alfred.wearbridge.hook.health.MiHealthSinkHook
 import com.alfred.wearbridge.hook.health.SHealthDumpHook
-import com.alfred.wearbridge.hook.live.WatchNowBarHook
 import com.alfred.wearbridge.hook.recorder.WatchVoiceRecorderHook
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -68,7 +67,6 @@ class HookEntry : XposedModule() {
                         safely("watch calendar") { WatchCalendarHook.install(target) }
                         safely("watch voice recorder") { WatchVoiceRecorderHook.install(target) }
                         safely("watch camera controller") { WatchCameraControllerHook.install(target) }
-                        safely("watch now bar") { WatchNowBarHook.install(target) }
                     }
                     afterAppCreate(target) { app -> installPluginOrShm(target, app) }
                 }

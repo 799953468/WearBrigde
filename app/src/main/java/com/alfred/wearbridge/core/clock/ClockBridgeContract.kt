@@ -58,10 +58,22 @@ object ClockBridgeContract {
 
     /**
      * Marker extra attached to live countdown notifications posted by `WatchTimerHook`.
-     * Allows `:persist` bridge hooks to pass them through when `timer_sync_enabled` is on,
-     * even if the general HyperOS `live_updates_bridge_enabled` switch is off.
+     * Allows `:persist` bridge hooks to pass them through when `timer_sync_enabled` is on.
      */
     const val EXTRA_WEARBRIDGE_TIMER_LIVE = "wearbridge.timer_live.bridged"
+
+    /**
+     * Samsung `NotificationChecker.NOTIFICATION_TAG_WEARABLE_SYNC` tag used by the watch plugin
+     * for notifications explicitly intended to bridge to the watch.
+     */
+    const val TIMER_NOTIFICATION_TAG = "wearable_sync"
+
+    /** Android 16+ promoted ongoing extra & flag so Wear OS promotes timer cards into live ongoing chips. */
+    const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+    const val FLAG_PROMOTED_ONGOING = 0x40000
+
+    /** Verified Wear OS DataLayer path used by Samsung `NowbarMessageSender`. */
+    const val WEAR_DATALAYER_NOWBAR_SETTINGS_PATH = "/wcs_extension/sysui/nowbar/settings"
 
     /**
      * Spoofed Samsung Clock versionCode for WorldClock `ClockPackageInfo`.
