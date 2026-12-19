@@ -198,6 +198,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         maybeAutoCheckUpdate()
+        val cachedTelemetry = watchTelemetryStore.current()
+        if (cachedTelemetry.hasBatteryLevel || cachedTelemetry.updatedAtMs > 0L) {
+            watchExternalPublishers.publish(
+                state = cachedTelemetry,
+                config = configRepository.currentSyncConfig(),
+            )
+        }
     }
 
     fun onAction(action: AppUiAction) {

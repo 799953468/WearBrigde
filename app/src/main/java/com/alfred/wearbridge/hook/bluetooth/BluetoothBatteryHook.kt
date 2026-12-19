@@ -66,11 +66,31 @@ internal object BluetoothBatteryHook {
                     if (instance != null) {
                         adapterServiceInstance = instance
                         HookLog.i("captured AdapterService instance")
+                        (instance as? Context)?.let { serviceCtx ->
+                            ensureReceiverRegistered(serviceCtx.applicationContext ?: serviceCtx, target.processName)
+                        }
                         val cached = lastPayload
                         if (cached != null && cached.connected && HookConfig.current().watchBluetoothBatteryBroadcast) {
                             safely("re-apply cached watch BT battery") {
                                 applyPayload(cached)
                             }
+                        }
+                    }
+                    result
+                }
+            }
+        }
+        for (method in Reflect.findMethods(cls, "onCreate")) {
+            safely("hook AdapterService.onCreate") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    val self = chain.thisObject
+                    if (self != null) {
+                        if (adapterServiceInstance == null) {
+                            adapterServiceInstance = self
+                        }
+                        (self as? Context)?.let { serviceCtx ->
+                            ensureReceiverRegistered(serviceCtx.applicationContext ?: serviceCtx, target.processName)
                         }
                     }
                     result
@@ -88,16 +108,19 @@ internal object BluetoothBatteryHook {
         if (adapterServiceClass == null) {
             adapterServiceClass = Reflect.loadClassOrNull(ADAPTER_SERVICE_CLASS, target.classLoader)
         }
-        if (!receiverInstalled.compareAndSet(false, true)) return
+        ensureReceiverRegistered(app, target.processName)
+    }
 
+    private fun ensureReceiverRegistered(context: Context, processName: String) {
+        if (!receiverInstalled.compareAndSet(false, true)) return
         HookDsl.registerExportedReceiver(
-            context = app,
+            context = context,
             action = BridgeActions.BLUETOOTH_BATTERY_PUBLISH,
             logLabel = "BT watch battery publish",
         ) { _, intent ->
             if (intent != null) handlePublishIntent(intent)
         }
-        HookLog.i("BT battery receiver installed in ${target.processName}")
+        HookLog.i("BT battery receiver installed in $processName")
     }
 
     private fun handlePublishIntent(intent: Intent) {

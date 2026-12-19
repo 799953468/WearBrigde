@@ -119,10 +119,10 @@ class WatchSystemIntegrationPolicyTest {
     }
 
     @Test
-    fun deviceCenterShellCommandQuotesSpacesAndSpecialCharsSafely() {
+    fun deviceCenterShellCommandAvoidsColonsInExtraValues() {
         val payload = DeviceCenterPayload(
             deviceId = "wearbridge_watch_aabbccdd8fe3",
-            title = "Alfred's Galaxy Watch (6JGR)",
+            title = "Alfred's Galaxy Watch: Pro (6JGR)",
             macAddress = "AA:BB:CC:DD:8F:E3",
             batteryLevel = 77,
             charging = true,
@@ -132,8 +132,21 @@ class WatchSystemIntegrationPolicyTest {
         val cmd = WatchExternalPublishers.buildDeviceCenterContentCallCommand(payload)
         assertTrue(cmd.contains("--method __wearbridge_device_center__"))
         assertTrue(cmd.contains("--arg upsert"))
+        assertTrue(cmd.contains("--extra dc_mac:s:AABBCCDD8FE3"))
         assertTrue(cmd.contains("--extra dc_battery:i:77"))
         assertTrue(cmd.contains("--extra dc_charging:b:true"))
-        assertTrue(cmd.contains("'Alfred'\\''s Galaxy Watch (6JGR)'"))
+        assertTrue(cmd.contains("--extra dc_title_b64:s:"))
+        // Android's `content` CLI splits `--extra` tokens on `:` and rejects >2 colons.
+        val tokens = cmd.split(' ')
+        for (i in tokens.indices) {
+            if (tokens[i] == "--extra" && i + 1 < tokens.size) {
+                val binding = tokens[i + 1]
+                assertEquals(
+                    "binding must have exactly 2 colons: $binding",
+                    2,
+                    binding.count { it == ':' },
+                )
+            }
+        }
     }
 }

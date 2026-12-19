@@ -63,6 +63,7 @@ object HealthBridgeContract {
     const val EXTRA_DC_REMOVE = "dc_remove"
     const val EXTRA_DC_DEVICE_ID = "dc_device_id"
     const val EXTRA_DC_TITLE = "dc_title"
+    const val EXTRA_DC_TITLE_B64 = "dc_title_b64"
     const val EXTRA_DC_MAC = "dc_mac"
     const val EXTRA_DC_BATTERY = "dc_battery"
     const val EXTRA_DC_CHARGING = "dc_charging"

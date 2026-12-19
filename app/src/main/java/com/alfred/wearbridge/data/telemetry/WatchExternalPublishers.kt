@@ -13,6 +13,8 @@ import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /**
@@ -122,25 +124,32 @@ class WatchExternalPublishers(
     }
 
     companion object {
-        /** Builds the headless `content call` shell command targeting `com.mi.health:device`. */
+        /**
+         * Builds the headless `content call` shell command targeting `com.mi.health:device`.
+         *
+         * Android's `content` CLI splits `--extra` tokens on `:` and rejects values containing
+         * colons (e.g. `B0:64:E0:0D:8F:E3`), so MAC is passed in compact 12-hex form and title
+         * is URL-safe Base64 encoded.
+         */
         fun buildDeviceCenterContentCallCommand(payload: DeviceCenterPayload): String {
             val arg = if (payload.remove) "remove" else "upsert"
+            val compactMac = payload.macAddress.replace(":", "").replace("-", "")
+            val titleB64 = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.title.toByteArray(StandardCharsets.UTF_8))
+            val safeId = payload.deviceId.replace(":", "_")
             return buildString {
                 append("content call --uri ")
                 append(HealthBridgeContract.MI_MAIN_PROVIDER_URI)
                 append(" --method ").append(HealthBridgeContract.METHOD_DEVICE_CENTER_SYNC)
                 append(" --arg ").append(arg)
                 append(" --extra ").append(HealthBridgeContract.EXTRA_DC_REMOVE).append(":b:").append(payload.remove)
-                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_DEVICE_ID).append(":s:").append(shellQuote(payload.deviceId))
-                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_TITLE).append(":s:").append(shellQuote(payload.title))
-                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_MAC).append(":s:").append(shellQuote(payload.macAddress))
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_DEVICE_ID).append(":s:").append(safeId)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_TITLE_B64).append(":s:").append(titleB64)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_MAC).append(":s:").append(compactMac)
                 append(" --extra ").append(HealthBridgeContract.EXTRA_DC_BATTERY).append(":i:").append(payload.batteryLevel)
                 append(" --extra ").append(HealthBridgeContract.EXTRA_DC_CHARGING).append(":b:").append(payload.charging)
                 append(" --extra ").append(HealthBridgeContract.EXTRA_DC_CONNECTED).append(":b:").append(payload.connected)
             }
         }
-
-        private fun shellQuote(value: String): String =
-            "'" + value.replace("'", "'\\''") + "'"
     }
 }

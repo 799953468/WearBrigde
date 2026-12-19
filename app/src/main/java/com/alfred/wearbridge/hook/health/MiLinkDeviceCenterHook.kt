@@ -18,6 +18,8 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -291,7 +293,9 @@ internal object MiLinkDeviceCenterHook {
         val title = intent.getStringExtra(HealthBridgeContract.EXTRA_DC_TITLE)
             ?.takeIf { it.isNotBlank() }
             ?: WatchSystemIntegrationPolicy.DEFAULT_WATCH_TITLE
-        val mac = intent.getStringExtra(HealthBridgeContract.EXTRA_DC_MAC).orEmpty()
+        val mac = WatchSystemIntegrationPolicy.normalizeMac(
+            intent.getStringExtra(HealthBridgeContract.EXTRA_DC_MAC),
+        ).orEmpty()
         val battery = intent.getIntExtra(HealthBridgeContract.EXTRA_DC_BATTERY, -1)
         val charging = intent.getBooleanExtra(HealthBridgeContract.EXTRA_DC_CHARGING, false)
         val connected = intent.getBooleanExtra(HealthBridgeContract.EXTRA_DC_CONNECTED, false)
@@ -312,10 +316,20 @@ internal object MiLinkDeviceCenterHook {
         val deviceId = extras?.getString(HealthBridgeContract.EXTRA_DC_DEVICE_ID)
             ?.takeIf { it.isNotBlank() }
             ?: WatchSystemIntegrationPolicy.DEFAULT_DEVICE_CENTER_ID
-        val title = extras?.getString(HealthBridgeContract.EXTRA_DC_TITLE)
+        val titleFromB64 = extras?.getString(HealthBridgeContract.EXTRA_DC_TITLE_B64)
             ?.takeIf { it.isNotBlank() }
+            ?.let { encoded ->
+                runOrNull {
+                    String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8)
+                }?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        val title = titleFromB64
+            ?: extras?.getString(HealthBridgeContract.EXTRA_DC_TITLE)
+                ?.takeIf { it.isNotBlank() }
             ?: WatchSystemIntegrationPolicy.DEFAULT_WATCH_TITLE
-        val mac = extras?.getString(HealthBridgeContract.EXTRA_DC_MAC).orEmpty()
+        val mac = WatchSystemIntegrationPolicy.normalizeMac(
+            extras?.getString(HealthBridgeContract.EXTRA_DC_MAC),
+        ).orEmpty()
         val battery = extras?.getInt(HealthBridgeContract.EXTRA_DC_BATTERY, -1) ?: -1
         val charging = extras?.getBoolean(HealthBridgeContract.EXTRA_DC_CHARGING, false) ?: false
         val connected = extras?.getBoolean(HealthBridgeContract.EXTRA_DC_CONNECTED, false) ?: false
