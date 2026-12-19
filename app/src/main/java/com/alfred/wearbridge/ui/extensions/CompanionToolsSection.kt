@@ -15,8 +15,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * Watch companion ecosystem tools card rendered inside Extensions Seg 0 ("生态解锁"):
- * 1. Watch Voice Recorder enhancement (Wi-Fi Direct high-speed transfer + Mi Sound Recorder import)
- * 2. Watch Camera Controller for Xiaomi Camera (experimental remote shutter / zoom / thumbnail)
+ * 1. Watch APK Installer (push local `.apk` via watch plugin Bluetooth / Wi-Fi Direct without ADB)
+ * 2. Watch Voice Recorder enhancement (Wi-Fi Direct high-speed transfer + Mi Sound Recorder import)
+ * 3. Watch Camera Controller for Xiaomi Camera (experimental remote shutter / zoom / thumbnail)
  */
 @Composable
 fun CompanionToolsSection(
@@ -39,13 +40,19 @@ fun CompanionToolsSection(
     ) {
         SectionHeader(
             title = "手表生态工具",
-            subtitle = "录音高速导入与遥控小米相机",
-            badgeText = "$activeToolCount/2 已启用",
+            subtitle = "推送安装 APK、录音高速导入与遥控小米相机",
+            badgeText = "$activeToolCount/2 开关已启用",
             badgeContentColor = if (activeToolCount > 0) colors.primary else colors.inkTertiary,
             badgeContainerColor = if (activeToolCount > 0) colors.primaryContainer else colors.well,
         )
 
-        // 1. Watch Voice Recorder Enhancement
+        // 1. Watch APK Installer (Bluetooth / Wi-Fi Direct via hooked watch plugin)
+        WatchApkInstallCard(
+            state = state,
+            onAction = onAction,
+        )
+
+        // 2. Watch Voice Recorder Enhancement
         SurfaceCard {
             SwitchPreference(
                 title = "手表录音增强（Wi-Fi Direct 提速）",

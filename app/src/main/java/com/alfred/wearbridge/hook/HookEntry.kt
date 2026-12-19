@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
 import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
+import com.alfred.wearbridge.hook.apk.WatchApkInstallHook
 import com.alfred.wearbridge.hook.bluetooth.BluetoothBatteryHook
 import com.alfred.wearbridge.hook.camera.WatchCameraControllerHook
 import com.alfred.wearbridge.hook.clock.DeskClockTimerHook
@@ -145,6 +146,7 @@ class HookEntry : XposedModule() {
             safely("watch alarm") { WatchAlarmHook.install(target, app) }
             safely("watch timer") { WatchTimerHook.install(target, app) }
             safely("watch wifi sync") { WatchWifiSyncHook.install(target, app) }
+            safely("watch apk install") { WatchApkInstallHook.install(target, app) }
             if (config.watchVendorSpoof) {
                 safely("vendor") { WatchVendorSpoofHook.install(target) }
             }

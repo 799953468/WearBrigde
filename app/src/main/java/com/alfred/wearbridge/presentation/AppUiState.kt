@@ -1,5 +1,9 @@
 package com.alfred.wearbridge.presentation
 
+import com.alfred.wearbridge.core.apk.StagedWatchApk
+import com.alfred.wearbridge.core.apk.WatchApkPushStage
+import com.alfred.wearbridge.core.apk.WatchApkTransferMode
+import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.health.HealthCategory
@@ -29,6 +33,21 @@ data class WifiSyncUiState(
     val lastSyncedAt: Long = 0L,
     val lastSuccess: Boolean? = null,
 )
+
+/** Live UI state for pushing a local `.apk` file to Galaxy Watch via the hooked watch plugin. */
+data class WatchApkInstallUiState(
+    val transferMode: WatchApkTransferMode = WatchApkTransferMode.AUTO,
+    val stagedApk: StagedWatchApk? = null,
+    val isStaging: Boolean = false,
+    val stage: WatchApkPushStage = WatchApkPushStage.IDLE,
+    val lastResultText: String? = null,
+    val lastTransport: WatchApkTransport = WatchApkTransport.UNKNOWN,
+    val lastAtMs: Long = 0L,
+    val lastSuccess: Boolean? = null,
+) {
+    val isBusy: Boolean
+        get() = isStaging || stage == WatchApkPushStage.SENDING
+}
 
 /** Grouping of the 21 bridged Samsung Health -> Mi Health data categories. */
 enum class HealthCategoryGroup(val title: String) {
@@ -115,6 +134,7 @@ data class AppUiState(
     val keepAlive: KeepAliveState = KeepAliveState(),
     val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
     val wifiSync: WifiSyncUiState = WifiSyncUiState(),
+    val watchApkInstall: WatchApkInstallUiState = WatchApkInstallUiState(),
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,

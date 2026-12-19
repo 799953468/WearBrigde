@@ -3,16 +3,23 @@ package com.alfred.wearbridge.presentation
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.WearBridgeApp
+import com.alfred.wearbridge.core.apk.StagedWatchApk
+import com.alfred.wearbridge.core.apk.WatchApkPushStage
+import com.alfred.wearbridge.core.apk.WatchApkPushStatus
+import com.alfred.wearbridge.core.apk.WatchApkTransferMode
+import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.apk.WatchApkStageResult
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.health.HealthBridgeState
@@ -30,6 +37,7 @@ import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.wifi.WifiSyncStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -66,6 +74,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val watchExternalPublishers = container.watchExternalPublishers
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
+    private val watchApkRepository = container.watchApkRepository
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -82,12 +91,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
     private val _keepAlive = MutableStateFlow(keepAliveRepository.cachedState())
     private val _wifiSyncing = MutableStateFlow(false)
+    private val _stagedWatchApk = MutableStateFlow<StagedWatchApk?>(null)
+    private val _stagingWatchApk = MutableStateFlow(false)
     private val _update = MutableStateFlow(
         UpdateState(channel = updateRepository.currentChannel()),
     )
     private val _busyTask = MutableStateFlow<String?>(null)
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
     private var keepAliveRefreshJob: Job? = null
+    private var watchApkTimeoutJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var updateDownloadCancelFlag: AtomicBoolean = AtomicBoolean(false)
@@ -115,6 +127,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private data class CompanionSnapshot(
         val watchTelemetry: WatchTelemetryState,
         val wifiSync: WifiSyncUiState,
+        val watchApkInstall: WatchApkInstallUiState,
     )
 
     private val persistedFlow = combine(
@@ -144,14 +157,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         keepAlive.copy(config = keepAliveConfig)
     }
 
+    private val watchApkFlow = combine(
+        watchApkRepository.transferMode,
+        _stagedWatchApk,
+        _stagingWatchApk,
+        watchApkRepository.status,
+    ) { mode, stagedApk, isStaging, status ->
+        status.toUiState(
+            transferMode = mode,
+            stagedApk = stagedApk,
+            isStaging = isStaging,
+        )
+    }
+
     private val companionFlow = combine(
         watchTelemetryStore.state,
         wifiSyncRepository.status,
         _wifiSyncing,
-    ) { watchTelemetry, wifiStatus, wifiSyncing ->
+        watchApkFlow,
+    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
+            watchApkInstall = watchApkInstall,
         )
     }
 
@@ -174,6 +202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = keepAlive,
             watchTelemetry = companion.watchTelemetry,
             wifiSync = companion.wifiSync,
+            watchApkInstall = companion.watchApkInstall,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -192,6 +221,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = _keepAlive.value,
             watchTelemetry = watchTelemetryStore.state.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
+            watchApkInstall = watchApkRepository.status.value.toUiState(
+                transferMode = watchApkRepository.currentTransferMode(),
+                stagedApk = null,
+                isStaging = false,
+            ),
             update = _update.value,
         ),
     )
@@ -380,6 +414,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 notifyWatchCameraOobeSync()
             }
 
+            // Watch APK install push
+            is AppUiAction.SelectWatchApk -> selectWatchApk(action.uri)
+            AppUiAction.ClearSelectedWatchApk -> clearSelectedWatchApk()
+            is AppUiAction.SetWatchApkTransferMode -> watchApkRepository.setTransferMode(action.mode)
+            AppUiAction.PushSelectedWatchApk -> pushSelectedWatchApk()
+
             // Extended unlock suite toggles
             is AppUiAction.ToggleUnlockShmAgeGate -> {
                 updateSyncConfig { it.copy(unlockShmAgeGate = action.enabled) }
@@ -508,6 +548,92 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _wifiSyncing.value = false
             emitMessage(result.message, isError = !result.ok)
+        }
+    }
+
+    private fun selectWatchApk(uri: Uri) {
+        if (_stagingWatchApk.value || watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {
+            return
+        }
+        _stagingWatchApk.value = true
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                watchApkRepository.stageApkFromUri(uri)
+            }
+            _stagingWatchApk.value = false
+            when (result) {
+                is WatchApkStageResult.Ready -> {
+                    _stagedWatchApk.value = result.apk
+                    emitMessage("已解析安装包：${result.apk.labelOrPackage}")
+                }
+                is WatchApkStageResult.Invalid -> {
+                    emitMessage(result.reason, isError = true)
+                }
+            }
+        }
+    }
+
+    private fun clearSelectedWatchApk() {
+        if (_stagingWatchApk.value) return
+        _stagedWatchApk.value = null
+        watchApkTimeoutJob?.cancel()
+        watchApkTimeoutJob = null
+        viewModelScope.launch(Dispatchers.IO) {
+            watchApkRepository.clearStagedCache()
+        }
+        if (watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {
+            watchApkRepository.recordPluginResult(
+                stage = WatchApkPushStage.IDLE,
+                success = null,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = null,
+                packageName = null,
+                fileName = null,
+                detail = "已取消等待，可重新选择并推送",
+            )
+        }
+    }
+
+    private fun pushSelectedWatchApk() {
+        val staged = _stagedWatchApk.value
+        if (staged == null) {
+            emitMessage("请先选择一个本地 .apk 安装包", isError = true)
+            return
+        }
+        if (_stagingWatchApk.value || watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {
+            return
+        }
+        val mode = watchApkRepository.currentTransferMode()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                watchApkRepository.pushStagedApk(staged = staged, mode = mode)
+            }
+            emitMessage(result.message, isError = !result.ok)
+            if (result.ok) {
+                scheduleWatchApkTimeout(staged)
+            }
+        }
+    }
+
+    private fun scheduleWatchApkTimeout(staged: StagedWatchApk) {
+        watchApkTimeoutJob?.cancel()
+        val dispatchedAt = watchApkRepository.currentStatus().lastAtMs
+        watchApkTimeoutJob = viewModelScope.launch {
+            delay(WATCH_APK_TIMEOUT_MS)
+            val current = watchApkRepository.currentStatus()
+            if (current.stage == WatchApkPushStage.SENDING && current.lastAtMs >= dispatchedAt) {
+                val msg = "等待手表插件回传超时：请确认 LSPosed 已勾选手表插件、插件已重启且手表处于连接状态"
+                watchApkRepository.recordPluginResult(
+                    stage = WatchApkPushStage.FAILED,
+                    success = false,
+                    transport = current.lastTransport,
+                    appName = staged.displayName,
+                    packageName = staged.packageName,
+                    fileName = staged.stagedFileName,
+                    detail = msg,
+                )
+                emitMessage(msg, isError = true)
+            }
         }
     }
 
@@ -1016,4 +1142,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastSyncedAt = lastSyncAtMs,
         lastSuccess = lastSuccess,
     )
+
+    private fun WatchApkPushStatus.toUiState(
+        transferMode: WatchApkTransferMode,
+        stagedApk: StagedWatchApk?,
+        isStaging: Boolean,
+    ): WatchApkInstallUiState = WatchApkInstallUiState(
+        transferMode = transferMode,
+        stagedApk = stagedApk,
+        isStaging = isStaging,
+        stage = stage,
+        lastResultText = lastMessage.takeIf { it.isNotBlank() },
+        lastTransport = lastTransport,
+        lastAtMs = lastAtMs,
+        lastSuccess = lastSuccess,
+    )
+
+    companion object {
+        private const val WATCH_APK_TIMEOUT_MS = 120_000L
+    }
 }

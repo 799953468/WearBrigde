@@ -1,5 +1,7 @@
 package com.alfred.wearbridge.presentation
 
+import android.net.Uri
+import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -55,6 +57,12 @@ sealed interface AppUiAction {
     data class ToggleVoiceRecorderEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
     data class ToggleCameraController(val enabled: Boolean) : AppUiAction
+
+    // Watch APK install push actions
+    data class SelectWatchApk(val uri: Uri) : AppUiAction
+    data object ClearSelectedWatchApk : AppUiAction
+    data class SetWatchApkTransferMode(val mode: WatchApkTransferMode) : AppUiAction
+    data object PushSelectedWatchApk : AppUiAction
 
     // Extended unlock suite actions
     data class ToggleUnlockShmAgeGate(val enabled: Boolean) : AppUiAction

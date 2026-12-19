@@ -1,0 +1,142 @@
+package com.alfred.wearbridge.core.apk
+
+/**
+ * Transport mode for pushing a local `.apk` file to Galaxy Watch via the hooked watch plugin's
+ * `WatchFaceResourceMessenger` / `WatchFaceCompanionHelper` channel (no Wireless ADB required).
+ */
+enum class WatchApkTransferMode(
+    val label: String,
+    val preferWifiDirect: Boolean,
+) {
+    /** Try Samsung's Wi-Fi Direct file server first and fall back to Bluetooth Channel automatically. */
+    AUTO("智能（优先 Wi-Fi）", preferWifiDirect = true),
+
+    /** Stream directly over Wearable DataLayer Bluetooth `ChannelClient` without Wi-Fi Direct handshake. */
+    BLUETOOTH_ONLY("仅蓝牙通道", preferWifiDirect = false),
+    ;
+
+    companion object {
+        fun fromName(name: String?): WatchApkTransferMode =
+            entries.firstOrNull { it.name == name } ?: AUTO
+    }
+}
+
+/** High-level lifecycle stage of a watch APK push operation. */
+enum class WatchApkPushStage {
+    IDLE,
+    STAGING,
+    SENDING,
+    SENT,
+    FAILED,
+    ;
+
+    companion object {
+        fun fromName(name: String?): WatchApkPushStage =
+            entries.firstOrNull { it.name == name } ?: IDLE
+    }
+}
+
+/** Transport channel reported by the watch plugin hook during/after APK transfer. */
+enum class WatchApkTransport(val label: String) {
+    UNKNOWN(""),
+    WIFI_DIRECT("Wi-Fi Direct"),
+    BLUETOOTH("蓝牙通道"),
+    ;
+
+    companion object {
+        fun fromName(name: String?): WatchApkTransport =
+            entries.firstOrNull { it.name == name } ?: UNKNOWN
+    }
+}
+
+/** Validated local APK staged in WearBridge's FileProvider cache directory and ready to push. */
+data class StagedWatchApk(
+    val displayName: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val sizeBytes: Long,
+    val stagedFileName: String,
+    val stagedFilePath: String,
+) {
+    val labelOrPackage: String
+        get() = displayName.ifBlank { packageName.ifBlank { stagedFileName } }
+}
+
+/** Persisted and live status of the latest watch APK push attempt. */
+data class WatchApkPushStatus(
+    val stage: WatchApkPushStage = WatchApkPushStage.IDLE,
+    val lastAtMs: Long = 0L,
+    val lastAppName: String = "",
+    val lastPackageName: String = "",
+    val lastFileName: String = "",
+    val lastTransport: WatchApkTransport = WatchApkTransport.UNKNOWN,
+    val lastSuccess: Boolean? = null,
+    val lastMessage: String = "",
+)
+
+/**
+ * Pure naming and Wearable channel-path helpers shared between the companion app and the
+ * watch plugin hook.
+ */
+object WatchApkFileNamePolicy {
+    const val CHANNEL_PATH_PREFIX = "/w_module_watchface/channel/application_package/"
+    private const val MAX_STEM_LENGTH = 48
+    private const val DEFAULT_STEM = "watch_app"
+
+    private val unsafeChars = Regex("[^A-Za-z0-9._-]")
+    private val multiUnderscore = Regex("_+")
+
+    /**
+     * Produces a safe, single-segment ASCII `.apk` filename compatible with both `File(filesDir, name)`
+     * and Samsung's `ChannelAppPackageDataSender.fileNameInPath(name)` (which keeps `[A-Za-z0-9_]`).
+     */
+    fun sanitizeFileName(rawName: String?, fallbackPackageName: String? = null): String {
+        val rawLeaf = rawName
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.trim()
+            .orEmpty()
+        val rawWithoutExt = if (rawLeaf.endsWith(".apk", ignoreCase = true)) {
+            rawLeaf.dropLast(4)
+        } else {
+            rawLeaf
+        }
+        val primaryStem = cleanStem(rawWithoutExt)
+        val fallbackStem = cleanStem(fallbackPackageName.orEmpty())
+        val chosen = when {
+            primaryStem.isNotEmpty() -> primaryStem
+            fallbackStem.isNotEmpty() -> fallbackStem
+            else -> DEFAULT_STEM
+        }
+        return "$chosen.apk"
+    }
+
+    /** Returns true when a GMS `ChannelClient.Channel` path belongs to watch APK transfer. */
+    fun isApplicationPackageChannelPath(path: String?): Boolean =
+        !path.isNullOrBlank() && path.startsWith(CHANNEL_PATH_PREFIX)
+
+    /** Formats a GMS `ChannelClient` close reason into a user-readable Chinese failure suffix. */
+    fun formatChannelCloseReason(closeReason: Int, errorCode: Int): String {
+        val reason = when (closeReason) {
+            0 -> "正常关闭"
+            1 -> "手表蓝牙连接已断开"
+            2 -> "手表端已关闭通道"
+            3 -> "手机端已取消传输"
+            4 -> "连接超时（请确认手表在线且在附近）"
+            else -> "通道错误($closeReason)"
+        }
+        return if (errorCode != 0) "$reason，错误码 $errorCode" else reason
+    }
+
+    private fun cleanStem(input: String): String {
+        if (input.isBlank()) return ""
+        val cleaned = input
+            .replace(unsafeChars, "_")
+            .replace("..", "_")
+            .replace(multiUnderscore, "_")
+            .trim('.', '_', '-')
+        if (cleaned.isEmpty()) return ""
+        return cleaned.take(MAX_STEM_LENGTH).trimEnd('.', '_', '-')
+    }
+}

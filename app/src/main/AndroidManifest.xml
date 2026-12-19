@@ -60,6 +60,7 @@
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_THEATER_MODE" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_DISCONNECT_ALERT" />
                 <action android:name="cn.com.nameidi.wearbridge.ACTION_WIFI_SYNC_RESULT" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_WATCH_APK_INSTALL_RESULT" />
                 <action android:name="com.alfred.wearbridge.action.CAMERA_COMMAND" />
                 <action android:name="com.alfred.wearbridge.action.CAMERA_STATE_PUSH" />
                 <action android:name="com.alfred.wearbridge.action.RECORDER_FILE_RECEIVED" />

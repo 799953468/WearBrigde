@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.dnd.WearingMuteController
+import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
@@ -53,6 +54,10 @@ class AppContainer(
         shell = shell,
         eventLogStore = eventLogStore,
     )
+    val watchApkRepository: WatchApkRepository = WatchApkRepository(
+        context = appContext,
+        eventLogStore = eventLogStore,
+    )
     val cameraBridgeController: CameraBridgeController = CameraBridgeController(appContext, shell)
     val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(appContext, shell)
     val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
@@ -66,6 +71,7 @@ class AppContainer(
         watchExternalPublishers = watchExternalPublishers,
         wearingMuteController = wearingMuteController,
         wifiSyncRepository = wifiSyncRepository,
+        watchApkRepository = watchApkRepository,
         cameraBridgeController = cameraBridgeController,
         voiceRecorderBridge = voiceRecorderBridge,
     )

@@ -26,6 +26,12 @@ object BridgeActions {
     /** Watch plugin -> companion app broadcast reporting Wi-Fi sync delivery outcome. */
     const val WIFI_SYNC_RESULT = "${PackageNames.MODULE}.ACTION_WIFI_SYNC_RESULT"
 
+    /** Companion app -> watch plugin broadcast requesting local APK push to the watch. */
+    const val WATCH_APK_PUSH = "${PackageNames.MODULE}.ACTION_WATCH_APK_PUSH"
+
+    /** Watch plugin -> companion app broadcast reporting watch APK push progress or outcome. */
+    const val WATCH_APK_INSTALL_RESULT = "${PackageNames.MODULE}.ACTION_WATCH_APK_INSTALL_RESULT"
+
     /** Companion app / watch plugin -> `com.android.bluetooth` hook broadcast to announce watch battery. */
     const val BLUETOOTH_BATTERY_PUBLISH = "${PackageNames.MODULE}.ACTION_BLUETOOTH_BATTERY_PUBLISH"
 
@@ -66,6 +72,16 @@ object BridgeActions {
     const val EXTRA_WIFI_FORCE = "wifi_force"
     const val EXTRA_WIFI_SUCCESS = "wifi_success"
     const val EXTRA_WIFI_TARGET_COUNT = "wifi_target_count"
+
+    // Watch APK push extras.
+    const val EXTRA_APK_URI = "apk_uri"
+    const val EXTRA_APK_FILE_NAME = "apk_file_name"
+    const val EXTRA_APK_APP_NAME = "apk_app_name"
+    const val EXTRA_APK_PACKAGE_NAME = "apk_package_name"
+    const val EXTRA_APK_PREFER_WIFI_DIRECT = "apk_prefer_wifi_direct"
+    const val EXTRA_APK_STAGE = "apk_stage"
+    const val EXTRA_APK_TRANSPORT = "apk_transport"
+    const val EXTRA_APK_SUCCESS = "apk_success"
 }
 
 /**

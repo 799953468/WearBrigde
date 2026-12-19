@@ -3,6 +3,8 @@ package com.alfred.wearbridge.data.telemetry
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import com.alfred.wearbridge.core.apk.WatchApkPushStage
+import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.AutomationActions
 import com.alfred.wearbridge.core.contract.BridgeActions
@@ -19,6 +21,7 @@ import com.alfred.wearbridge.core.telemetry.WatchChargingState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
@@ -39,6 +42,7 @@ class BridgeEventProcessor(
     private val watchExternalPublishers: WatchExternalPublishers? = null,
     private val wearingMuteController: WearingMuteController? = null,
     private val wifiSyncRepository: WifiSyncRepository? = null,
+    private val watchApkRepository: WatchApkRepository? = null,
     private val cameraBridgeController: CameraBridgeController? = null,
     private val voiceRecorderBridge: VoiceRecorderBridge? = null,
 ) {
@@ -53,6 +57,7 @@ class BridgeEventProcessor(
             BridgeActions.WATCH_WEARING_CHANGED -> onWatchWearingChanged(context, intent)
             BridgeActions.WATCH_THEATER_MODE -> onWatchTheaterMode(context, intent)
             BridgeActions.WIFI_SYNC_RESULT -> onWifiSyncResult(intent)
+            BridgeActions.WATCH_APK_INSTALL_RESULT -> onWatchApkInstallResult(intent)
             MediaBridgeContract.ACTION_CAMERA_COMMAND -> onCameraCommand(intent)
             MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED -> onRecorderFileReceived(intent)
             Intent.ACTION_SCREEN_ON -> onScreenInteractiveChanged(screenOn = true)
@@ -370,6 +375,46 @@ class BridgeEventProcessor(
             timeMs = time,
         )
         if (configRepository.currentSyncConfig().reportEvents && !detail.isNullOrBlank()) {
+            eventLogStore.add(
+                message = detail,
+                direction = SyncDirection.PHONE_TO_WATCH,
+                time = time,
+            )
+        }
+    }
+
+    private fun onWatchApkInstallResult(intent: Intent) {
+        val time = intent.getLongExtra(BridgeActions.EXTRA_TIME, System.currentTimeMillis())
+        val stage = WatchApkPushStage.fromName(intent.getStringExtra(BridgeActions.EXTRA_APK_STAGE))
+        val success = if (intent.hasExtra(BridgeActions.EXTRA_APK_SUCCESS)) {
+            intent.getBooleanExtra(BridgeActions.EXTRA_APK_SUCCESS, false)
+        } else {
+            when (stage) {
+                WatchApkPushStage.SENT -> true
+                WatchApkPushStage.FAILED -> false
+                else -> null
+            }
+        }
+        val transport = WatchApkTransport.fromName(intent.getStringExtra(BridgeActions.EXTRA_APK_TRANSPORT))
+        val appName = intent.getStringExtra(BridgeActions.EXTRA_APK_APP_NAME)
+        val packageName = intent.getStringExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME)
+        val fileName = intent.getStringExtra(BridgeActions.EXTRA_APK_FILE_NAME)
+        val detail = intent.getStringExtra(BridgeActions.EXTRA_MESSAGE)
+
+        watchApkRepository?.recordPluginResult(
+            stage = stage,
+            success = success,
+            transport = transport,
+            appName = appName,
+            packageName = packageName,
+            fileName = fileName,
+            detail = detail,
+            timeMs = time,
+        )
+        if (configRepository.currentSyncConfig().reportEvents &&
+            !detail.isNullOrBlank() &&
+            (stage == WatchApkPushStage.SENT || stage == WatchApkPushStage.FAILED)
+        ) {
             eventLogStore.add(
                 message = detail,
                 direction = SyncDirection.PHONE_TO_WATCH,
