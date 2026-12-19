@@ -53,6 +53,7 @@ class WatchTelemetryStore(
             .putInt(KEY_WRIST_DETECTION, TriState.encode(next.wristDetectionEnabled))
             .putInt(KEY_THEATER_MODE, TriState.encode(next.theaterModeEnabled))
             .putString(KEY_DEVICE_ID, next.deviceId)
+            .putString(KEY_DEVICE_NAME, next.deviceName)
             .putString(KEY_NODE_ID, next.nodeId)
             .putLong(KEY_UPDATED_AT_MS, next.updatedAtMs)
             .putLong(KEY_LAST_DISCONNECTED_AT_MS, next.lastDisconnectedAtMs)
@@ -105,6 +106,7 @@ class WatchTelemetryStore(
         wristDetectionEnabled = TriState.decode(prefs.getInt(KEY_WRIST_DETECTION, TriState.UNKNOWN)),
         theaterModeEnabled = TriState.decode(prefs.getInt(KEY_THEATER_MODE, TriState.UNKNOWN)),
         deviceId = prefs.getString(KEY_DEVICE_ID, null),
+        deviceName = prefs.getString(KEY_DEVICE_NAME, null),
         nodeId = prefs.getString(KEY_NODE_ID, null),
         updatedAtMs = prefs.getLong(KEY_UPDATED_AT_MS, 0L),
         lastDisconnectedAtMs = prefs.getLong(KEY_LAST_DISCONNECTED_AT_MS, 0L),
@@ -125,6 +127,7 @@ class WatchTelemetryStore(
         private const val KEY_WRIST_DETECTION = "wrist_detection"
         private const val KEY_THEATER_MODE = "theater_mode"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_NODE_ID = "node_id"
         private const val KEY_UPDATED_AT_MS = "updated_at_ms"
         private const val KEY_LAST_DISCONNECTED_AT_MS = "last_disconnected_at_ms"

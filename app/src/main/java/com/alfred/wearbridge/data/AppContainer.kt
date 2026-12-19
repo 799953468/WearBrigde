@@ -21,6 +21,7 @@ import com.alfred.wearbridge.data.shell.SystemGateway
 import com.alfred.wearbridge.data.telemetry.BridgeEventProcessor
 import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.alfred.wearbridge.data.telemetry.SyncStatusStore
+import com.alfred.wearbridge.data.telemetry.WatchExternalPublishers
 import com.alfred.wearbridge.data.telemetry.WatchTelemetryNotifier
 import com.alfred.wearbridge.data.telemetry.WatchTelemetryStore
 import com.alfred.wearbridge.data.update.UpdateDownloader
@@ -45,6 +46,7 @@ class AppContainer(
     val syncStatusStore: SyncStatusStore = SyncStatusStore(appContext)
     val watchTelemetryStore: WatchTelemetryStore = WatchTelemetryStore(appContext)
     val watchTelemetryNotifier: WatchTelemetryNotifier = WatchTelemetryNotifier(appContext)
+    val watchExternalPublishers: WatchExternalPublishers = WatchExternalPublishers(appContext, shell)
     val wearingMuteController: WearingMuteController = WearingMuteController(appContext)
     val wifiSyncRepository: WifiSyncRepository = WifiSyncRepository(
         context = appContext,
@@ -61,6 +63,7 @@ class AppContainer(
         healthSyncScheduler = healthSyncScheduler,
         watchTelemetryStore = watchTelemetryStore,
         watchTelemetryNotifier = watchTelemetryNotifier,
+        watchExternalPublishers = watchExternalPublishers,
         wearingMuteController = wearingMuteController,
         wifiSyncRepository = wifiSyncRepository,
         cameraBridgeController = cameraBridgeController,

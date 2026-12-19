@@ -65,6 +65,7 @@ data class WatchTelemetryState(
     val wristDetectionEnabled: Boolean? = null,
     val theaterModeEnabled: Boolean? = null,
     val deviceId: String? = null,
+    val deviceName: String? = null,
     val nodeId: String? = null,
     val updatedAtMs: Long = 0L,
     val lastDisconnectedAtMs: Long = 0L,
@@ -97,6 +98,7 @@ data class WatchBatterySample(
     val isProtectedFully: Boolean = false,
     val connectionType: WatchConnectionType = WatchConnectionType.UNKNOWN,
     val deviceId: String? = null,
+    val deviceName: String? = null,
     val nodeId: String? = null,
 )
 
@@ -205,6 +207,7 @@ object WatchTelemetryPolicy {
             isProtectedFully = nextProtectedFull,
             connectionType = nextConnection,
             deviceId = sample.deviceId?.takeIf { it.isNotBlank() } ?: previous.deviceId,
+            deviceName = sample.deviceName?.takeIf { it.isNotBlank() } ?: previous.deviceName,
             nodeId = sample.nodeId?.takeIf { it.isNotBlank() } ?: previous.nodeId,
             updatedAtMs = nowMs,
             lastDisconnectedAtMs = if (triggerDisconnect) nowMs else previous.lastDisconnectedAtMs,

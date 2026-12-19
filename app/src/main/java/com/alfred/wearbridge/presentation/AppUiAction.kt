@@ -39,6 +39,8 @@ sealed interface AppUiAction {
     data class ToggleWatchFullChargeAlert(val enabled: Boolean) : AppUiAction
     data class SetWatchFullChargeThreshold(val threshold: Int) : AppUiAction
     data class ToggleWatchDisconnectAlert(val enabled: Boolean) : AppUiAction
+    data class ToggleWatchBluetoothBatteryBroadcast(val enabled: Boolean) : AppUiAction
+    data class ToggleWatchDeviceCenterBridge(val enabled: Boolean) : AppUiAction
     data class ToggleTheaterModeSync(val enabled: Boolean) : AppUiAction
     data class ToggleWearingAutoMute(val enabled: Boolean) : AppUiAction
 

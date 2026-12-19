@@ -1,0 +1,312 @@
+package com.alfred.wearbridge.hook.bluetooth
+
+import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import com.alfred.wearbridge.core.contract.BridgeActions
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.telemetry.BluetoothBatteryPayload
+import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
+import com.alfred.wearbridge.hook.runtime.HookConfig
+import com.alfred.wearbridge.hook.runtime.HookDsl
+import com.alfred.wearbridge.hook.runtime.HookLog
+import com.alfred.wearbridge.hook.runtime.HookRuntime
+import com.alfred.wearbridge.hook.runtime.HookTarget
+import com.alfred.wearbridge.hook.runtime.Reflect
+import com.alfred.wearbridge.hook.runtime.runOrNull
+import com.alfred.wearbridge.hook.runtime.safely
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * System Bluetooth (`com.android.bluetooth`) battery announcer hook.
+ *
+ * Listens for [BridgeActions.BLUETOOTH_BATTERY_PUBLISH] broadcasts and feeds Galaxy Watch battery
+ * level + charging state directly into Android's `RemoteDevices` and `AdapterService` metadata DB:
+ * - Updates `RemoteDevices.updateBatteryLevel(device, level, fromBas = true)` so
+ *   `BluetoothDevice.getBatteryLevel()` returns the real percentage and the system emits the
+ *   genuine `android.bluetooth.device.action.BATTERY_LEVEL_CHANGED` broadcast (visible in
+ *   Settings -> Bluetooth, Status Bar Bluetooth indicator, Battery Widget, and `com.xiaomi.bluetooth`).
+ * - Updates `METADATA_MAIN_BATTERY` (18) and `METADATA_MAIN_CHARGING` (19) via
+ *   `AdapterService.setMetadata(...)` for richer device detail cards and charging indicators.
+ * - Resets battery level & metadata cleanly on watch disconnect or when toggled off.
+ */
+internal object BluetoothBatteryHook {
+    private const val ADAPTER_SERVICE_CLASS = "com.android.bluetooth.btservice.AdapterService"
+
+    private val earlyInstalled = AtomicBoolean(false)
+    private val receiverInstalled = AtomicBoolean(false)
+
+    @Volatile
+    private var adapterServiceClass: Class<*>? = null
+
+    @Volatile
+    private var adapterServiceInstance: Any? = null
+
+    @Volatile
+    private var lastPayload: BluetoothBatteryPayload? = null
+
+    fun installEarly(target: HookTarget) {
+        if (target.packageName != PackageNames.BLUETOOTH) return
+        if (!earlyInstalled.compareAndSet(false, true)) return
+
+        val cls = Reflect.loadClassOrNull(ADAPTER_SERVICE_CLASS, target.classLoader) ?: run {
+            HookLog.i("AdapterService not found in ${target.processName}, BT battery hook skipped")
+            return
+        }
+        adapterServiceClass = cls
+
+        for (method in Reflect.findMethods(cls, "setAdapterService")) {
+            safely("hook AdapterService.setAdapterService") {
+                HookRuntime.hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    val instance = chain.args.firstOrNull()
+                    if (instance != null) {
+                        adapterServiceInstance = instance
+                        HookLog.i("captured AdapterService instance")
+                        val cached = lastPayload
+                        if (cached != null && cached.connected && HookConfig.current().watchBluetoothBatteryBroadcast) {
+                            safely("re-apply cached watch BT battery") {
+                                applyPayload(cached)
+                            }
+                        }
+                    }
+                    result
+                }
+            }
+        }
+        HookLog.i("BT battery early hook installed in ${target.processName}")
+    }
+
+    fun install(target: HookTarget, app: Application) {
+        if (target.packageName != PackageNames.BLUETOOTH) return
+        if (earlyInstalled.compareAndSet(false, true)) {
+            installEarly(target)
+        }
+        if (adapterServiceClass == null) {
+            adapterServiceClass = Reflect.loadClassOrNull(ADAPTER_SERVICE_CLASS, target.classLoader)
+        }
+        if (!receiverInstalled.compareAndSet(false, true)) return
+
+        HookDsl.registerExportedReceiver(
+            context = app,
+            action = BridgeActions.BLUETOOTH_BATTERY_PUBLISH,
+            logLabel = "BT watch battery publish",
+        ) { _, intent ->
+            if (intent != null) handlePublishIntent(intent)
+        }
+        HookLog.i("BT battery receiver installed in ${target.processName}")
+    }
+
+    private fun handlePublishIntent(intent: Intent) {
+        val rawMac = intent.getStringExtra(BridgeActions.EXTRA_DEVICE_ID)
+        val level = intent.getIntExtra(BridgeActions.EXTRA_BATTERY_LEVEL, -1)
+        val charging = intent.getBooleanExtra(BridgeActions.EXTRA_CHARGING, false)
+        val connected = intent.getBooleanExtra(BridgeActions.EXTRA_CONNECTED, level in 0..100)
+
+        val payload = BluetoothBatteryPayload(
+            macAddress = WatchSystemIntegrationPolicy.normalizeMac(rawMac),
+            batteryLevel = if (connected && level in 0..100) level else -1,
+            charging = connected && charging,
+            connected = connected && level in 0..100,
+        )
+        lastPayload = payload
+
+        val config = HookConfig.current()
+        if (!config.watchBluetoothBatteryBroadcast && payload.connected) {
+            HookLog.i("BT watch battery publish ignored (switch disabled)")
+            return
+        }
+        applyPayload(payload)
+    }
+
+    private fun applyPayload(payload: BluetoothBatteryPayload) {
+        val adapterService = resolveAdapterService() ?: run {
+            HookLog.i("AdapterService not ready yet, deferring BT watch battery update")
+            return
+        }
+        val device = resolveWatchDevice(adapterService, payload.macAddress) ?: run {
+            HookLog.i("watch BluetoothDevice not found (mac=${payload.macAddress ?: "auto"})")
+            return
+        }
+        val remoteDevices = resolveRemoteDevices(adapterService) ?: run {
+            HookLog.i("RemoteDevices not available on AdapterService")
+            return
+        }
+
+        if (payload.connected && payload.batteryLevel in 0..100) {
+            val updated = updateRemoteBatteryLevel(remoteDevices, device, payload.batteryLevel)
+            setDeviceMetadata(
+                adapterService = adapterService,
+                device = device,
+                key = WatchSystemIntegrationPolicy.BT_METADATA_MAIN_BATTERY,
+                value = payload.batteryLevel.toString(),
+            )
+            setDeviceMetadata(
+                adapterService = adapterService,
+                device = device,
+                key = WatchSystemIntegrationPolicy.BT_METADATA_MAIN_CHARGING,
+                value = payload.charging.toString(),
+            )
+            HookLog.i(
+                "announced watch BT battery: addr=${device.address.takeLast(5)} " +
+                    "level=${payload.batteryLevel}% charging=${payload.charging} updated=$updated",
+            )
+        } else {
+            resetRemoteBatteryLevel(remoteDevices, device)
+            setDeviceMetadata(
+                adapterService = adapterService,
+                device = device,
+                key = WatchSystemIntegrationPolicy.BT_METADATA_MAIN_BATTERY,
+                value = "-1",
+            )
+            setDeviceMetadata(
+                adapterService = adapterService,
+                device = device,
+                key = WatchSystemIntegrationPolicy.BT_METADATA_MAIN_CHARGING,
+                value = "false",
+            )
+            HookLog.i("reset watch BT battery: addr=${device.address.takeLast(5)}")
+        }
+    }
+
+    private fun resolveAdapterService(): Any? {
+        adapterServiceInstance?.let { return it }
+        val cls = adapterServiceClass ?: return null
+        val resolved = runOrNull { Reflect.getStaticObjectField(cls, "sAdapterService") }
+            ?: runOrNull { Reflect.callStaticMethod(cls, "deprecatedGetAdapterService") }
+            ?: runOrNull { Reflect.callStaticMethod(cls, "getAdapterService") }
+        if (resolved != null) {
+            adapterServiceInstance = resolved
+        }
+        return resolved
+    }
+
+    private fun resolveRemoteDevices(adapterService: Any): Any? =
+        runOrNull { Reflect.callMethod(adapterService, "getRemoteDevices") }
+            ?: runOrNull { Reflect.getObjectField(adapterService, "mRemoteDevices") }
+
+    private fun resolveWatchDevice(adapterService: Any, mac: String?): BluetoothDevice? {
+        if (!mac.isNullOrBlank()) {
+            val byService = runOrNull {
+                Reflect.findMethodExact(adapterService.javaClass, "getRemoteDevice", String::class.java)
+                    .invoke(adapterService, mac) as? BluetoothDevice
+            }
+            if (byService != null) return byService
+            @Suppress("DEPRECATION")
+            val byAdapter = runOrNull { BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(mac) }
+            if (byAdapter != null) return byAdapter
+        }
+
+        // Fallback: find a bonded Galaxy Watch / Watch metadata device when MAC was not yet observed.
+        val bonded = runOrNull {
+            @Suppress("UNCHECKED_CAST")
+            Reflect.callMethod(adapterService, "getBondedDevices") as? Array<BluetoothDevice>
+        }?.toList() ?: runOrNull {
+            @Suppress("DEPRECATION", "MissingPermission")
+            BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList()
+        }.orEmpty()
+
+        return bonded.firstOrNull { dev ->
+            val name = runOrNull {
+                @Suppress("MissingPermission")
+                dev.name
+            }.orEmpty()
+            name.contains("Galaxy Watch", ignoreCase = true)
+        } ?: bonded.firstOrNull { dev ->
+            val meta = runOrNull {
+                Reflect.findMethodExact(
+                    adapterService.javaClass,
+                    "getMetadata",
+                    BluetoothDevice::class.java,
+                    Int::class.javaPrimitiveType!!,
+                ).invoke(adapterService, dev, WatchSystemIntegrationPolicy.BT_METADATA_DEVICE_TYPE) as? ByteArray
+            }
+            meta != null && String(meta, StandardCharsets.UTF_8).equals("Watch", ignoreCase = true)
+        }
+    }
+
+    private fun updateRemoteBatteryLevel(
+        remoteDevices: Any,
+        device: BluetoothDevice,
+        level: Int,
+    ): Boolean {
+        val cls = remoteDevices.javaClass
+        // Android 13-17 signature: updateBatteryLevel(BluetoothDevice, int, boolean fromBas)
+        val threeArg = runOrNull {
+            Reflect.findMethodExact(
+                cls,
+                "updateBatteryLevel",
+                BluetoothDevice::class.java,
+                Int::class.javaPrimitiveType!!,
+                Boolean::class.javaPrimitiveType!!,
+            )
+        }
+        if (threeArg != null) {
+            return runOrNull {
+                threeArg.invoke(remoteDevices, device, level, true)
+                true
+            } ?: false
+        }
+        // Fallback 2-arg signature: updateBatteryLevel(BluetoothDevice, int)
+        val twoArg = runOrNull {
+            Reflect.findMethodExact(
+                cls,
+                "updateBatteryLevel",
+                BluetoothDevice::class.java,
+                Int::class.javaPrimitiveType!!,
+            )
+        }
+        if (twoArg != null) {
+            return runOrNull {
+                twoArg.invoke(remoteDevices, device, level)
+                true
+            } ?: false
+        }
+        HookLog.i("RemoteDevices.updateBatteryLevel signature not found")
+        return false
+    }
+
+    private fun resetRemoteBatteryLevel(remoteDevices: Any, device: BluetoothDevice) {
+        val cls = remoteDevices.javaClass
+        val twoArg = runOrNull {
+            Reflect.findMethodExact(
+                cls,
+                "resetBatteryLevel",
+                BluetoothDevice::class.java,
+                Boolean::class.javaPrimitiveType!!,
+            )
+        }
+        if (twoArg != null) {
+            runOrNull { twoArg.invoke(remoteDevices, device, true) }
+            runOrNull { twoArg.invoke(remoteDevices, device, false) }
+            return
+        }
+        val oneArg = runOrNull {
+            Reflect.findMethodExact(cls, "resetBatteryLevel", BluetoothDevice::class.java)
+        }
+        if (oneArg != null) {
+            runOrNull { oneArg.invoke(remoteDevices, device) }
+        }
+    }
+
+    private fun setDeviceMetadata(
+        adapterService: Any,
+        device: BluetoothDevice,
+        key: Int,
+        value: String,
+    ) {
+        runOrNull {
+            val method = Reflect.findMethodExact(
+                adapterService.javaClass,
+                "setMetadata",
+                BluetoothDevice::class.java,
+                Int::class.javaPrimitiveType!!,
+                ByteArray::class.java,
+            )
+            method.invoke(adapterService, device, key, value.toByteArray(StandardCharsets.UTF_8))
+        }
+    }
+}

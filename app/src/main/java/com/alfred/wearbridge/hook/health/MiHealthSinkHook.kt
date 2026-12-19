@@ -87,6 +87,7 @@ internal object MiHealthSinkHook {
         app = application
         try {
             MiHealthSummaryPoked.registerReceiver(application)
+            MiLinkDeviceCenterHook.install(target, application)
             if (earlyInstalled.compareAndSet(false, true)) {
                 installDataProviderHook(target.classLoader)
             }
@@ -129,15 +130,39 @@ internal object MiHealthSinkHook {
         safely("hook DataContentProvider.call") {
             HookRuntime.hook(callMethod).intercept { chain ->
                 val method = chain.args.getOrNull(0) as? String
-                if (method != HealthBridgeContract.METHOD_IMPORT) {
-                    chain.proceed()
-                } else {
-                    HookLog.i("headless import requested via DataContentProvider")
-                    handleProviderImport()
+                when (method) {
+                    HealthBridgeContract.METHOD_IMPORT -> {
+                        HookLog.i("headless import requested via DataContentProvider")
+                        handleProviderImport()
+                    }
+                    HealthBridgeContract.METHOD_DEVICE_CENTER_SYNC -> {
+                        val arg = chain.args.getOrNull(1) as? String
+                        val extras = chain.args.getOrNull(2) as? Bundle
+                        handleDeviceCenterProviderSync(arg, extras)
+                    }
+                    else -> chain.proceed()
                 }
             }
             HookLog.i("DataContentProvider headless import hook installed")
         }
+    }
+
+    private fun handleDeviceCenterProviderSync(arg: String?, extras: Bundle?): Bundle {
+        val ready = try {
+            appReady.await(APP_READY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        val application = app
+        if (!ready || application == null) {
+            return makeBundle(
+                ok = false,
+                status = HealthBridgeContract.STATUS_ERROR,
+                error = "Mi Health device application not ready",
+            )
+        }
+        return MiLinkDeviceCenterHook.handleProviderCall(application, arg, extras)
     }
 
     private fun handleProviderImport(): Bundle {

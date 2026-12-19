@@ -453,7 +453,13 @@ private val ScopeEntries = listOf(
     ScopeEntry(
         "小米运动健康",
         PackageNames.MI_HEALTH,
-        "后台无头接收并写入 21 类手表健康、运动与睡眠数据",
+        "后台无头写入 21 类手表健康/运动/睡眠数据，并接入 HyperOS 融合设备控制中心",
+        false,
+    ),
+    ScopeEntry(
+        "系统蓝牙",
+        PackageNames.BLUETOOTH,
+        "向系统蓝牙公告手表实时电量与充电状态（蓝牙设置、状态栏与电量小部件）",
         false,
     ),
 )

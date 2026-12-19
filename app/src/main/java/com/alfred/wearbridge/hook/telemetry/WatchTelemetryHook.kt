@@ -54,6 +54,9 @@ internal object WatchTelemetryHook {
     @Volatile
     private var lastWearingState: Boolean? = null
 
+    @Volatile
+    private var lastWatchName: String? = null
+
     private val bridgeReceiverComponent = ComponentName(
         PackageNames.MODULE,
         "${PackageNames.MODULE_CLASS}.BridgeReceiver",
@@ -117,6 +120,8 @@ internal object WatchTelemetryHook {
                     if (config.watchBatteryTelemetry || config.watchDisconnectAlert) {
                         safely("emit connection state change") {
                             val self = chain.thisObject ?: return@safely
+                            val watch = chain.args.getOrNull(0)
+                            extractWatchName(watch)?.let { lastWatchName = it }
                             val statusName = chain.args.getOrNull(1)?.toString() ?: "connection"
                             emitBatterySnapshot(appContext, self, source = "conn:$statusName")
                         }
@@ -153,8 +158,54 @@ internal object WatchTelemetryHook {
             putExtra(BridgeActions.EXTRA_IS_PROTECTED_FULL, isProtectedFull)
             putExtra(BridgeActions.EXTRA_CONNECTION_TYPE, connectionType)
             if (!deviceId.isNullOrBlank()) putExtra(BridgeActions.EXTRA_DEVICE_ID, deviceId)
+            val watchName = lastWatchName
+            if (!watchName.isNullOrBlank()) putExtra(BridgeActions.EXTRA_DEVICE_NAME, watchName)
             if (!nodeId.isNullOrBlank()) putExtra(BridgeActions.EXTRA_NODE_ID, nodeId)
             putExtra(BridgeActions.EXTRA_SOURCE, source)
+        }
+
+        // Fast-path: also publish directly to `com.android.bluetooth` so system Bluetooth battery
+        // stays live even if the companion app is temporarily frozen in background.
+        val config = HookConfig.current()
+        if (config.watchBatteryTelemetry && config.watchBluetoothBatteryBroadcast) {
+            val connected = connectionType != 3 && level in 0..100
+            val isCharging = connected && (charging == 2 || charging == 4 || charging == 5 || isProtectedFull)
+            safely("direct publish watch battery to Bluetooth") {
+                appContext.sendBroadcast(
+                    Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
+                        setPackage(PackageNames.BLUETOOTH)
+                        addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                        if (!deviceId.isNullOrBlank()) putExtra(BridgeActions.EXTRA_DEVICE_ID, deviceId)
+                        putExtra(BridgeActions.EXTRA_BATTERY_LEVEL, if (connected) level else -1)
+                        putExtra(BridgeActions.EXTRA_CHARGING, isCharging)
+                        putExtra(BridgeActions.EXTRA_CONNECTED, connected)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun extractWatchName(watch: Any?): String? {
+        if (watch == null) return null
+        for (getter in listOf("getName", "getDisplayName", "getDeviceName", "getModelName")) {
+            val value = runOrNull { Reflect.callMethod(watch, getter) }
+            val text = unwrapOptionalString(value)
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
+    }
+
+    private fun unwrapOptionalString(value: Any?): String? = when (value) {
+        null -> null
+        is String -> value.trim().takeIf { it.isNotEmpty() }
+        else -> {
+            // Handle Guava Optional<String> or java.util.Optional<String>.
+            val present = runOrNull { Reflect.callMethod(value, "isPresent") as? Boolean }
+            if (present == true) {
+                (runOrNull { Reflect.callMethod(value, "get") } as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
         }
     }
 

@@ -81,6 +81,10 @@ data class SyncConfig(
     val watchFullChargeThreshold: Int = 95,
     /** Notify the phone immediately when Bluetooth connection to the watch drops. */
     val watchDisconnectAlert: Boolean = true,
+    /** Announce watch battery level and charging metadata to Android system Bluetooth (`com.android.bluetooth`). */
+    val watchBluetoothBatteryBroadcast: Boolean = true,
+    /** Publish watch card & live battery to HyperOS Converged Device Control Center (`com.milink.service.device` via `com.mi.health`). */
+    val watchDeviceCenterBridge: Boolean = true,
     /** Sync watch theater mode toggle to phone DND / silence. */
     val theaterModeSync: Boolean = true,
     /** Mute phone notification volume while watch is worn and phone screen is off. */
@@ -158,6 +162,8 @@ data class SyncConfig(
             ),
         )
         .putBoolean(KEY_WATCH_DISCONNECT_ALERT, watchDisconnectAlert)
+        .putBoolean(KEY_WATCH_BT_BATTERY_BROADCAST, watchBluetoothBatteryBroadcast)
+        .putBoolean(KEY_WATCH_DEVICE_CENTER_BRIDGE, watchDeviceCenterBridge)
         .putBoolean(KEY_THEATER_MODE_SYNC, theaterModeSync)
         .putBoolean(KEY_WEARING_AUTO_MUTE_PHONE, wearingAutoMutePhone)
         .putBoolean(KEY_WIFI_CONFIG_SYNC_ENABLED, wifiConfigSyncEnabled)
@@ -200,6 +206,8 @@ data class SyncConfig(
         const val KEY_WATCH_FULL_CHARGE_ALERT = "watch_full_charge_alert"
         const val KEY_WATCH_FULL_CHARGE_THRESHOLD = "watch_full_charge_threshold"
         const val KEY_WATCH_DISCONNECT_ALERT = "watch_disconnect_alert"
+        const val KEY_WATCH_BT_BATTERY_BROADCAST = "watch_bt_battery_broadcast"
+        const val KEY_WATCH_DEVICE_CENTER_BRIDGE = "watch_device_center_bridge"
         const val KEY_THEATER_MODE_SYNC = "theater_mode_sync"
         const val KEY_WEARING_AUTO_MUTE_PHONE = "wearing_auto_mute_phone"
         const val KEY_WIFI_CONFIG_SYNC_ENABLED = "wifi_config_sync_enabled"
@@ -303,6 +311,14 @@ data class SyncConfig(
             watchDisconnectAlert = prefs.getBoolean(
                 KEY_WATCH_DISCONNECT_ALERT,
                 DEFAULT.watchDisconnectAlert,
+            ),
+            watchBluetoothBatteryBroadcast = prefs.getBoolean(
+                KEY_WATCH_BT_BATTERY_BROADCAST,
+                DEFAULT.watchBluetoothBatteryBroadcast,
+            ),
+            watchDeviceCenterBridge = prefs.getBoolean(
+                KEY_WATCH_DEVICE_CENTER_BRIDGE,
+                DEFAULT.watchDeviceCenterBridge,
             ),
             theaterModeSync = prefs.getBoolean(KEY_THEATER_MODE_SYNC, DEFAULT.theaterModeSync),
             wearingAutoMutePhone = prefs.getBoolean(

@@ -26,6 +26,9 @@ object BridgeActions {
     /** Watch plugin -> companion app broadcast reporting Wi-Fi sync delivery outcome. */
     const val WIFI_SYNC_RESULT = "${PackageNames.MODULE}.ACTION_WIFI_SYNC_RESULT"
 
+    /** Companion app / watch plugin -> `com.android.bluetooth` hook broadcast to announce watch battery. */
+    const val BLUETOOTH_BATTERY_PUBLISH = "${PackageNames.MODULE}.ACTION_BLUETOOTH_BATTERY_PUBLISH"
+
     const val EXTRA_SLEEPING = "sleeping"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_TIME = "time"
@@ -46,8 +49,11 @@ object BridgeActions {
     const val EXTRA_IS_PROTECTED_FULL = "is_protected_full"
     const val EXTRA_CONNECTION_TYPE = "connection_type"
     const val EXTRA_DEVICE_ID = "device_id"
+    const val EXTRA_DEVICE_NAME = "device_name"
     const val EXTRA_NODE_ID = "node_id"
     const val EXTRA_SOURCE = "source"
+    const val EXTRA_CHARGING = "charging"
+    const val EXTRA_CONNECTED = "connected"
 
     // Watch wearing state & theater mode extras.
     const val EXTRA_WEARING = "wearing"

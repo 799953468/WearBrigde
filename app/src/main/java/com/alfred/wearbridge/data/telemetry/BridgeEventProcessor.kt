@@ -36,6 +36,7 @@ class BridgeEventProcessor(
     private val healthSyncScheduler: HealthSyncScheduler? = null,
     private val watchTelemetryStore: WatchTelemetryStore? = null,
     private val watchTelemetryNotifier: WatchTelemetryNotifier? = null,
+    private val watchExternalPublishers: WatchExternalPublishers? = null,
     private val wearingMuteController: WearingMuteController? = null,
     private val wifiSyncRepository: WifiSyncRepository? = null,
     private val cameraBridgeController: CameraBridgeController? = null,
@@ -172,6 +173,7 @@ class BridgeEventProcessor(
                 intent.getIntExtra(BridgeActions.EXTRA_CONNECTION_TYPE, -1),
             ),
             deviceId = intent.getStringExtra(BridgeActions.EXTRA_DEVICE_ID),
+            deviceName = intent.getStringExtra(BridgeActions.EXTRA_DEVICE_NAME),
             nodeId = intent.getStringExtra(BridgeActions.EXTRA_NODE_ID),
         )
 
@@ -183,6 +185,7 @@ class BridgeEventProcessor(
         )
         store.save(transition.nextState)
         watchTelemetryNotifier?.applyTransition(transition)
+        watchExternalPublishers?.publish(transition.nextState, config)
 
         // Never leave the phone muted when the watch disconnects.
         if (transition.nextState.isDisconnected) {
@@ -257,6 +260,7 @@ class BridgeEventProcessor(
         )
         store.save(transition.nextState)
         watchTelemetryNotifier?.applyTransition(transition)
+        watchExternalPublishers?.publish(transition.nextState, config)
 
         wearingMuteController?.forceRestoreIfMuted()?.let { result ->
             logWearingMuteTransition(result, config.reportEvents, time)

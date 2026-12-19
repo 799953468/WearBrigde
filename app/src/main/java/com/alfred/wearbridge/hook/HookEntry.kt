@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
 import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
+import com.alfred.wearbridge.hook.bluetooth.BluetoothBatteryHook
 import com.alfred.wearbridge.hook.camera.WatchCameraControllerHook
 import com.alfred.wearbridge.hook.clock.DeskClockTimerHook
 import com.alfred.wearbridge.hook.clock.WatchCalendarHook
@@ -88,6 +89,10 @@ class HookEntry : XposedModule() {
             PackageNames.MI_HEALTH -> {
                 safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
                 afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
+            }
+            PackageNames.BLUETOOTH -> {
+                safely("Bluetooth battery early") { BluetoothBatteryHook.installEarly(target) }
+                afterAppCreate(target) { app -> BluetoothBatteryHook.install(target, app) }
             }
         }
     }

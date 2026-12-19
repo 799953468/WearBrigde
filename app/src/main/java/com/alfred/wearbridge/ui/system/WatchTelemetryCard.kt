@@ -104,7 +104,7 @@ fun WatchTelemetryCard(
     Column(modifier = modifier) {
         SectionHeader(
             title = "手表电量与状态遥测",
-            subtitle = "实时电量、充电保护、澎湃 OS 焦点通知与蓝牙断连防丢",
+            subtitle = "实时电量、系统蓝牙公告、融合设备中心、焦点通知与断连防丢",
             badgeText = headerBadge,
             badgeContentColor = batteryAccent,
             badgeContainerColor = batteryContainer,
@@ -303,6 +303,30 @@ fun WatchTelemetryCard(
                 checked = config.watchDisconnectAlert,
                 onCheckedChange = { enabled ->
                     onAction(AppUiAction.ToggleWatchDisconnectAlert(enabled))
+                },
+            )
+
+            CardDivider()
+
+            SwitchPreference(
+                title = "系统蓝牙电量公告",
+                summary = "向系统蓝牙上报手表电量与充电状态，供蓝牙设置、状态栏与电量小部件显示（需勾选 com.android.bluetooth）",
+                checked = config.watchBluetoothBatteryBroadcast,
+                enabled = config.watchBatteryTelemetry,
+                onCheckedChange = { enabled ->
+                    onAction(AppUiAction.ToggleWatchBluetoothBatteryBroadcast(enabled))
+                },
+            )
+
+            CardDivider()
+
+            SwitchPreference(
+                title = "接入 HyperOS 融合设备控制中心",
+                summary = "将手表卡片与实时电量写入澎湃 OS 融合设备中心，点击卡片查看电量并跳转穿戴设置（需勾选 com.mi.health）",
+                checked = config.watchDeviceCenterBridge,
+                enabled = config.watchBatteryTelemetry,
+                onCheckedChange = { enabled ->
+                    onAction(AppUiAction.ToggleWatchDeviceCenterBridge(enabled))
                 },
             )
         }

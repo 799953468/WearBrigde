@@ -24,6 +24,8 @@ object PackageNames {
     const val SPAY_GEAR = "com.samsung.android.samsungpay.gear"
     const val MI_HEALTH = "com.mi.health"
     const val DESKCLOCK = "com.android.deskclock"
+    const val BLUETOOTH = "com.android.bluetooth"
+    const val MILINK_SERVICE = "com.milink.service"
 
     const val LOG_TAG = "WearBridge"
 
@@ -42,5 +44,6 @@ object PackageNames {
         SHEALTH,
         MI_HEALTH,
         DESKCLOCK,
+        BLUETOOTH,
     )
 }

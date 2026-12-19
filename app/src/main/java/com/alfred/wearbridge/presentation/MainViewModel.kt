@@ -63,6 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val syncStatusStore = container.syncStatusStore
     private val watchTelemetryStore = container.watchTelemetryStore
     private val watchTelemetryNotifier = container.watchTelemetryNotifier
+    private val watchExternalPublishers = container.watchExternalPublishers
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
     private val environmentRepository = container.environmentRepository
@@ -280,6 +281,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     watchTelemetryNotifier.cancelChargingOngoing()
                     watchTelemetryNotifier.cancelFullChargeAlert()
                 }
+                watchExternalPublishers.publish(
+                    state = watchTelemetryStore.current(),
+                    config = configRepository.currentSyncConfig(),
+                    forceBluetooth = true,
+                    forceDeviceCenter = true,
+                )
             }
 
             is AppUiAction.ToggleWatchFullChargeAlert -> {
@@ -302,6 +309,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!action.enabled) {
                     watchTelemetryNotifier.cancelDisconnectAlert()
                 }
+            }
+
+            is AppUiAction.ToggleWatchBluetoothBatteryBroadcast -> {
+                updateSyncConfig { it.copy(watchBluetoothBatteryBroadcast = action.enabled) }
+                watchExternalPublishers.publish(
+                    state = watchTelemetryStore.current(),
+                    config = configRepository.currentSyncConfig(),
+                    forceBluetooth = true,
+                )
+            }
+
+            is AppUiAction.ToggleWatchDeviceCenterBridge -> {
+                updateSyncConfig { it.copy(watchDeviceCenterBridge = action.enabled) }
+                watchExternalPublishers.publish(
+                    state = watchTelemetryStore.current(),
+                    config = configRepository.currentSyncConfig(),
+                    forceDeviceCenter = true,
+                )
             }
 
             is AppUiAction.ToggleTheaterModeSync -> {

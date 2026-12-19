@@ -55,6 +55,19 @@ object HealthBridgeContract {
     const val MI_MAIN_PROVIDER_URI = "content://com.mi.health.provider.main"
     const val METHOD_IMPORT = "__wearbridge_import__"
 
+    // --- HyperOS Converged Device Control Center (via com.mi.health:device) ---
+
+    const val METHOD_DEVICE_CENTER_SYNC = "__wearbridge_device_center__"
+    const val ACTION_DEVICE_CENTER_SYNC = "${PackageNames.MODULE}.ACTION_DEVICE_CENTER_SYNC"
+    const val DEVICE_CENTER_ID_PREFIX = "wearbridge_watch_"
+    const val EXTRA_DC_REMOVE = "dc_remove"
+    const val EXTRA_DC_DEVICE_ID = "dc_device_id"
+    const val EXTRA_DC_TITLE = "dc_title"
+    const val EXTRA_DC_MAC = "dc_mac"
+    const val EXTRA_DC_BATTERY = "dc_battery"
+    const val EXTRA_DC_CHARGING = "dc_charging"
+    const val EXTRA_DC_CONNECTED = "dc_connected"
+
     const val BUNDLE_OK = "ok"
     const val BUNDLE_STATUS = "status"
     const val BUNDLE_DUMPED_AT = "dumped_at"

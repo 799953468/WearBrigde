@@ -47,6 +47,8 @@ class SyncConfigTest {
             watchFullChargeAlert = false,
             watchFullChargeThreshold = 85,
             watchDisconnectAlert = false,
+            watchBluetoothBatteryBroadcast = false,
+            watchDeviceCenterBridge = false,
             theaterModeSync = false,
             wearingAutoMutePhone = true,
             wifiConfigSyncEnabled = false,
@@ -69,6 +71,8 @@ class SyncConfigTest {
         assertFalse(prefs.getBoolean("voice_recorder_enhance_enabled", true))
         assertFalse(prefs.getBoolean("voice_recorder_mi_import", true))
         assertTrue(prefs.getBoolean("camera_controller_enabled", false))
+        assertFalse(prefs.getBoolean("watch_bt_battery_broadcast", true))
+        assertFalse(prefs.getBoolean("watch_device_center_bridge", true))
     }
 
     @Test
@@ -144,6 +148,7 @@ class SyncConfigTest {
         assertTrue(PackageNames.isWatchPlugin(PackageNames.WATER_PLUGIN))
         assertTrue(PackageNames.WATER_PLUGIN in PackageNames.PLUGIN_PACKAGES)
         assertTrue(PackageNames.WATER_PLUGIN in PackageNames.ALL_HOOK_SCOPES)
+        assertTrue(PackageNames.BLUETOOTH in PackageNames.ALL_HOOK_SCOPES)
     }
 
     @Test

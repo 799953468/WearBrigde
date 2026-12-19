@@ -1,0 +1,146 @@
+package com.alfred.wearbridge.data.telemetry
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.BridgeActions
+import com.alfred.wearbridge.core.contract.HealthBridgeContract
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.telemetry.BluetoothBatteryPayload
+import com.alfred.wearbridge.core.telemetry.DeviceCenterPayload
+import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
+import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.shell.RootShell
+import com.alfred.wearbridge.data.shell.ShellExecutor
+import java.util.concurrent.Executors
+
+/**
+ * Publishes live watch battery & connection state to:
+ * 1. Android system Bluetooth (`com.android.bluetooth` via [BridgeActions.BLUETOOTH_BATTERY_PUBLISH]).
+ * 2. HyperOS Converged Device Control Center (`com.milink.service.device` via `com.mi.health:device`
+ *    headless `content call`, falling back to explicit broadcast when Root is unavailable).
+ */
+class WatchExternalPublishers(
+    context: Context,
+    private val shell: ShellExecutor = RootShell,
+) {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "WearBridge-ExtPub").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var lastBluetoothPayload: BluetoothBatteryPayload? = null
+
+    @Volatile
+    private var lastDeviceCenterPayload: DeviceCenterPayload? = null
+
+    /** Publishes updated state to both system Bluetooth and HyperOS Device Center asynchronously. */
+    fun publish(
+        state: WatchTelemetryState,
+        config: SyncConfig,
+        forceBluetooth: Boolean = false,
+        forceDeviceCenter: Boolean = false,
+    ) {
+        val btPayload = WatchSystemIntegrationPolicy.buildBluetoothPayload(state, config)
+        val dcPayload = WatchSystemIntegrationPolicy.buildDeviceCenterPayload(state, config)
+
+        val shouldSendBt = forceBluetooth || btPayload != lastBluetoothPayload
+        val shouldSendDc = forceDeviceCenter || dcPayload != lastDeviceCenterPayload
+
+        if (!shouldSendBt && !shouldSendDc) return
+
+        executor.execute {
+            if (shouldSendBt) {
+                lastBluetoothPayload = btPayload
+                sendBluetoothBroadcast(btPayload)
+            }
+            if (shouldSendDc) {
+                lastDeviceCenterPayload = dcPayload
+                syncDeviceCenter(dcPayload)
+            }
+        }
+    }
+
+    private fun sendBluetoothBroadcast(payload: BluetoothBatteryPayload) {
+        try {
+            val intent = Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
+                setPackage(PackageNames.BLUETOOTH)
+                addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                if (!payload.macAddress.isNullOrBlank()) {
+                    putExtra(BridgeActions.EXTRA_DEVICE_ID, payload.macAddress)
+                }
+                putExtra(BridgeActions.EXTRA_BATTERY_LEVEL, payload.batteryLevel)
+                putExtra(BridgeActions.EXTRA_CHARGING, payload.charging)
+                putExtra(BridgeActions.EXTRA_CONNECTED, payload.connected)
+            }
+            appContext.sendBroadcast(intent)
+        } catch (t: Throwable) {
+            Log.w(PackageNames.LOG_TAG, "failed to publish watch BT battery broadcast", t)
+        }
+    }
+
+    private fun syncDeviceCenter(payload: DeviceCenterPayload) {
+        if (!isPackageInstalled(PackageNames.MILINK_SERVICE) || !isPackageInstalled(PackageNames.MI_HEALTH)) {
+            return
+        }
+        val cmd = buildDeviceCenterContentCallCommand(payload)
+        val result = try {
+            shell.exec(cmd, timeoutSec = 10L)
+        } catch (t: Throwable) {
+            Log.w(PackageNames.LOG_TAG, "device center content call failed", t)
+            null
+        }
+        if (result != null && result.ok && result.text.contains("ok=true")) {
+            return
+        }
+        // Fallback: explicit broadcast to Mi Health (works if `:device` is already awake).
+        try {
+            val intent = Intent(HealthBridgeContract.ACTION_DEVICE_CENTER_SYNC).apply {
+                setPackage(PackageNames.MI_HEALTH)
+                addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                putExtra(HealthBridgeContract.EXTRA_DC_REMOVE, payload.remove)
+                putExtra(HealthBridgeContract.EXTRA_DC_DEVICE_ID, payload.deviceId)
+                putExtra(HealthBridgeContract.EXTRA_DC_TITLE, payload.title)
+                putExtra(HealthBridgeContract.EXTRA_DC_MAC, payload.macAddress)
+                putExtra(HealthBridgeContract.EXTRA_DC_BATTERY, payload.batteryLevel)
+                putExtra(HealthBridgeContract.EXTRA_DC_CHARGING, payload.charging)
+                putExtra(HealthBridgeContract.EXTRA_DC_CONNECTED, payload.connected)
+            }
+            appContext.sendBroadcast(intent)
+        } catch (t: Throwable) {
+            Log.w(PackageNames.LOG_TAG, "failed to send device center fallback broadcast", t)
+        }
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean = try {
+        appContext.packageManager.getPackageInfo(packageName, 0)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    companion object {
+        /** Builds the headless `content call` shell command targeting `com.mi.health:device`. */
+        fun buildDeviceCenterContentCallCommand(payload: DeviceCenterPayload): String {
+            val arg = if (payload.remove) "remove" else "upsert"
+            return buildString {
+                append("content call --uri ")
+                append(HealthBridgeContract.MI_MAIN_PROVIDER_URI)
+                append(" --method ").append(HealthBridgeContract.METHOD_DEVICE_CENTER_SYNC)
+                append(" --arg ").append(arg)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_REMOVE).append(":b:").append(payload.remove)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_DEVICE_ID).append(":s:").append(shellQuote(payload.deviceId))
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_TITLE).append(":s:").append(shellQuote(payload.title))
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_MAC).append(":s:").append(shellQuote(payload.macAddress))
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_BATTERY).append(":i:").append(payload.batteryLevel)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_CHARGING).append(":b:").append(payload.charging)
+                append(" --extra ").append(HealthBridgeContract.EXTRA_DC_CONNECTED).append(":b:").append(payload.connected)
+            }
+        }
+
+        private fun shellQuote(value: String): String =
+            "'" + value.replace("'", "'\\''") + "'"
+    }
+}
