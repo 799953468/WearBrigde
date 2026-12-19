@@ -55,6 +55,7 @@ class HookEntry : XposedModule() {
         when (param.packageName) {
             PackageNames.MODULE -> hookSelf(target)
             PackageNames.PLUGIN,
+            PackageNames.PLUGIN_WATCH6,
             PackageNames.PLUGIN_WATCH7,
             PackageNames.WATER_PLUGIN,
             PackageNames.SHM,
