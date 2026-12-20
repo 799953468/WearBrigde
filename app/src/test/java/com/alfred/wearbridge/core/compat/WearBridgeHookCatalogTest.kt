@@ -1,7 +1,9 @@
 package com.alfred.wearbridge.core.compat
 
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.compat.DexKitQueryEngine
+import com.alfred.wearbridge.data.compat.TargetPackageLabels
 import com.alfred.wearbridge.hook.compat.HookOrchestrator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +36,15 @@ class WearBridgeHookCatalogTest {
         val catalogUnitIds = registry.units.map { it.unitId }.toSet()
         val moduleUnitIds = HookOrchestrator.defaultManagedModules().map { it.unitId }.toSet()
         assertEquals(catalogUnitIds, moduleUnitIds)
+
+        // All 4 watch plugins (including Watch6) are covered by plugin units & display labels.
+        assertEquals(4, PackageNames.PLUGIN_PACKAGES.size)
+        assertEquals(10, PackageNames.ALL_HOOK_SCOPES.size)
+        assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_GUARD_SUPPORT_API)!!.targetPackages)
+        assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)!!.targetPackages)
+        for (pkg in PackageNames.ALL_HOOK_SCOPES) {
+            assertNotEquals("Missing TargetPackageLabels entry for $pkg", pkg, TargetPackageLabels.displayName(pkg))
+        }
     }
 
     @Test

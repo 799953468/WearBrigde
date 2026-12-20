@@ -1,0 +1,126 @@
+name: Sync to LSPosed Module Repo
+
+# Automatically mirrors WearBridge GitHub Releases (both stable and beta pre-releases)
+# and repository metadata (SCOPE, README.md, SOURCE_URL) to the official LSPosed Module Repo:
+#   https://github.com/Xposed-Modules-Repo/cn.com.nameidi.wearbridge
+#
+# Required repository secret (Settings -> Secrets and variables -> Actions):
+# - LSPOSED_REPO_TOKEN: GitHub PAT with write access to Xposed-Modules-Repo/cn.com.nameidi.wearbridge
+#                       (Classic PAT with `repo` scope, or Fine-grained PAT with `Contents: Read & Write`
+#                        on Xposed-Modules-Repo/cn.com.nameidi.wearbridge)
+#
+# Triggers:
+# 1. workflow_call     : Called automatically at the end of .github/workflows/release.yml
+#                        (GitHub Actions intentionally suppresses `on: release` events
+#                        created by GITHUB_TOKEN, so workflow_call guarantees auto-sync).
+# 2. release           : Triggered when a release is published or edited manually on GitHub UI.
+# 3. workflow_dispatch : Manual sync for a single tag, or leave `tag` empty to backfill all releases.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Source release tag to sync (empty = sync all releases)
+        type: string
+        required: false
+        default: ''
+      sync_metadata:
+        description: Sync SCOPE, README.md, and SOURCE_URL to LSPosed repo
+        type: boolean
+        required: false
+        default: true
+      overwrite_existing:
+        description: Overwrite target release assets & notes if already present
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      LSPOSED_REPO_TOKEN:
+        required: false
+
+  release:
+    types: [published, edited]
+
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Source release tag to sync (e.g. v0.10.0-beta.4; empty = sync all missing releases)
+        type: string
+        required: false
+        default: ''
+      sync_metadata:
+        description: Sync SCOPE, README.md, and SOURCE_URL to LSPosed repo
+        type: boolean
+        required: false
+        default: true
+      overwrite_existing:
+        description: Overwrite target release assets & notes if already present
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-lsposed-repo
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync LSPosed Module Repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate LSPOSED_REPO_TOKEN secret
+        env:
+          LSPOSED_REPO_TOKEN: ${{ secrets.LSPOSED_REPO_TOKEN }}
+        run: |
+          if [ -z "${LSPOSED_REPO_TOKEN}" ]; then
+            echo "::error::Missing repository secret LSPOSED_REPO_TOKEN. Add a GitHub PAT with write permission to Xposed-Modules-Repo/cn.com.nameidi.wearbridge under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.ref }}
+
+      - name: Sync to Xposed-Modules-Repo/cn.com.nameidi.wearbridge
+        env:
+          SOURCE_GH_TOKEN: ${{ github.token }}
+          TARGET_GH_TOKEN: ${{ secrets.LSPOSED_REPO_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SYNC_METADATA: ${{ inputs.sync_metadata }}
+          INPUT_OVERWRITE: ${{ inputs.overwrite_existing }}
+          SOURCE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          SYNC_ARGS=(
+            --source-repo "${SOURCE_REPO}"
+            --target-repo "Xposed-Modules-Repo/cn.com.nameidi.wearbridge"
+            --expected-package "cn.com.nameidi.wearbridge"
+            --repo-root "."
+          )
+
+          if [ "${EVENT_NAME}" = "release" ]; then
+            SYNC_ARGS+=(--tag "${EVENT_TAG}")
+            if [ "${EVENT_ACTION}" = "edited" ]; then
+              SYNC_ARGS+=(--overwrite-existing)
+            fi
+          else
+            if [ -n "${INPUT_TAG:-}" ]; then
+              SYNC_ARGS+=(--tag "${INPUT_TAG}")
+            fi
+            if [ "${INPUT_SYNC_METADATA:-true}" = "false" ]; then
+              SYNC_ARGS+=(--no-sync-metadata)
+            fi
+            if [ "${INPUT_OVERWRITE:-false}" = "true" ]; then
+              SYNC_ARGS+=(--overwrite-existing)
+            fi
+          fi
+
+          python3 .github/scripts/sync_lsposed_repo.py "${SYNC_ARGS[@]}"

@@ -56,6 +56,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -348,3 +350,14 @@ jobs:
           fi
 
           gh release create "${CREATE_ARGS[@]}"
+
+  sync-lsposed:
+    name: Sync to LSPosed Module Repo
+    needs: release
+    uses: ./.github/workflows/sync-lsposed-repo.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      sync_metadata: true
+      overwrite_existing: ${{ inputs.overwrite_existing == true }}
+    secrets:
+      LSPOSED_REPO_TOKEN: ${{ secrets.LSPOSED_REPO_TOKEN }}

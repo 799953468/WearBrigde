@@ -40,7 +40,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 1. Galaxy Wearable & Watch Plugin (3 switches)
  * 2. Samsung Health & Samsung Health Monitor (4 switches: region + SHM age gate + SHealth advanced)
  * 3. Samsung Pay / Smart Card (Gear) (2 switches + database repair tool)
- * 4. Watch Companion Ecosystem Tools (Voice Recorder, Camera Controller, HyperOS Live Updates)
+ * 4. Watch Companion Ecosystem Tools (APK Installer, Voice Recorder, Camera Controller)
+ * 5. DirtyFrag Watch Plugin (Wear OS Data Layer link)
  */
 @Composable
 fun UnlockSuiteSection(
@@ -322,6 +323,12 @@ fun UnlockSuiteSection(
             state = state,
             onAction = onAction,
             onInspectCompatPackage = onInspectCompatPackage,
+        )
+
+        // Group 5: DirtyFrag Watch Plugin (Wear OS Data Layer link)
+        WatchPluginCard(
+            state = state,
+            onAction = onAction,
         )
     }
 

@@ -47,6 +47,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object SHealthDumpHook {
     private const val SAMSUNG_SQLITE_CLASS = "com.samsung.android.database.sqlite.SQLiteDatabase"
+
+    /**
+     * Samsung's sqlite wrapper was renamed to `SecSQLiteDatabase` in Samsung Health 6.30 while
+     * keeping the same `openSecureDatabase(String, CursorFactory, int, ErrorHandler, byte[])`
+     * shape; the legacy [SAMSUNG_SQLITE_CLASS] name covers older releases. Without the alias
+     * the class never loads, the open hooks never install and every headless dump dies at
+     * `openOwnDatabase` with "failed to open own secure database handle".
+     */
+    private const val SAMSUNG_SEC_SQLITE_CLASS =
+        "com.samsung.android.database.sqlite.SecSQLiteDatabase"
     private const val GENERIC_DB_MANAGER_CLASS =
         "com.samsung.android.service.health.data.GenericDatabaseManager"
     private const val DATA_CHANGE_MANAGER_CLASS =
@@ -125,12 +135,13 @@ internal object SHealthDumpHook {
         if (target.processName != HealthBridgeContract.SHEALTH_REMOTE_PROCESS) return
         if (!earlyInstalled.compareAndSet(false, true)) return
 
-        val clazz = Reflect.loadClassOrNull(SAMSUNG_SQLITE_CLASS, target.classLoader)
+        val clazz = loadSamsungSqliteClass(target.classLoader)
         if (clazz != null) {
             dbClass = clazz
             installDatabaseOpenHooks(clazz)
+            HookLog.i("Samsung SQLite wrapper loaded during early install: ${clazz.simpleName}")
         } else {
-            HookLog.i("Samsung SQLiteDatabase not found during early install")
+            HookLog.i("Samsung SQLiteDatabase/SecSQLiteDatabase not found during early install")
         }
         installSleepProviderHook(target.classLoader)
         HookLog.i("Samsung Health early hooks installed in ${target.processName}")
@@ -145,13 +156,14 @@ internal object SHealthDumpHook {
         app = application
         try {
             if (dbClass == null) {
-                val clazz = Reflect.loadClassOrNull(SAMSUNG_SQLITE_CLASS, target.classLoader)
+                val clazz = loadSamsungSqliteClass(target.classLoader)
                 if (clazz == null) {
-                    HookLog.i("Samsung SQLiteDatabase not found, dump hook skipped")
+                    HookLog.i("Samsung SQLiteDatabase/SecSQLiteDatabase not found, dump hook skipped")
                     return
                 }
                 dbClass = clazz
                 installDatabaseOpenHooks(clazz)
+                HookLog.i("Samsung SQLite wrapper loaded: ${clazz.simpleName}")
             }
 
             if (earlyInstalled.compareAndSet(false, true)) {
@@ -177,6 +189,11 @@ internal object SHealthDumpHook {
             appReady.countDown()
         }
     }
+
+    /** Resolves Samsung's sqlite wrapper across its rename (see [SAMSUNG_SEC_SQLITE_CLASS]). */
+    private fun loadSamsungSqliteClass(loader: ClassLoader): Class<*>? =
+        Reflect.loadClassOrNull(SAMSUNG_SQLITE_CLASS, loader)
+            ?: Reflect.loadClassOrNull(SAMSUNG_SEC_SQLITE_CLASS, loader)
 
     private fun installDatabaseOpenHooks(clazz: Class<*>) {
         for (methodName in listOf("openSecureDatabase", "openDatabase", "openOrCreateDatabase")) {
@@ -841,10 +858,13 @@ internal object SHealthDumpHook {
         throw lastError ?: IllegalStateException("$label failed")
     }
 
-    private fun isDbLockedError(t: Throwable): Boolean =
+    internal fun isDbLockedError(t: Throwable): Boolean =
         generateSequence(t) { it.cause?.takeIf { c -> c !== it } }.take(8).any { cause ->
             cause is SQLiteDatabaseLockedException ||
-                cause.javaClass.simpleName.contains("DatabaseLocked", ignoreCase = true)
+                // Legacy Samsung SQLite throws com.samsung.android.database.sqlite.SQLiteDatabaseLockedException,
+                // while SecSQLite (Samsung Health 6.30+) throws SecSQLiteLockedException.
+                cause.javaClass.simpleName.contains("DatabaseLocked", ignoreCase = true) ||
+                cause.javaClass.simpleName.contains("SQLiteLocked", ignoreCase = true)
         }
 
     private fun makeBundle(

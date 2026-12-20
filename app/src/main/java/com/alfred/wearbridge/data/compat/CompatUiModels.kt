@@ -132,12 +132,13 @@ data class HookCompatUiState(
     fun packageSummary(packageName: String): PackageCompatUiSummary? = packages[packageName]
 }
 
-/** Human-readable labels for the 9 scoped target packages in WearBridge. */
+/** Human-readable labels for all scoped target packages in WearBridge. */
 object TargetPackageLabels {
     fun displayName(packageName: String): String = when (packageName) {
         PackageNames.PLUGIN -> "Galaxy Watch 插件 (Watch8+)"
         PackageNames.PLUGIN_WATCH7 -> "Galaxy Watch7 插件"
-        PackageNames.WATER_PLUGIN -> "Galaxy Watch 插件 (Watch4~6)"
+        PackageNames.PLUGIN_WATCH6 -> "Galaxy Watch6 插件"
+        PackageNames.WATER_PLUGIN -> "Galaxy Watch 插件 (Watch4~5/FE)"
         PackageNames.SPAY_GEAR -> "三星智能卡 (Gear)"
         PackageNames.SHM -> "三星健康监测器"
         PackageNames.SHEALTH -> "三星健康"

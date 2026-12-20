@@ -74,7 +74,6 @@ class HookEntry : XposedModule() {
             fastKey = fastKey,
             isFirstPackage = param.isFirstPackage,
         )
-
         // Dispatch migrated declarative hook units (SupportApiGuard, WatchCameraController,
         // SHealthRegion, ShmRegion, SamsungPayGear).
         safely("hook orchestrator ${param.packageName}") {
@@ -82,11 +81,9 @@ class HookEntry : XposedModule() {
         }
 
         // Legacy non-migrated hook modules (to be migrated in Phases 3-4).
-        when (param.packageName) {
-            PackageNames.PLUGIN,
-            PackageNames.PLUGIN_WATCH7,
-            PackageNames.WATER_PLUGIN,
-            -> {
+        val pkg = param.packageName
+        when {
+            PackageNames.isWatchPlugin(pkg) -> {
                 if (param.isFirstPackage) {
                     safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
                     safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
@@ -97,7 +94,7 @@ class HookEntry : XposedModule() {
                     afterAppCreate(target) { app -> installPluginLegacy(target, app) }
                 }
             }
-            PackageNames.DESKCLOCK -> {
+            pkg == PackageNames.DESKCLOCK -> {
                 safely("DeskClock alarm early") { DeskClockAlarmHook.installEarly(target) }
                 safely("DeskClock timer early") { DeskClockTimerHook.installEarly(target) }
                 afterAppCreate(target) { app ->
@@ -105,15 +102,15 @@ class HookEntry : XposedModule() {
                     DeskClockTimerHook.install(target, app)
                 }
             }
-            PackageNames.SHEALTH -> {
+            pkg == PackageNames.SHEALTH -> {
                 safely("SHealth dump early") { SHealthDumpHook.installEarly(target) }
                 afterAppCreate(target) { app -> installSHealthLegacy(target, app) }
             }
-            PackageNames.MI_HEALTH -> {
+            pkg == PackageNames.MI_HEALTH -> {
                 safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
                 afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
             }
-            PackageNames.BLUETOOTH -> {
+            pkg == PackageNames.BLUETOOTH -> {
                 safely("Bluetooth battery early") { BluetoothBatteryHook.installEarly(target) }
                 afterAppCreate(target) { app -> BluetoothBatteryHook.install(target, app) }
             }

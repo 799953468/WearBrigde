@@ -1,0 +1,915 @@
+package com.alfred.wearbridge.data.watchlink
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
+import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
+import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchPluginResult
+import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.data.telemetry.EventLogStore
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/** Abstraction over Play Services Wear OS Data Layer APIs for testability. */
+interface WatchLinkTransport {
+    fun sendMessage(
+        nodeId: String,
+        path: String,
+        payload: ByteArray,
+        onSuccess: () -> Unit = {},
+        onFailure: (Throwable) -> Unit = {},
+    )
+
+    fun resolveWatchNode(onResult: (String?) -> Unit)
+}
+
+/** Cancellable handle returned by [WatchLinkDispatcher.postDelayed]. */
+fun interface WatchLinkCancellable {
+    fun cancel()
+}
+
+/** Serial execution & delayed timer abstraction (defaults to main looper). */
+interface WatchLinkDispatcher {
+    fun post(block: () -> Unit)
+    fun postDelayed(delayMs: Long, block: () -> Unit): WatchLinkCancellable
+}
+
+/**
+ * Authenticated phone-side half of the Wear OS Data Layer link to the DirtyFrag watch plugin.
+ *
+ * Security model (fail-closed):
+ * 1. Local APK integrity check ([ApkSignatureVerifier.verifySelf]) verifies both PackageManager
+ *    signing info and the on-disk APK Signature Scheme v2/v3 block + full-file digest.
+ * 2. Mutual HMAC-SHA256 challenge-response handshake (`hello` -> `ack` -> `hello`) verifies that
+ *    the watch app was built with the exact same signing keystore & build-time derived key.
+ * 3. Every `/command`, `/progress`, and `/result` carries a per-session HMAC-SHA256 tag bound to
+ *    both sides' fresh nonces and a fresh timestamp.
+ */
+class WatchPluginRepository(
+    context: Context? = null,
+    private val eventLogStore: EventLogStore? = null,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val transport: WatchLinkTransport = PlayServicesWatchLinkTransport(
+        requireNotNull(context) { "Context is required when using default WatchLinkTransport" }.applicationContext,
+    ),
+    private val dispatcher: WatchLinkDispatcher = MainLooperWatchLinkDispatcher(),
+    private val commandIdGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val credentials: WatchLinkAuth.Credentials = WatchLinkAuth.Credentials(
+        expectedCertSha256 = BuildConfig.WATCHLINK_CERT_SHA256,
+        authKeyHex = BuildConfig.WATCHLINK_AUTH_KEY,
+    ),
+    private val selfIntegrityVerifier: () -> ApkSignatureVerifier.VerificationResult = {
+        val ctx = context?.applicationContext
+        if (ctx == null) {
+            ApkSignatureVerifier.VerificationResult.Failed("缺少应用上下文，无法校验 APK 签名")
+        } else {
+            ApkSignatureVerifier.verifySelf(ctx, credentials.normalizedCert)
+        }
+    },
+    private val integrityRunner: (() -> Unit) -> Unit = defaultIntegrityRunner,
+    private val nonceGenerator: () -> String = { WatchLinkAuth.generateNonce() },
+    private val logger: (level: Char, message: String) -> Unit = defaultLogger,
+) {
+    private val _state = MutableStateFlow(WatchPluginUiState())
+    val state: StateFlow<WatchPluginUiState> = _state.asStateFlow()
+
+    private var integrityCheckStarted = false
+    private var localIntegrity: ApkSignatureVerifier.VerificationResult? = null
+    private val pendingAfterIntegrity = ArrayList<() -> Unit>()
+
+    private var lastNodeId: String? = null
+    private var lastSeenAtMs: Long = 0L
+    private var commandSentAtMs: Long = 0L
+    private var phoneNonce: String = nonceGenerator()
+    private var sessionWatchNonce: String = ""
+    private var sessionKey: ByteArray? = null
+
+    private val completedCommandIds = ArrayDeque<String>()
+    private var watchdogHandle: WatchLinkCancellable? = null
+    private var refreshTimeoutHandle: WatchLinkCancellable? = null
+
+    /** Called by [com.alfred.wearbridge.WatchPluginListenerService] on Data Layer messages. */
+    fun onMessage(nodeId: String?, path: String?, data: ByteArray?) {
+        if (path == null || !path.startsWith(WatchLinkProtocol.PATH_PREFIX)) return
+        val raw = data?.toString(Charsets.UTF_8).orEmpty()
+        withVerifiedLocalIntegrity {
+            when (path) {
+                WatchLinkProtocol.PATH_HELLO -> handleHello(nodeId, raw)
+                WatchLinkProtocol.PATH_BYE -> handleBye(nodeId, raw)
+                WatchLinkProtocol.PATH_PROGRESS -> handleProgress(nodeId, raw)
+                WatchLinkProtocol.PATH_RESULT -> handleResult(nodeId, raw)
+            }
+        }
+    }
+
+    /**
+     * Sends [command] to the mutually authenticated watch node.
+     *
+     * Refuses to send if local APK integrity failed, if the peer is not mutually authenticated,
+     * or if another command is already running.
+     */
+    fun sendCommand(command: WatchPluginCommand): String? {
+        val current = _state.value
+        if (current.securityError != null) {
+            return current.securityError
+        }
+        if (current.executing) {
+            return "手表端正在执行「${current.activeCommand?.title ?: "任务"}」，请等待完成"
+        }
+        val activeSessionKey = sessionKey
+        val activeWatchNonce = sessionWatchNonce
+        val knownNode = lastNodeId
+        if (!current.connected || activeSessionKey == null || activeWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
+            return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开 DirtyFrag 插件"
+        }
+
+        val id = commandIdGenerator()
+        val now = nowMs()
+        val payload = WatchLinkProtocol.encodeCommand(
+            sessionKey = activeSessionKey,
+            id = id,
+            command = command,
+            phoneNonce = phoneNonce,
+            watchNonce = activeWatchNonce,
+            timestampMs = now,
+        )
+        commandSentAtMs = now
+        cancelRefreshTimeout()
+
+        _state.update {
+            it.copy(
+                executing = true,
+                isRefreshing = false,
+                activeCommand = command,
+                activeCommandId = id,
+                progressLines = emptyList(),
+                lastResult = null,
+                statusText = "正在向手表下发「${command.title}」…",
+            )
+        }
+        ensureWatchdog()
+
+        dispatcher.post {
+            dispatchCommand(knownNode, id, command, payload)
+        }
+        return null
+    }
+
+    /** Sends an authenticated ping to prompt the watch plugin to initiate/refresh handshake. */
+    fun refreshConnection() {
+        withVerifiedLocalIntegrity {
+            _state.update { it.copy(isRefreshing = true) }
+            scheduleRefreshTimeout()
+
+            val knownNode = lastNodeId
+            if (_state.value.connected && !knownNode.isNullOrBlank()) {
+                sendPing(knownNode) {
+                    dispatcher.post {
+                        if (lastNodeId == knownNode) lastNodeId = null
+                        discoverAndPing()
+                    }
+                }
+            } else {
+                discoverAndPing()
+            }
+        }
+    }
+
+    /** Clears the last displayed result card when no command is running. */
+    fun clearLastResult() {
+        dispatcher.post {
+            _state.update { state ->
+                if (state.executing) {
+                    state
+                } else {
+                    state.copy(lastResult = null, progressLines = emptyList())
+                }
+            }
+        }
+    }
+
+    private fun withVerifiedLocalIntegrity(action: () -> Unit) {
+        dispatcher.post {
+            when (val existing = localIntegrity) {
+                is ApkSignatureVerifier.VerificationResult.Verified -> {
+                    action()
+                    return@post
+                }
+                is ApkSignatureVerifier.VerificationResult.Failed -> {
+                    applyLocalIntegrityFailure(existing.reason)
+                    return@post
+                }
+                null -> {
+                    pendingAfterIntegrity.add(action)
+                    if (integrityCheckStarted) return@post
+                    integrityCheckStarted = true
+                }
+            }
+
+            integrityRunner {
+                val result = if (!credentials.isConfigured) {
+                    ApkSignatureVerifier.VerificationResult.Failed("未嵌入签名密钥凭据（请使用同一签名密钥重新编译）")
+                } else {
+                    selfIntegrityVerifier()
+                }
+                dispatcher.post {
+                    localIntegrity = result
+                    val queued = pendingAfterIntegrity.toList()
+                    pendingAfterIntegrity.clear()
+                    when (result) {
+                        is ApkSignatureVerifier.VerificationResult.Verified -> {
+                            logger('I', "phone APK integrity verified: cert=${credentials.shortCertFingerprint}")
+                            _state.update {
+                                it.copy(
+                                    securityError = null,
+                                    verifiedCertFingerprint = credentials.shortCertFingerprint,
+                                )
+                            }
+                            queued.forEach { it() }
+                        }
+                        is ApkSignatureVerifier.VerificationResult.Failed -> {
+                            logger('W', "phone APK integrity verification FAILED: ${result.reason}")
+                            applyLocalIntegrityFailure(result.reason)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyLocalIntegrityFailure(reason: String) {
+        cancelRefreshTimeout()
+        stopWatchdog()
+        sessionKey = null
+        sessionWatchNonce = ""
+        _state.update {
+            it.copy(
+                connected = false,
+                executing = false,
+                isRefreshing = false,
+                activeCommand = null,
+                activeCommandId = null,
+                securityError = "本机 APK 校验未通过：$reason",
+                statusText = "安全校验未通过，已禁止连接",
+            )
+        }
+    }
+
+    private fun discoverAndPing() {
+        transport.resolveWatchNode { nodeId ->
+            dispatcher.post {
+                if (nodeId.isNullOrBlank()) {
+                    cancelRefreshTimeout()
+                    _state.update { state ->
+                        state.copy(
+                            isRefreshing = false,
+                            statusText = if (!state.connected) {
+                                "未发现已连接的手表，请先在手表上打开 DirtyFrag 插件"
+                            } else {
+                                state.statusText
+                            },
+                        )
+                    }
+                } else {
+                    lastNodeId = nodeId
+                    sendPing(nodeId) {
+                        dispatcher.post {
+                            if (lastNodeId == nodeId) lastNodeId = null
+                            cancelRefreshTimeout()
+                            _state.update { state ->
+                                state.copy(
+                                    isRefreshing = false,
+                                    statusText = if (!state.connected) {
+                                        "探测手表连接失败，请确认手表已配对并打开 DirtyFrag 插件"
+                                    } else {
+                                        state.statusText
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleHello(nodeId: String?, raw: String) {
+        val hello = WatchLinkProtocol.parseHello(raw) ?: return
+        val now = nowMs()
+        if (hello.version != WatchLinkAuth.PROTOCOL_VERSION) {
+            rejectUnverifiedPeer("手表端插件协议版本不匹配（需重新编译最新版本）")
+            return
+        }
+        if (!WatchLinkAuth.isTimestampFresh(hello.ts, now)) {
+            rejectUnverifiedPeer("手表端握手时间戳异常（请检查手机与手表时间）")
+            return
+        }
+        if (!WatchLinkAuth.constantTimeEquals(hello.cert, credentials.normalizedCert)) {
+            rejectUnverifiedPeer("手表端 APK 签名指纹与本机不一致，已拒绝连接")
+            return
+        }
+        if (hello.watchNonce.length < 16) {
+            rejectUnverifiedPeer("手表端握手随机数无效，已拒绝连接")
+            return
+        }
+        val expectedSig = WatchLinkAuth.signHello(
+            authKey = credentials.authKeyBytes,
+            certSha256 = credentials.normalizedCert,
+            watchNonce = hello.watchNonce,
+            phoneNonce = hello.phoneNonce,
+            state = hello.state,
+            cmd = hello.cmd,
+            id = hello.id,
+            model = hello.model,
+            sdk = hello.sdk,
+            ts = hello.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(hello.sig, expectedSig)) {
+            rejectUnverifiedPeer("手表端身份签名校验失败（APK 非本人编译或已被修改）")
+            return
+        }
+
+        if (!nodeId.isNullOrBlank()) lastNodeId = nodeId
+
+        // Step 1 of 1-RTT mutual handshake: if watch hasn't echoed our current phoneNonce yet,
+        // challenge it with a signed ACK and wait for its signed echo.
+        if (!WatchLinkAuth.constantTimeEquals(hello.phoneNonce, phoneNonce)) {
+            if (sessionWatchNonce.isNotEmpty() && hello.watchNonce != sessionWatchNonce) {
+                // Watch started a new session -> rotate phoneNonce too for a fresh session key.
+                phoneNonce = nonceGenerator()
+                sessionKey = null
+                sessionWatchNonce = ""
+            }
+            if (!nodeId.isNullOrBlank()) {
+                sendAck(nodeId, hello.watchNonce)
+            }
+            _state.update { state ->
+                state.copy(
+                    securityError = null,
+                    statusText = if (!state.connected) "正在与手表端进行双向签名校验…" else state.statusText,
+                )
+            }
+            return
+        }
+
+        // Step 2: Watch echoed our exact phoneNonce with a valid HMAC -> mutually authenticated!
+        recordSeen(nodeId)
+        cancelRefreshTimeout()
+        if (!nodeId.isNullOrBlank()) {
+            sendAck(nodeId, hello.watchNonce)
+        }
+
+        if (sessionKey == null || sessionWatchNonce != hello.watchNonce) {
+            sessionWatchNonce = hello.watchNonce
+            sessionKey = WatchLinkAuth.deriveSessionKey(
+                authKey = credentials.authKeyBytes,
+                certSha256 = credentials.normalizedCert,
+                phoneNonce = phoneNonce,
+                watchNonce = hello.watchNonce,
+            )
+        }
+
+        val model = hello.model.trim().ifBlank { "Galaxy Watch" }
+        val wasConnected = _state.value.connected
+        if (!wasConnected) {
+            logger(
+                'I',
+                "watch plugin mutually authenticated: node=$nodeId model=$model sdk=${hello.sdk} cert=${credentials.shortCertFingerprint}",
+            )
+        }
+
+        _state.update { state ->
+            var next = state.copy(
+                connected = true,
+                isRefreshing = false,
+                securityError = null,
+                verifiedCertFingerprint = credentials.shortCertFingerprint,
+                model = model,
+                sdk = if (hello.sdk > 0) hello.sdk else state.sdk,
+                statusText = if (state.executing) {
+                    "正在执行「${state.activeCommand?.title ?: "任务"}」…"
+                } else {
+                    "已通过签名校验 · 等待下发指令"
+                },
+            )
+
+            // Sync running state if phone reconnected/restarted while watch is mid-command.
+            if (!state.executing &&
+                hello.state == "running" &&
+                (hello.id.isBlank() || !completedCommandIds.contains(hello.id))
+            ) {
+                val runningCmd = WatchPluginCommand.fromWire(hello.cmd)
+                next = next.copy(
+                    executing = true,
+                    activeCommand = runningCmd,
+                    activeCommandId = hello.id.takeIf { it.isNotBlank() },
+                    statusText = "手表端正在执行「${runningCmd?.title ?: "任务"}」…",
+                )
+            }
+
+            // Drop stale in-flight state if watch reports idle after grace period.
+            val commandAgeMs = now - commandSentAtMs
+            if (state.executing &&
+                hello.state == "idle" &&
+                state.activeCommandId != hello.id &&
+                commandAgeMs > HELLO_GRACE_MS
+            ) {
+                next = next.copy(
+                    executing = false,
+                    activeCommand = null,
+                    activeCommandId = null,
+                    statusText = "手表端已空闲（上一次任务可能已中断）",
+                )
+            }
+            next
+        }
+        ensureWatchdog()
+    }
+
+    private fun handleBye(nodeId: String?, raw: String) {
+        val bye = WatchLinkProtocol.parseBye(raw) ?: return
+        val now = nowMs()
+        if (bye.version != WatchLinkAuth.PROTOCOL_VERSION) return
+        if (!WatchLinkAuth.isTimestampFresh(bye.ts, now)) return
+        if (!WatchLinkAuth.constantTimeEquals(bye.cert, credentials.normalizedCert)) return
+        val expectedSig = WatchLinkAuth.signBye(
+            authKey = credentials.authKeyBytes,
+            certSha256 = credentials.normalizedCert,
+            watchNonce = bye.watchNonce,
+            phoneNonce = bye.phoneNonce,
+            ts = bye.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(bye.sig, expectedSig)) {
+            logger('W', "watch plugin ignored unauthenticated bye from node=$nodeId")
+            return
+        }
+        if (!nodeId.isNullOrBlank() && lastNodeId != null && lastNodeId != nodeId) return
+
+        cancelRefreshTimeout()
+        stopWatchdog()
+        sessionKey = null
+        sessionWatchNonce = ""
+        phoneNonce = nonceGenerator()
+        if (_state.value.connected || _state.value.executing) {
+            logger('I', "watch plugin disconnected cleanly (authenticated bye from node=$nodeId)")
+        }
+        _state.update { state ->
+            state.copy(
+                connected = false,
+                isRefreshing = false,
+                executing = false,
+                activeCommand = null,
+                activeCommandId = null,
+                statusText = if (state.executing) {
+                    "手表端插件已关闭，任务可能已中断"
+                } else {
+                    "等待手表端打开 DirtyFrag 插件…"
+                },
+            )
+        }
+    }
+
+    private fun handleProgress(nodeId: String?, raw: String) {
+        val progress = WatchLinkProtocol.parseProgress(raw) ?: return
+        val activeKey = sessionKey ?: return
+        val now = nowMs()
+        if (progress.version != WatchLinkAuth.PROTOCOL_VERSION) return
+        if (!WatchLinkAuth.isTimestampFresh(progress.ts, now)) return
+        if (!WatchLinkAuth.constantTimeEquals(progress.phoneNonce, phoneNonce) ||
+            !WatchLinkAuth.constantTimeEquals(progress.watchNonce, sessionWatchNonce)
+        ) {
+            return
+        }
+        val cmdWire = progress.cmd?.wire ?: return
+        val expectedSig = WatchLinkAuth.signProgress(
+            sessionKey = activeKey,
+            id = progress.id,
+            cmd = cmdWire,
+            seq = progress.seq,
+            line = progress.line,
+            phoneNonce = progress.phoneNonce,
+            watchNonce = progress.watchNonce,
+            ts = progress.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(progress.sig, expectedSig)) {
+            logger('W', "watch plugin ignored progress with invalid HMAC")
+            return
+        }
+
+        val line = progress.line.trim()
+        if (line.isEmpty()) return
+        recordSeen(nodeId)
+
+        if (progress.id.isNotBlank() && completedCommandIds.contains(progress.id)) {
+            return
+        }
+
+        _state.update { state ->
+            if (state.activeCommandId != null &&
+                progress.id.isNotBlank() &&
+                progress.id != state.activeCommandId
+            ) {
+                return@update state
+            }
+            val command = progress.cmd
+            state.copy(
+                connected = true,
+                isRefreshing = false,
+                executing = true,
+                activeCommand = command,
+                activeCommandId = progress.id.takeIf { it.isNotBlank() } ?: state.activeCommandId,
+                progressLines = (state.progressLines + line).takeLast(MAX_PROGRESS_LINES),
+                statusText = "正在执行「${command.title}」…",
+            )
+        }
+        ensureWatchdog()
+    }
+
+    private fun handleResult(nodeId: String?, raw: String) {
+        val result = WatchLinkProtocol.parseResult(raw) ?: return
+        val activeKey = sessionKey ?: return
+        val now = nowMs()
+        if (result.version != WatchLinkAuth.PROTOCOL_VERSION) return
+        if (!WatchLinkAuth.isTimestampFresh(result.ts, now)) return
+        if (!WatchLinkAuth.constantTimeEquals(result.phoneNonce, phoneNonce) ||
+            !WatchLinkAuth.constantTimeEquals(result.watchNonce, sessionWatchNonce)
+        ) {
+            return
+        }
+        val expectedSig = WatchLinkAuth.signResult(
+            sessionKey = activeKey,
+            id = result.id,
+            cmd = result.cmd?.wire ?: "",
+            ok = result.ok,
+            title = result.title,
+            summary = result.summary,
+            text = result.text,
+            phoneNonce = result.phoneNonce,
+            watchNonce = result.watchNonce,
+            ts = result.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(result.sig, expectedSig)) {
+            logger('W', "watch plugin ignored result with invalid HMAC")
+            return
+        }
+
+        recordSeen(nodeId)
+
+        if (result.id.isNotBlank() && completedCommandIds.contains(result.id)) {
+            return
+        }
+        val currentState = _state.value
+        if (currentState.activeCommandId != null &&
+            result.id.isNotBlank() &&
+            result.id != currentState.activeCommandId
+        ) {
+            return
+        }
+
+        if (result.id.isNotBlank()) {
+            rememberCompletedCommand(result.id)
+        }
+
+        val command = result.cmd ?: currentState.activeCommand
+        val stored = WatchPluginResult(
+            command = command,
+            ok = result.ok,
+            title = result.title,
+            summary = result.summary,
+            text = result.text,
+            receivedAtMs = now,
+        )
+        _state.update { state ->
+            state.copy(
+                connected = true,
+                isRefreshing = false,
+                executing = false,
+                activeCommand = null,
+                activeCommandId = null,
+                statusText = if (result.ok) {
+                    "已完成：${result.title.ifBlank { command?.title ?: "任务" }}"
+                } else {
+                    "执行失败：${result.summary.ifBlank { result.title.ifBlank { "未知错误" } }}"
+                },
+                lastResult = stored,
+            )
+        }
+        ensureWatchdog()
+
+        eventLogStore?.add(
+            message = "手表插件「${command?.title ?: "任务"}」${if (result.ok) "完成" else "失败"}：" +
+                result.title.ifBlank { result.summary },
+            direction = SyncDirection.WATCH_TO_PHONE,
+            time = now,
+        )
+        logger('I', "watch plugin result cmd=${command?.wire} ok=${result.ok} title=${result.title}")
+    }
+
+    private fun rejectUnverifiedPeer(reason: String) {
+        logger('W', "watch plugin security reject: $reason")
+        cancelRefreshTimeout()
+        stopWatchdog()
+        sessionKey = null
+        sessionWatchNonce = ""
+        _state.update { state ->
+            state.copy(
+                connected = false,
+                isRefreshing = false,
+                executing = false,
+                activeCommand = null,
+                activeCommandId = null,
+                securityError = reason,
+                statusText = "对端校验未通过，已拒绝连接",
+            )
+        }
+    }
+
+    private fun dispatchCommand(
+        nodeId: String,
+        id: String,
+        command: WatchPluginCommand,
+        payload: String,
+    ) {
+        lastNodeId = nodeId
+        commandSentAtMs = nowMs()
+        logger('I', "watch plugin command ${command.wire} -> node=$nodeId id=$id")
+        transport.sendMessage(
+            nodeId = nodeId,
+            path = WatchLinkProtocol.PATH_COMMAND,
+            payload = payload.toByteArray(Charsets.UTF_8),
+            onSuccess = {
+                dispatcher.post {
+                    _state.update { state ->
+                        if (state.activeCommandId == id) {
+                            state.copy(statusText = "已下发「${command.title}」，等待手表执行…")
+                        } else {
+                            state
+                        }
+                    }
+                }
+            },
+            onFailure = { error ->
+                dispatcher.post {
+                    logger('W', "watch plugin command send failed: ${error.message}")
+                    if (lastNodeId == nodeId) lastNodeId = null
+                    sessionKey = null
+                    sessionWatchNonce = ""
+                    _state.update { state ->
+                        if (state.activeCommandId == id) {
+                            state.copy(
+                                connected = false,
+                                executing = false,
+                                activeCommand = null,
+                                activeCommandId = null,
+                                statusText = "下发指令失败：${error.message ?: error.javaClass.simpleName}",
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    if (!_state.value.connected && !_state.value.executing) {
+                        stopWatchdog()
+                    }
+                }
+            },
+        )
+    }
+
+    private fun sendAck(nodeId: String, watchNonce: String) {
+        val payload = WatchLinkProtocol.encodeAck(
+            authKey = credentials.authKeyBytes,
+            certSha256 = credentials.normalizedCert,
+            phoneNonce = phoneNonce,
+            watchNonce = watchNonce,
+            timestampMs = nowMs(),
+        )
+        transport.sendMessage(
+            nodeId = nodeId,
+            path = WatchLinkProtocol.PATH_ACK,
+            payload = payload.toByteArray(Charsets.UTF_8),
+            onFailure = { error ->
+                logger('W', "watch plugin ack send failed: ${error.message}")
+            },
+        )
+    }
+
+    private fun sendPing(nodeId: String, onFailure: () -> Unit = {}) {
+        val payload = WatchLinkProtocol.encodePing(
+            authKey = credentials.authKeyBytes,
+            certSha256 = credentials.normalizedCert,
+            phoneNonce = phoneNonce,
+            timestampMs = nowMs(),
+        )
+        transport.sendMessage(
+            nodeId = nodeId,
+            path = WatchLinkProtocol.PATH_PING,
+            payload = payload.toByteArray(Charsets.UTF_8),
+            onFailure = { error ->
+                logger('W', "watch plugin ping send failed: ${error.message}")
+                onFailure()
+            },
+        )
+    }
+
+    private fun recordSeen(nodeId: String?) {
+        if (!nodeId.isNullOrBlank()) lastNodeId = nodeId
+        lastSeenAtMs = nowMs()
+    }
+
+    private fun rememberCompletedCommand(id: String) {
+        completedCommandIds.addLast(id)
+        while (completedCommandIds.size > MAX_COMPLETED_IDS) {
+            completedCommandIds.removeFirst()
+        }
+    }
+
+    private fun ensureWatchdog() {
+        val current = _state.value
+        if (!current.connected && !current.executing) {
+            stopWatchdog()
+            return
+        }
+        if (watchdogHandle != null) return
+        watchdogHandle = dispatcher.postDelayed(WATCHDOG_INTERVAL_MS) {
+            watchdogHandle = null
+            checkOfflineTimeout()
+            val after = _state.value
+            if (after.connected || after.executing) {
+                ensureWatchdog()
+            }
+        }
+    }
+
+    private fun stopWatchdog() {
+        watchdogHandle?.cancel()
+        watchdogHandle = null
+    }
+
+    private fun scheduleRefreshTimeout() {
+        cancelRefreshTimeout()
+        refreshTimeoutHandle = dispatcher.postDelayed(REFRESH_TIMEOUT_MS) {
+            refreshTimeoutHandle = null
+            _state.update { state ->
+                if (!state.isRefreshing) {
+                    state
+                } else {
+                    state.copy(
+                        isRefreshing = false,
+                        statusText = if (!state.connected) {
+                            "未收到手表端回应，请先在手表上打开 DirtyFrag 插件"
+                        } else {
+                            state.statusText
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cancelRefreshTimeout() {
+        refreshTimeoutHandle?.cancel()
+        refreshTimeoutHandle = null
+    }
+
+    private fun checkOfflineTimeout() {
+        val current = _state.value
+        if (!current.connected && !current.executing) return
+        val lastActivityAt = maxOf(lastSeenAtMs, commandSentAtMs)
+        if (nowMs() - lastActivityAt <= WatchLinkProtocol.OFFLINE_TIMEOUT_MS) return
+
+        logger('I', "watch plugin offline (timeout)")
+        sessionKey = null
+        sessionWatchNonce = ""
+        phoneNonce = nonceGenerator()
+        _state.update { state ->
+            state.copy(
+                connected = false,
+                isRefreshing = false,
+                executing = false,
+                activeCommand = null,
+                activeCommandId = null,
+                statusText = if (state.executing) {
+                    "与手表端插件的连接已断开，任务可能已中断"
+                } else {
+                    "等待手表端打开 DirtyFrag 插件…"
+                },
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_PROGRESS_LINES = 200
+        private const val MAX_COMPLETED_IDS = 16
+        internal const val WATCHDOG_INTERVAL_MS = 2_000L
+        internal const val HELLO_GRACE_MS = 5_000L
+        internal const val REFRESH_TIMEOUT_MS = 3_000L
+
+        private val integrityExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "WearBridge-ApkVerify").apply { isDaemon = true }
+        }
+
+        private val defaultIntegrityRunner: (() -> Unit) -> Unit = { task ->
+            integrityExecutor.execute(task)
+        }
+
+        private val defaultLogger: (Char, String) -> Unit = { level, message ->
+            try {
+                when (level) {
+                    'W' -> Log.w(PackageNames.LOG_TAG, message)
+                    else -> Log.i(PackageNames.LOG_TAG, message)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+}
+
+private class MainLooperWatchLinkDispatcher : WatchLinkDispatcher {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun post(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    override fun postDelayed(delayMs: Long, block: () -> Unit): WatchLinkCancellable {
+        val runnable = Runnable(block)
+        mainHandler.postDelayed(runnable, delayMs)
+        return WatchLinkCancellable { mainHandler.removeCallbacks(runnable) }
+    }
+}
+
+private class PlayServicesWatchLinkTransport(
+    private val appContext: Context,
+) : WatchLinkTransport {
+
+    override fun sendMessage(
+        nodeId: String,
+        path: String,
+        payload: ByteArray,
+        onSuccess: () -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ) {
+        runCatching {
+            Wearable.getMessageClient(appContext)
+                .sendMessage(nodeId, path, payload)
+                .addOnSuccessListener { onSuccess() }
+                .addOnFailureListener { error -> onFailure(error) }
+        }.onFailure { error ->
+            onFailure(error)
+        }
+    }
+
+    override fun resolveWatchNode(onResult: (String?) -> Unit) {
+        runCatching {
+            Wearable.getCapabilityClient(appContext)
+                .getCapability(WatchLinkProtocol.CAPABILITY, CapabilityClient.FILTER_REACHABLE)
+                .addOnSuccessListener { capability ->
+                    val node = capability.nodes.firstOrNull { it.isNearby }?.id
+                        ?: capability.nodes.firstOrNull()?.id
+                    if (!node.isNullOrBlank()) {
+                        onResult(node)
+                    } else {
+                        resolveFallbackNode(onResult)
+                    }
+                }
+                .addOnFailureListener {
+                    resolveFallbackNode(onResult)
+                }
+        }.onFailure {
+            resolveFallbackNode(onResult)
+        }
+    }
+
+    private fun resolveFallbackNode(onResult: (String?) -> Unit) {
+        runCatching {
+            Wearable.getNodeClient(appContext).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    onResult(nodes.firstOrNull { it.isNearby }?.id ?: nodes.firstOrNull()?.id)
+                }
+                .addOnFailureListener { error ->
+                    Log.w(PackageNames.LOG_TAG, "watch plugin resolve nodes failed: ${error.message}")
+                    onResult(null)
+                }
+        }.onFailure { error ->
+            Log.w(PackageNames.LOG_TAG, "watch plugin resolve nodes threw: ${error.message}")
+            onResult(null)
+        }
+    }
+}

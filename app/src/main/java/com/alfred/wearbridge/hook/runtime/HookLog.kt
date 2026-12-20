@@ -16,7 +16,10 @@ internal inline fun safely(name: String, block: () -> Unit) {
     try {
         block()
     } catch (t: Throwable) {
-        HookLog.e("$name failed", t)
+        val detail = t.message?.takeIf { it.isNotBlank() }
+            ?.let { "${t.javaClass.simpleName}: $it" }
+            ?: t.javaClass.simpleName
+        HookLog.e("$name failed: $detail", t)
     }
 }
 

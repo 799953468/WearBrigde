@@ -24,6 +24,8 @@ import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.apk.WatchApkStageResult
 import com.alfred.wearbridge.data.compat.CompatDiagnosticEnv
 import com.alfred.wearbridge.data.compat.DiagnosticDumpBuilder
@@ -86,6 +88,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
     private val watchApkRepository = container.watchApkRepository
+    private val watchPluginRepository = container.watchPluginRepository
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -142,6 +145,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val wifiSync: WifiSyncUiState,
         val watchApkInstall: WatchApkInstallUiState,
         val hookCompat: HookCompatUiState,
+        val watchPlugin: WatchPluginUiState,
     )
 
     private val persistedFlow = combine(
@@ -184,18 +188,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private val companionFlow = combine(
-        watchTelemetryStore.state,
+    private val wifiSyncFlow = combine(
         wifiSyncRepository.status,
         _wifiSyncing,
+    ) { wifiStatus, wifiSyncing ->
+        wifiStatus.toUiState(isSyncing = wifiSyncing)
+    }
+
+    private val companionFlow = combine(
+        watchTelemetryStore.state,
+        wifiSyncFlow,
         watchApkFlow,
         compatRepository.state,
-    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall, hookCompat ->
+        watchPluginRepository.state,
+    ) { watchTelemetry, wifiSync, watchApkInstall, hookCompat, watchPlugin ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
-            wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
+            wifiSync = wifiSync,
             watchApkInstall = watchApkInstall,
             hookCompat = hookCompat,
+            watchPlugin = watchPlugin,
         )
     }
 
@@ -217,6 +229,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             healthBridge = ephemeral.healthBridge,
             keepAlive = keepAlive,
             watchTelemetry = companion.watchTelemetry,
+            watchPlugin = companion.watchPlugin,
             wifiSync = companion.wifiSync,
             watchApkInstall = companion.watchApkInstall,
             hookCompat = companion.hookCompat,
@@ -237,6 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             healthBridge = _healthBridge.value,
             keepAlive = _keepAlive.value,
             watchTelemetry = watchTelemetryStore.state.value,
+            watchPlugin = watchPluginRepository.state.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
             watchApkInstall = watchApkRepository.status.value.toUiState(
                 transferMode = watchApkRepository.currentTransferMode(),
@@ -484,6 +498,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (action.sleeping) "已发送模拟睡眠信号（备用链路）" else "已发送模拟醒来信号（备用链路）",
                 )
             }
+
+            AppUiAction.RefreshWatchPlugin -> watchPluginRepository.refreshConnection()
+            is AppUiAction.RunWatchPluginCommand -> {
+                val error = watchPluginRepository.sendCommand(action.command)
+                if (error != null) emitMessage(error, isError = true)
+            }
+            AppUiAction.ClearWatchPluginResult -> watchPluginRepository.clearLastResult()
 
             AppUiAction.ClearEventLogs -> {
                 eventLogStore.clear()
