@@ -46,6 +46,31 @@ class KeepAliveRepositoryTest {
     }
 
     @Test
+    fun resolvesWatch6AndWaterPluginsAsCorePluginTargets() {
+        val installed = setOf(
+            PackageNames.PLUGIN_WATCH6,
+            PackageNames.WATER_PLUGIN,
+        )
+        val repo = KeepAliveRepository(
+            shell = FakeShell { ShellResult(0, "") },
+            prefsOverride = FakePrefs(),
+            installedCheck = { it in installed },
+        )
+
+        val targets = repo.resolveTargets(includeExtended = false)
+        assertEquals(
+            listOf(
+                PackageNames.MODULE,
+                PackageNames.PLUGIN_WATCH6,
+                PackageNames.WATER_PLUGIN,
+            ),
+            targets.map { it.packageName },
+        )
+        assertTrue(targets.first { it.packageName == PackageNames.PLUGIN_WATCH6 }.isPlugin)
+        assertTrue(targets.first { it.packageName == PackageNames.WATER_PLUGIN }.isPlugin)
+    }
+
+    @Test
     fun applyKeepAliveUsesPluginProviderAuthorityAndPersistsRunSummary() {
         var executedScript = ""
         val prefs = FakePrefs()

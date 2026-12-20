@@ -223,7 +223,7 @@ fun AboutUpdateCard(
 
             ArrowPreference(
                 title = "LSPosed 作用域清单",
-                summary = "查看 9 个目标包名与功能说明（支持一键复制）",
+                summary = "查看 ${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名与功能说明（支持一键复制）",
                 onClick = onOpenScopeSheet,
             )
 

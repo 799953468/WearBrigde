@@ -273,7 +273,7 @@ fun SetupScreen(
 
             item(key = "scope_hint") {
                 InlineCallout(
-                    text = "LSPosed 作用域共支持 9 个包名：必需勾选当前手表插件 (${report.pluginPackage}，兼容 Watch8+/Watch7/Water 插件)；按需勾选系统蓝牙 (${PackageNames.BLUETOOTH})、系统时钟 (${PackageNames.DESKCLOCK})、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
+                    text = "LSPosed 作用域共支持 ${PackageNames.ALL_HOOK_SCOPES.size} 个包名：必需勾选当前手表插件 (${report.pluginPackage}，兼容 Watch8+/Watch7/Watch6/Water 插件)；按需勾选系统蓝牙 (${PackageNames.BLUETOOTH})、系统时钟 (${PackageNames.DESKCLOCK})、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )

@@ -534,42 +534,61 @@ internal object WearableDeviceHook {
         safely("wearable guard sdl floatingfeature/csc") {
             var stubbed = 0
             for (suffix in listOf("a", "b", "c")) {
-                val cls = Reflect.loadClassOrNull(
-                    "com.samsung.android.app.watchmanager.plugin.sdllibrary.floatingfeature.$suffix",
-                    cl,
-                ) ?: continue
-                for (method in cls.declaredMethods) {
-                    if (method.isSynthetic) continue
-                    val params = method.parameterTypes
-                    when {
-                        Reflect.isBooleanType(method.returnType) &&
-                            params.size == 2 &&
-                            params[0] == String::class.java &&
-                            Reflect.isBooleanType(params[1]) -> {
-                            HookRuntime.hook(method).intercept { chain ->
-                                (chain.args.getOrNull(1) as? Boolean) ?: false
+                // Isolate per class: on some plugin flavors (watch6plugin 2.2.13) one of the
+                // sibling classes declares a member whose signature references the framework-
+                // only CscFeature, so enumerating its declaredMethods throws
+                // NoClassDefFoundError. One bad class must not leave the other wrappers
+                // (notably "b", which the FMP fold-state chain dereferences unguarded)
+                // unstubbed - that kills the plugin's main process in a crash loop.
+                runOrNull {
+                    val cls = Reflect.loadClassOrNull(
+                        "com.samsung.android.app.watchmanager.plugin.sdllibrary.floatingfeature.$suffix",
+                        cl,
+                    ) ?: return@runOrNull
+                    for (method in cls.declaredMethods) {
+                        if (method.isSynthetic) continue
+                        val params = method.parameterTypes
+                        when {
+                            Reflect.isBooleanType(method.returnType) &&
+                                params.size == 2 &&
+                                params[0] == String::class.java &&
+                                Reflect.isBooleanType(params[1]) -> {
+                                HookRuntime.hook(method).intercept { chain ->
+                                    (chain.args.getOrNull(1) as? Boolean) ?: false
+                                }
+                            }
+                            Reflect.isBooleanType(method.returnType) -> {
+                                HookRuntime.hook(method).intercept { false }
+                            }
+                            method.returnType == String::class.java -> {
+                                HookRuntime.hook(method).intercept { "" }
                             }
                         }
-                        Reflect.isBooleanType(method.returnType) -> {
-                            HookRuntime.hook(method).intercept { false }
-                        }
-                        method.returnType == String::class.java -> {
-                            HookRuntime.hook(method).intercept { "" }
-                        }
                     }
+                    stubbed++
                 }
-                stubbed++
             }
             if (stubbed > 0) {
                 HookLog.i("wearable guard: sdllibrary.floatingfeature stubbed ($stubbed classes)")
             }
         }
+
+        // FMP keeps the watch in sync with a Samsung flip-foldable's hinge state. Once the
+        // spoof is on, isFoldableTypeFlipDevice() dereferences the framework-only
+        // FloatingFeature inside FMPCompanion.setContext during Application.onCreate and the
+        // main plugin process dies with NoClassDefFoundError in a crash loop. A non-Samsung
+        // phone is never a Samsung flip device, so pin the gate. Name-only lookup: enumerating
+        // declaredMethods on this class also throws NoClassDefFoundError (another method's
+        // return type extends the Samsung-framework-only SemWindowManager.FoldStateListener).
+        safely("wearable guard fold state manager") {
+            FoldStateGate.install(cl)
+        }
         safely("wearable guard sdl sim/audio/context/bluetooth") {
-            val simCls = Reflect.loadClassOrNull(
-                "com.samsung.android.app.watchmanager.plugin.sdllibrary.sim.a",
-                cl,
-            )
-            if (simCls != null) {
+            runOrNull {
+                val simCls = Reflect.loadClassOrNull(
+                    "com.samsung.android.app.watchmanager.plugin.sdllibrary.sim.a",
+                    cl,
+                ) ?: return@runOrNull
                 for (method in simCls.declaredMethods) {
                     if (method.isSynthetic) continue
                     val params = method.parameterTypes
@@ -596,15 +615,17 @@ internal object WearableDeviceHook {
                 "com.samsung.android.app.watchmanager.plugin.sdllibrary.bluetooth.b",
                 "com.samsung.android.app.watchmanager.plugin.sdllibrary.bluetooth.c",
             )) {
-                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
-                for (method in cls.declaredMethods) {
-                    if (method.isSynthetic) continue
-                    val fallback: Any? = defaultFallbackValue(method.returnType)
-                    HookRuntime.hook(method).intercept { chain ->
-                        try {
-                            chain.proceed()
-                        } catch (_: Throwable) {
-                            fallback
+                runOrNull {
+                    val cls = Reflect.loadClassOrNull(clsName, cl) ?: return@runOrNull
+                    for (method in cls.declaredMethods) {
+                        if (method.isSynthetic) continue
+                        val fallback: Any? = defaultFallbackValue(method.returnType)
+                        HookRuntime.hook(method).intercept { chain ->
+                            try {
+                                chain.proceed()
+                            } catch (_: Throwable) {
+                                fallback
+                            }
                         }
                     }
                 }
@@ -860,6 +881,27 @@ internal object WearableDeviceHook {
                 }?.let { HookRuntime.hook(it).intercept { SPOOFED_ONE_UI_SERVER_STR } }
             }
             HookLog.i("wearable unlock: Bixby/WorldClock/RichContent/WatchPay metadata spoofed")
+        }
+    }
+
+    /**
+     * Belt-and-suspenders gate for the FMP fold-state crash chain: pins
+     * `FoldStateManagerFrom29.isFoldableTypeFlipDevice` to false with an exact-name method
+     * lookup, so the stubbed sdllibrary wrappers being (partially) unavailable for a plugin
+     * flavor can never bring the WRCompanion service back up as a crash loop.
+     */
+    private object FoldStateGate {
+        fun install(cl: ClassLoader) {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionservice.fmp.managers.foldstate.FoldStateManagerFrom29",
+                cl,
+            ) ?: return
+            val gate = runOrNull {
+                Reflect.findMethodExact(cls, "isFoldableTypeFlipDevice")
+            } ?: return
+            if (!Reflect.isBooleanType(gate.returnType)) return
+            HookRuntime.hook(gate).intercept { false }
+            HookLog.i("wearable guard: fold state manager disabled")
         }
     }
 }
