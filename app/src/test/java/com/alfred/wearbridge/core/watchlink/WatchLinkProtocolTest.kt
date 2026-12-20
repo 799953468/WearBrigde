@@ -18,14 +18,14 @@ class WatchLinkProtocolTest {
         val cmdJson = WatchLinkProtocol.encodeCommand(
             sessionKey = sessionKey,
             id = "cmd-1\"test",
-            command = WatchPluginCommand.EXPLOIT_PROBE,
+            command = WatchPluginCommand.UNLOCK_SLEEP_APNEA,
             phoneNonce = "phone-nonce-1234",
             watchNonce = "watch-nonce-5678",
             timestampMs = 1_700_000_000_000L,
         )
         assertTrue(cmdJson.contains("\"v\":2"))
         assertTrue(cmdJson.contains("\"id\":\"cmd-1\\\"test\""))
-        assertTrue(cmdJson.contains("\"cmd\":\"EXPLOIT_PROBE\""))
+        assertTrue(cmdJson.contains("\"cmd\":\"UNLOCK_SLEEP_APNEA\""))
         assertTrue(cmdJson.contains("\"pn\":\"phone-nonce-1234\""))
         assertTrue(cmdJson.contains("\"wn\":\"watch-nonce-5678\""))
         assertTrue(cmdJson.contains("\"sig\":\""))
@@ -43,12 +43,12 @@ class WatchLinkProtocolTest {
     @Test
     fun parseHelloAndBye_decodeAuthFields() {
         val full = WatchLinkProtocol.parseHello(
-            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"ROOT","id":"req-7","model":"SM-L350","sdk":37,"appVer":"2.0.0-beta.1","appCode":3,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
+            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"UNLOCK_SLEEP_APNEA","id":"req-7","model":"SM-L350","sdk":37,"appVer":"2.0.0-beta.1","appCode":3,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
         )
         assertNotNull(full)
         assertEquals(2, full!!.version)
         assertEquals("running", full.state)
-        assertEquals("ROOT", full.cmd)
+        assertEquals("UNLOCK_SLEEP_APNEA", full.cmd)
         assertEquals("req-7", full.id)
         assertEquals("SM-L350", full.model)
         assertEquals(37, full.sdk)
@@ -72,26 +72,26 @@ class WatchLinkProtocolTest {
     @Test
     fun parseProgressAndResult_decodeEscapedCjkContentAndAuthFields() {
         val progress = WatchLinkProtocol.parseProgress(
-            """{"v":2,"id":"id-1","cmd":"CHECK","seq":3,"line":"步骤 1/4: 写入 \"bridge\"\n下一行","pn":"pn1","wn":"wn1","ts":1000,"sig":"sig1"}""",
+            """{"v":2,"id":"id-1","cmd":"UNLOCK_SLEEP_APNEA","seq":3,"line":"步骤 1/5: 写入 \"ApneaSharedPreference.xml\"\n下一行","pn":"pn1","wn":"wn1","ts":1000,"sig":"sig1"}""",
         )
         assertNotNull(progress)
         assertEquals(2, progress!!.version)
         assertEquals(3, progress.seq)
         assertEquals("id-1", progress.id)
-        assertEquals(WatchPluginCommand.CHECK, progress.cmd)
-        assertEquals("步骤 1/4: 写入 \"bridge\"\n下一行", progress.line)
+        assertEquals(WatchPluginCommand.UNLOCK_SLEEP_APNEA, progress.cmd)
+        assertEquals("步骤 1/5: 写入 \"ApneaSharedPreference.xml\"\n下一行", progress.line)
         assertEquals("sig1", progress.sig)
 
         val result = WatchLinkProtocol.parseResult(
-            """{"v":2,"id":"id-1","cmd":"ROOT","ok":true,"title":"Root 已开启","summary":"uid=0","text":"line1\nline2","pn":"pn1","wn":"wn1","ts":2000,"sig":"sig2"}""",
+            """{"v":2,"id":"id-1","cmd":"UNLOCK_SLEEP_APNEA","ok":true,"title":"睡眠呼吸暂停已解锁","summary":"VERSION_1_AND_2","text":"line1\nline2","pn":"pn1","wn":"wn1","ts":2000,"sig":"sig2"}""",
         )
         assertNotNull(result)
         assertEquals(2, result!!.version)
         assertEquals("id-1", result.id)
-        assertEquals(WatchPluginCommand.ROOT, result.cmd)
+        assertEquals(WatchPluginCommand.UNLOCK_SLEEP_APNEA, result.cmd)
         assertTrue(result.ok)
-        assertEquals("Root 已开启", result.title)
-        assertEquals("uid=0", result.summary)
+        assertEquals("睡眠呼吸暂停已解锁", result.title)
+        assertEquals("VERSION_1_AND_2", result.summary)
         assertEquals("line1\nline2", result.text)
         assertEquals("sig2", result.sig)
     }

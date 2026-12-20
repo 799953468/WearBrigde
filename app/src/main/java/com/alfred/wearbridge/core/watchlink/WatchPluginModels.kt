@@ -6,9 +6,11 @@ enum class WatchPluginCommand(
     val title: String,
     val description: String,
 ) {
-    CHECK("CHECK", "漏洞检测", "检测 CVE-2026-43284 内核补丁指纹与攻击面"),
-    EXPLOIT_PROBE("EXPLOIT_PROBE", "利用尝试", "按利用链做无副作用的特权/接口探测"),
-    ROOT("ROOT", "一键 Root", "仅为手表插件进程提权获取 root 权限（uid=0），不修改其他组件"),
+    UNLOCK_SLEEP_APNEA(
+        wire = "UNLOCK_SLEEP_APNEA",
+        title = "解锁睡眠呼吸暂停",
+        description = "先检测手表运行环境，再解锁手表端 SHM 睡眠呼吸暂停监测并补授血氧权限",
+    ),
     ;
 
     companion object {

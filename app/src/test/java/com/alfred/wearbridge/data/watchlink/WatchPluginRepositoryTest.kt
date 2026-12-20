@@ -277,7 +277,7 @@ class WatchPluginRepositoryTest {
         repo.onMessage(
             nodeId = "watch-1",
             path = WatchLinkProtocol.PATH_RESULT,
-            data = buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "可利用", "内核未修补", "details", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+            data = buildResult(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, true, "睡眠呼吸暂停已解锁", "已写入配置", "details", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
         assertNotNull(repo.state.value.lastResult)
 
@@ -309,7 +309,7 @@ class WatchPluginRepositoryTest {
         assertFalse(tamperedRepo.state.value.connected)
         assertNotNull(tamperedRepo.state.value.securityError)
         assertEquals(0, transport.sent.size)
-        assertNotNull(tamperedRepo.sendCommand(WatchPluginCommand.ROOT))
+        assertNotNull(tamperedRepo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
 
         val unconfiguredRepo = createRepo(
             clock = clock,
@@ -361,16 +361,16 @@ class WatchPluginRepositoryTest {
         val repo = createRepo(clock, dispatcher, transport)
 
         // Cannot send commands before mutual handshake completes
-        assertNotNull(repo.sendCommand(WatchPluginCommand.CHECK))
+        assertNotNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
 
         val sessionKey = completeHandshake(repo, clock)
-        assertNull(repo.sendCommand(WatchPluginCommand.CHECK))
+        assertNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
 
         // Forged progress with bad MAC is ignored
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_PROGRESS,
-            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.CHECK, 1, "spoofed", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "b".repeat(64)),
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, 1, "spoofed", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "b".repeat(64)),
         )
         assertTrue(repo.state.value.progressLines.isEmpty())
 
@@ -378,7 +378,7 @@ class WatchPluginRepositoryTest {
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_RESULT,
-            buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "fake", "fake", "fake", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "c".repeat(64)),
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, true, "fake", "fake", "fake", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "c".repeat(64)),
         )
         assertNull(repo.state.value.lastResult)
         assertTrue(repo.state.value.executing)
@@ -387,7 +387,7 @@ class WatchPluginRepositoryTest {
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_RESULT,
-            buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "完成", "ok", "report", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, true, "完成", "ok", "report", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
         assertFalse(repo.state.value.executing)
         assertEquals("完成", repo.state.value.lastResult?.title)
@@ -395,7 +395,7 @@ class WatchPluginRepositoryTest {
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_PROGRESS,
-            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.CHECK, 2, "迟到的日志", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, 2, "迟到的日志", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
         assertFalse(repo.state.value.executing)
         assertNull(repo.state.value.activeCommandId)
@@ -409,19 +409,19 @@ class WatchPluginRepositoryTest {
         val repo = createRepo(clock, dispatcher, transport)
 
         val sessionKey = completeHandshake(repo, clock)
-        assertNull(repo.sendCommand(WatchPluginCommand.ROOT))
+        assertNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
 
         dispatcher.advanceAndRunDue(6_000L)
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_PROGRESS,
-            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.ROOT, 1, "步骤 2/4", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, 1, "步骤 2/5", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
         dispatcher.advanceAndRunDue(6_000L)
 
         assertTrue(repo.state.value.connected)
         assertTrue(repo.state.value.executing)
-        assertEquals(listOf("步骤 2/4"), repo.state.value.progressLines)
+        assertEquals(listOf("步骤 2/5"), repo.state.value.progressLines)
 
         dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 2_000L)
         assertFalse(repo.state.value.connected)
@@ -441,7 +441,7 @@ class WatchPluginRepositoryTest {
         val repo = createRepo(clock, dispatcher, transport)
 
         val sessionKey = completeHandshake(repo, clock)
-        assertNull(repo.sendCommand(WatchPluginCommand.ROOT))
+        assertNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
 
         // In-flight idle heartbeat 1s after sending command should NOT cancel executing
         clock.advance(1_000L)
@@ -457,17 +457,17 @@ class WatchPluginRepositoryTest {
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_HELLO,
-            buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", state = "running", cmd = "EXPLOIT_PROBE", id = "remote-99", ts = clock.now),
+            buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", state = "running", cmd = "UNLOCK_SLEEP_APNEA", id = "remote-99", ts = clock.now),
         )
         assertTrue(repo.state.value.executing)
-        assertEquals(WatchPluginCommand.EXPLOIT_PROBE, repo.state.value.activeCommand)
+        assertEquals(WatchPluginCommand.UNLOCK_SLEEP_APNEA, repo.state.value.activeCommand)
         assertEquals("remote-99", repo.state.value.activeCommandId)
 
         // Finish and test clearLastResult
         repo.onMessage(
             "watch-1",
             WatchLinkProtocol.PATH_RESULT,
-            buildResult(sessionKey, "remote-99", WatchPluginCommand.EXPLOIT_PROBE, true, "done", "s", "t", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+            buildResult(sessionKey, "remote-99", WatchPluginCommand.UNLOCK_SLEEP_APNEA, true, "done", "s", "t", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
         assertNotNull(repo.state.value.lastResult)
         repo.clearLastResult()

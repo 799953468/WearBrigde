@@ -77,8 +77,9 @@ private const val RESULT_PREVIEW_LINES = 18
  * Watch plugin bridge card for the DirtyFrag Wear OS app (`/Users/alfred/Developer/DirtyFragCheck`).
  *
  * The watch plugin opens into a minimal waiting screen and advertises itself via the Wear OS
- * Data Layer; this card shows the link status and lets the phone trigger the watch-side
- * vulnerability check, exploit probe, and one-tap root while streaming results back.
+ * Data Layer; this card shows the link status and lets the phone trigger watch-side unlock
+ * features (starting with Sleep Apnea unlock, which runs the shared environment check first)
+ * while streaming live progress and results back.
  */
 @Composable
 fun WatchPluginCard(
@@ -91,7 +92,7 @@ fun WatchPluginCard(
     val plugin = state.watchPlugin
     val pluginUpdate = state.watchPluginUpdate
 
-    var showRootConfirm by remember { mutableStateOf(false) }
+    var pendingConfirmCommand by remember { mutableStateOf<WatchPluginCommand?>(null) }
     var showReleaseSheet by remember { mutableStateOf(false) }
     var expandResult by remember(plugin.lastResult?.receivedAtMs) { mutableStateOf(false) }
 
@@ -128,7 +129,7 @@ fun WatchPluginCard(
     Column(modifier = modifier) {
         SectionHeader(
             title = "手表插件 · DirtyFrag",
-            subtitle = "手表端执行 CVE 检测 / 利用尝试 / 自身提权 Root，手机端下发指令",
+            subtitle = "手机端安全下发指令，手表端自动完成环境检测与功能解锁",
             badgeText = badgeText,
             badgeContentColor = badgeFg,
             badgeContainerColor = badgeBg,
@@ -316,20 +317,10 @@ fun WatchPluginCard(
                     WatchPluginCommand.entries.forEach { command ->
                         ActionChip(
                             text = command.title,
-                            prominent = command == WatchPluginCommand.CHECK && canSend,
+                            prominent = command == WatchPluginCommand.UNLOCK_SLEEP_APNEA && canSend,
                             enabled = canSend,
-                            accentColor = if (command == WatchPluginCommand.ROOT) {
-                                colors.warning
-                            } else {
-                                colors.primary
-                            },
-                            onClick = {
-                                if (command == WatchPluginCommand.ROOT) {
-                                    showRootConfirm = true
-                                } else {
-                                    onAction(AppUiAction.RunWatchPluginCommand(command))
-                                }
-                            },
+                            accentColor = colors.primary,
+                            onClick = { pendingConfirmCommand = command },
                         )
                     }
                     ActionChip(
@@ -360,16 +351,20 @@ fun WatchPluginCard(
         }
     }
 
+    val confirmCommand = pendingConfirmCommand
     ConfirmDialog(
-        show = showRootConfirm,
-        title = "在手表上执行一键 Root？",
-        summary = "将通过 CVE-2026-43284 仅为手表端的 DirtyFrag 插件进程提权至 uid=0（保留 SELinux 强制模式，不修改 adbd 或系统文件，重启手表后自动失效）。执行耗时约 10~30 秒，请保持手表端插件界面打开。",
-        confirmText = "开始提权",
+        show = confirmCommand != null,
+        title = "在手表上执行「${confirmCommand?.title.orEmpty()}」？",
+        summary = "将先执行手表端环境检测并在需要时获取临时权限，再修改手表端三星健康监测器的睡眠呼吸暂停配置并补授血氧权限（不改包、不重签，重启后仍生效）。执行期间请保持手表端插件界面打开。",
+        confirmText = "开始解锁",
         onConfirm = {
-            showRootConfirm = false
-            onAction(AppUiAction.RunWatchPluginCommand(WatchPluginCommand.ROOT))
+            val target = pendingConfirmCommand
+            pendingConfirmCommand = null
+            if (target != null) {
+                onAction(AppUiAction.RunWatchPluginCommand(target))
+            }
         },
-        onDismiss = { showRootConfirm = false },
+        onDismiss = { pendingConfirmCommand = null },
     )
 
     WatchPluginReleaseSheet(
