@@ -36,6 +36,7 @@ import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
@@ -50,11 +51,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Signature Horological Watch <-> Phone Bridge Cockpit displaying:
- * - Precision circular dial gauge (live Watch Battery % or active suite readiness arc)
- * - Structured live device telemetry readout (watch mode, phone DND, link, wrist wearing)
- * - Compatibility fault alert strip when any hooked unit is tripped/auto-disabled
- * - 3-part instrument footer: today's sync volume, Root guardian state, and environment setup action
+ * Clean native-surface Watch <-> Phone Bridge Overview Card:
+ * - Adapts seamlessly to Xiaomi HyperOS Light, Dark, and Monet palettes (no abrupt dark box)
+ * - Left precision circular dial gauge (live Watch Battery % or active capabilities ratio)
+ * - Right status headline + recessed 2x2 live device telemetry grid
+ * - Optional compat fault banner & crisp 3-column footer with today's sync count, keep-alive, and setup CTA
  */
 @Composable
 fun BridgeHeroCard(
@@ -100,10 +101,10 @@ fun BridgeHeroCard(
     }
 
     val statusAccent = when (visualState) {
-        BridgeVisualState.ACTIVE -> colors.cockpitAccent
+        BridgeVisualState.ACTIVE -> colors.primary
         BridgeVisualState.INACTIVE -> if (!state.isModuleActive) colors.danger else colors.warning
         BridgeVisualState.PAUSED -> colors.warning
-        BridgeVisualState.CHECKING -> colors.cockpitInkSecondary
+        BridgeVisualState.CHECKING -> colors.inkTertiary
     }
 
     val headline = when (visualState) {
@@ -113,17 +114,17 @@ fun BridgeHeroCard(
         BridgeVisualState.ACTIVE -> "全功能桥接就绪"
     }
 
-    val subtitle = when (visualState) {
-        BridgeVisualState.CHECKING -> "读取框架激活、手表插件与系统权限…"
+    val metaText = when (visualState) {
+        BridgeVisualState.CHECKING -> "读取框架与权限状态…"
         BridgeVisualState.INACTIVE -> if (!state.isModuleActive) {
-            "请在 LSPosed 启用模块并重启手机"
+            "请在 LSPosed 启用并重启手机"
         } else {
-            "必需权限或手表插件尚未就绪"
+            "必需权限或手表插件未就绪"
         }
-        BridgeVisualState.PAUSED -> "核心框架正常，可在下方按需开启"
+        BridgeVisualState.PAUSED -> "核心框架正常"
         BridgeVisualState.ACTIVE -> {
             val ver = report.pluginVersion ?: status.pluginVersion ?: "未知"
-            "API ${report.moduleApi} / 插件 $ver / 能力 $activePillars/5"
+            "API ${report.moduleApi} / 插件 $ver"
         }
     }
 
@@ -147,9 +148,9 @@ fun BridgeHeroCard(
         WatchConnectionType.UNKNOWN -> if (state.isModuleActive) "等待遥测" else "未就绪"
     }
     val linkColor = when (telemetry.connectionType) {
-        WatchConnectionType.BLUETOOTH, WatchConnectionType.CLOUD -> colors.cockpitAccent
+        WatchConnectionType.BLUETOOTH, WatchConnectionType.CLOUD -> colors.primary
         WatchConnectionType.DISCONNECTED -> colors.danger
-        WatchConnectionType.UNKNOWN -> colors.cockpitInkSecondary
+        WatchConnectionType.UNKNOWN -> colors.inkSecondary
     }
     val wearingValue = when (telemetry.isWearing) {
         true -> "已佩戴"
@@ -176,7 +177,7 @@ fun BridgeHeroCard(
             telemetry.isDisconnected -> colors.warning
             level <= 15 && !telemetry.isCharging -> colors.danger
             telemetry.isPsm || (level <= 25 && !telemetry.isCharging) -> colors.warning
-            else -> colors.cockpitAccent
+            else -> colors.primary
         }
     } else {
         dialProgress = if (visualState == BridgeVisualState.ACTIVE) activePillars / 5f else 0f
@@ -198,9 +199,9 @@ fun BridgeHeroCard(
         else -> "Root 就绪"
     }
     val guardColor = when {
-        !state.isRootGranted -> colors.cockpitInkSecondary
+        !state.isRootGranted -> colors.inkSecondary
         ka.frozenCount > 0 -> colors.warning
-        else -> colors.cockpitAccent
+        else -> colors.primary
     }
 
     val enabledAutoDisabledCount = state.hookCompat.features.values.count { feat ->
@@ -223,34 +224,39 @@ fun BridgeHeroCard(
     }
 
     val needsFix = state.isChecked && !report.requiredOk
+    val cardBorderColor = when {
+        visualState == BridgeVisualState.INACTIVE && !state.isModuleActive -> colors.danger.copy(alpha = 0.35f)
+        needsFix -> colors.warning.copy(alpha = 0.42f)
+        else -> colors.cardBorder
+    }
 
     SurfaceCard(
         modifier = modifier,
         cornerRadius = WearBridgeTokens.HeroRadius,
-        containerColor = colors.cockpitSurface,
-        borderColor = colors.cockpitBorder,
+        containerColor = colors.card,
+        borderColor = cardBorderColor,
         onClick = onOpenSetup,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
         ) {
-            // Top instrument deck: Circular Watch Dial + Live Status Readout
+            // Top section: Dial gauge + Status & Live 2x2 telemetry
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 WatchDialGauge(
                     progress = dialProgress,
                     valueText = dialValueText,
                     subLabel = dialSubLabel,
                     accentColor = dialAccent,
-                    trackColor = colors.cockpitTrack,
-                    tickColor = colors.cockpitInkSecondary.copy(alpha = 0.42f),
-                    valueColor = colors.cockpitInkPrimary,
-                    subLabelColor = colors.cockpitInkSecondary,
+                    trackColor = colors.well,
+                    tickColor = colors.inkTertiary.copy(alpha = 0.38f),
+                    valueColor = colors.inkPrimary,
+                    subLabelColor = colors.inkSecondary,
                 )
 
                 Column(
@@ -270,46 +276,53 @@ fun BridgeHeroCard(
                             Text(
                                 text = headline,
                                 style = type.heroTitle,
-                                color = colors.cockpitInkPrimary,
+                                color = colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
-                            text = subtitle,
+                            text = metaText,
                             style = type.caption,
-                            color = colors.cockpitInkSecondary,
-                            maxLines = 2,
+                            color = colors.inkTertiary,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    // Structured 2x2 live telemetry matrix (no pill soup)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Recessed 2x2 live telemetry panel on native tonal surface
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(WearBridgeTokens.ChipShape)
+                            .background(colors.well)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TelemetryDatum(
                                 label = "手表",
                                 value = watchModeValue,
                                 valueColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
-                                    colors.cockpitAccent
+                                    colors.primary
                                 } else {
-                                    colors.cockpitInkPrimary
+                                    colors.inkPrimary
                                 },
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryDatum(
                                 label = "手机",
                                 value = phoneDndValue,
-                                valueColor = if (phoneDndOn) colors.cockpitAccent else colors.cockpitInkPrimary,
+                                valueColor = if (phoneDndOn) colors.primary else colors.inkPrimary,
                                 modifier = Modifier.weight(1f),
                             )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TelemetryDatum(
                                 label = "连接",
@@ -321,9 +334,9 @@ fun BridgeHeroCard(
                                 label = "佩戴",
                                 value = wearingValue,
                                 valueColor = if (telemetry.isWearing == true) {
-                                    colors.cockpitAccent
+                                    colors.primary
                                 } else {
-                                    colors.cockpitInkSecondary
+                                    colors.inkSecondary
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -333,15 +346,15 @@ fun BridgeHeroCard(
             }
 
             if (compatAlertLabel != null) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(WearBridgeTokens.ChipShape)
-                        .background(colors.danger.copy(alpha = 0.16f))
-                        .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.45f), WearBridgeTokens.ChipShape)
+                        .background(colors.dangerContainer)
+                        .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.30f), WearBridgeTokens.ChipShape)
                         .clickable(onClick = onOpenCompat)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -354,7 +367,7 @@ fun BridgeHeroCard(
                         text = compatAlertLabel,
                         modifier = Modifier.weight(1f),
                         style = type.caption.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFFFFB4B4),
+                        color = colors.danger,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -362,38 +375,38 @@ fun BridgeHeroCard(
                         imageVector = MiuixIcons.ChevronForward,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = Color(0xFFFFB4B4),
+                        tint = colors.danger,
                     )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider(thickness = 0.6.dp, color = colors.cockpitBorder)
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
             Spacer(Modifier.height(12.dp))
 
-            // Architectural 3-cell bottom instrument strip
+            // Clean 3-column summary footer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1.15f)) {
+                Column(modifier = Modifier.weight(1.1f)) {
                     Text(
                         text = "今日联动",
                         style = type.microBadge,
-                        color = colors.cockpitInkSecondary,
+                        color = colors.inkTertiary,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${status.todayTotalCount} 次",
                         style = type.metricCompact,
-                        color = colors.cockpitInkPrimary,
+                        color = colors.inkPrimary,
                     )
                     Text(
                         text = "表→机 ${status.w2pCount} / 机→表 ${status.p2wCount}",
                         style = type.microBadge,
-                        color = colors.cockpitInkSecondary,
+                        color = colors.inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -404,14 +417,14 @@ fun BridgeHeroCard(
                         .padding(horizontal = 10.dp)
                         .width(0.8.dp)
                         .fillMaxHeight()
-                        .background(colors.cockpitBorder),
+                        .background(colors.divider),
                 )
 
                 Column(modifier = Modifier.weight(0.85f)) {
                     Text(
                         text = "进程守护",
                         style = type.microBadge,
-                        color = colors.cockpitInkSecondary,
+                        color = colors.inkTertiary,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -424,42 +437,20 @@ fun BridgeHeroCard(
                     Text(
                         text = if (state.isChecked) "环境 ${report.readyCount}/${report.totalCount}" else "检测中",
                         style = type.microBadge,
-                        color = colors.cockpitInkSecondary,
+                        color = colors.inkSecondary,
                         maxLines = 1,
                     )
                 }
 
                 Spacer(Modifier.width(8.dp))
 
-                Row(
-                    modifier = Modifier
-                        .clip(WearBridgeTokens.ChipShape)
-                        .background(
-                            if (needsFix) colors.warning else colors.cockpitTrack,
-                        )
-                        .border(
-                            WearBridgeTokens.HairlineBorder,
-                            if (needsFix) colors.warning else colors.cockpitBorder,
-                            WearBridgeTokens.ChipShape,
-                        )
-                        .clickable(onClick = onOpenSetup)
-                        .padding(horizontal = 11.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Ok,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = if (needsFix) Color(0xFF141C24) else colors.cockpitAccent,
-                    )
-                    Text(
-                        text = if (needsFix) "去修复" else "环境检查",
-                        style = type.label.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (needsFix) Color(0xFF141C24) else colors.cockpitInkPrimary,
-                        maxLines = 1,
-                    )
-                }
+                ActionChip(
+                    text = if (needsFix) "去修复" else "环境检查",
+                    icon = MiuixIcons.Ok,
+                    prominent = needsFix,
+                    accentColor = if (needsFix) colors.warning else colors.primary,
+                    onClick = onOpenSetup,
+                )
             }
         }
     }
@@ -484,23 +475,23 @@ private fun WatchDialGauge(
     )
 
     Box(
-        modifier = Modifier.size(100.dp),
+        modifier = Modifier.size(94.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(100.dp)) {
+        Canvas(modifier = Modifier.size(94.dp)) {
             val s = size.minDimension
             val center = Offset(s / 2f, s / 2f)
             val outerTickR = s / 2f - 1.dp.toPx()
-            val arcInset = 10.dp.toPx()
+            val arcInset = 9.5.dp.toPx()
             val arcStroke = 5.5.dp.toPx()
 
-            // 24 precision horological bezel ticks
+            // 24 subtle dial indices
             for (i in 0 until 24) {
                 val angleRad = (i * 15.0 - 90.0) * PI / 180.0
                 val isMajor = i % 6 == 0
-                val innerR = outerTickR - if (isMajor) 5.dp.toPx() else 3.dp.toPx()
+                val innerR = outerTickR - if (isMajor) 4.5.dp.toPx() else 2.5.dp.toPx()
                 drawLine(
-                    color = if (isMajor) accentColor.copy(alpha = 0.75f) else tickColor,
+                    color = if (isMajor) accentColor.copy(alpha = 0.65f) else tickColor,
                     start = Offset(
                         center.x + (cos(angleRad) * innerR).toFloat(),
                         center.y + (sin(angleRad) * innerR).toFloat(),
@@ -509,12 +500,12 @@ private fun WatchDialGauge(
                         center.x + (cos(angleRad) * outerTickR).toFloat(),
                         center.y + (sin(angleRad) * outerTickR).toFloat(),
                     ),
-                    strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.9.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
 
-            // Full dial track ring
+            // Dial track ring
             val arcTopLeft = Offset(arcInset, arcInset)
             val arcSize = Size(s - arcInset * 2, s - arcInset * 2)
             drawArc(
@@ -527,7 +518,7 @@ private fun WatchDialGauge(
                 style = Stroke(width = arcStroke, cap = StrokeCap.Round),
             )
 
-            // Active sweeping telemetry arc
+            // Active telemetry arc
             if (animatedProgress > 0.005f) {
                 drawArc(
                     color = accentColor,
@@ -571,7 +562,7 @@ private fun TelemetryDatum(
         Text(
             text = label,
             style = type.microBadge,
-            color = colors.cockpitInkSecondary,
+            color = colors.inkTertiary,
             maxLines = 1,
         )
         Text(

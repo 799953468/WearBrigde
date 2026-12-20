@@ -169,12 +169,12 @@ fun SetupScreen(
             onRefresh = { onAction(AppUiAction.RefreshEnvironment) },
             bottomExtraPadding = 24.dp,
         ) {
-            // Anodized instrument welcome header
+            // Clean welcome header matching system light/dark palette
             item(key = "welcome_hero") {
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.HeroRadius,
-                    containerColor = colors.cockpitSurface,
-                    borderColor = colors.cockpitBorder,
+                    containerColor = colors.card,
+                    borderColor = colors.cardBorder,
                 ) {
                     Column(
                         modifier = Modifier
@@ -195,13 +195,13 @@ fun SetupScreen(
                                     Text(
                                         text = "WearBridge",
                                         style = type.heroTitle,
-                                        color = colors.cockpitInkPrimary,
+                                        color = colors.inkPrimary,
                                     )
                                     if (report.isChecked) {
                                         Row(
                                             modifier = Modifier
                                                 .clip(WearBridgeTokens.MicroBadgeShape)
-                                                .background(colors.cockpitTrack)
+                                                .background(if (report.requiredOk) colors.primaryContainer else colors.warningContainer)
                                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -210,14 +210,14 @@ fun SetupScreen(
                                                 modifier = Modifier
                                                     .size(5.5.dp)
                                                     .background(
-                                                        if (report.requiredOk) colors.cockpitAccent else colors.warning,
+                                                        if (report.requiredOk) colors.primary else colors.warning,
                                                         CircleShape,
                                                     ),
                                             )
                                             Text(
                                                 text = "${report.readyCount}/${report.totalCount} 通过",
                                                 style = type.microBadge.copy(fontWeight = FontWeight.SemiBold),
-                                                color = colors.cockpitInkPrimary,
+                                                color = if (report.requiredOk) colors.primary else colors.warning,
                                             )
                                         }
                                     }
@@ -226,12 +226,12 @@ fun SetupScreen(
                                 Text(
                                     text = "为小米等非三星安卓手机补全 Galaxy Watch 全套能力：双向联动、21 类健康桥接、相机/录音与穿戴解锁、Root 保活及 Wi-Fi 同步。",
                                     style = type.cardSummary,
-                                    color = colors.cockpitInkSecondary,
+                                    color = colors.inkSecondary,
                                 )
                             }
                         }
                         Spacer(Modifier.height(14.dp))
-                        HorizontalDivider(thickness = 0.6.dp, color = colors.cockpitBorder)
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
                         Spacer(Modifier.height(10.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -339,12 +339,12 @@ private fun SetupFeatureTag(label: String) {
         Box(
             modifier = Modifier
                 .size(4.5.dp)
-                .background(colors.cockpitAccent, CircleShape),
+                .background(colors.primary, CircleShape),
         )
         Text(
             text = label,
             style = type.microBadge,
-            color = colors.cockpitInkSecondary,
+            color = colors.inkSecondary,
         )
     }
 }

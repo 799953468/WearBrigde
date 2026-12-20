@@ -136,26 +136,23 @@ private fun ThemeSwatchTile(
                             .align(Alignment.Center)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(LightWearBridgeColors.cockpitSurface)
-                            .border(1.5.dp, LightWearBridgeColors.cockpitAccent, CircleShape),
+                            .background(LightWearBridgeColors.primary),
                     )
                 }
 
                 ThemeMode.LIGHT -> {
                     MiniInstrumentPreview(
                         bg = LightWearBridgeColors.canvas,
-                        cockpit = LightWearBridgeColors.cockpitSurface,
                         card = LightWearBridgeColors.card,
-                        accent = LightWearBridgeColors.cockpitAccent,
+                        accent = LightWearBridgeColors.primary,
                     )
                 }
 
                 ThemeMode.DARK -> {
                     MiniInstrumentPreview(
                         bg = DarkWearBridgeColors.canvas,
-                        cockpit = DarkWearBridgeColors.cockpitSurface,
                         card = DarkWearBridgeColors.card,
-                        accent = DarkWearBridgeColors.cockpitAccent,
+                        accent = DarkWearBridgeColors.primary,
                     )
                 }
 
@@ -205,7 +202,6 @@ private fun ThemeSwatchTile(
 @Composable
 private fun MiniInstrumentPreview(
     bg: Color,
-    cockpit: Color,
     card: Color,
     accent: Color,
 ) {
@@ -221,7 +217,7 @@ private fun MiniInstrumentPreview(
                 .fillMaxWidth()
                 .height(16.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(cockpit)
+                .background(card)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -237,7 +233,7 @@ private fun MiniInstrumentPreview(
                     .fillMaxWidth(0.6f)
                     .height(3.dp)
                     .clip(RoundedCornerShape(1.dp))
-                    .background(Color.White.copy(alpha = 0.7f)),
+                    .background(accent.copy(alpha = 0.55f)),
             )
         }
         Box(

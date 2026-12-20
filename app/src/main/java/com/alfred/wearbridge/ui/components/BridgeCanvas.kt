@@ -49,10 +49,10 @@ fun WatchMoonEmblem(
     modifier: Modifier = Modifier,
 ) {
     val colors = WearBridgeTheme.colors
-    val housingBg = colors.cockpitSurface
-    val bezelStroke = colors.cockpitBorder
-    val accent = colors.cockpitAccent
-    val tickColor = colors.cockpitInkSecondary.copy(alpha = 0.55f)
+    val housingBg = colors.primaryContainer
+    val bezelStroke = colors.primary.copy(alpha = 0.28f)
+    val accent = colors.primary
+    val tickColor = colors.primary.copy(alpha = 0.35f)
 
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension
@@ -69,9 +69,9 @@ fun WatchMoonEmblem(
 
         val center = Offset(s / 2f, s / 2f)
         val bezelR = s * 0.36f
-        val innerR = s * 0.28f
+        val innerR = s * 0.27f
 
-        // 12 precision horological dial indices
+        // 12 precision dial indices
         for (i in 0 until 12) {
             val angleRad = (i * 30.0 - 90.0) * PI / 180.0
             val isCardinal = i % 3 == 0
@@ -92,9 +92,9 @@ fun WatchMoonEmblem(
             )
         }
 
-        // Inner dial ring and crescent moon hand
+        // Inner dial disc and crescent moon mark
         drawCircle(
-            color = colors.cockpitTrack,
+            color = colors.card,
             radius = innerR,
             center = center,
         )

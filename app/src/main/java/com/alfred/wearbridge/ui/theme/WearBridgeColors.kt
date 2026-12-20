@@ -33,12 +33,6 @@ data class WearBridgeColors(
     val warningContainer: Color,
     val danger: Color,
     val dangerContainer: Color,
-    val cockpitSurface: Color,
-    val cockpitBorder: Color,
-    val cockpitInkPrimary: Color,
-    val cockpitInkSecondary: Color,
-    val cockpitAccent: Color,
-    val cockpitTrack: Color,
 )
 
 /**
@@ -52,17 +46,6 @@ fun miuixWearBridgeColors(miuix: Colors, isDark: Boolean): WearBridgeColors {
     val tintedCard = lerp(surfaceCard, miuix.primary, if (isDark) 0.12f else 0.07f)
     val primaryContainer = miuix.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
     val onPrimaryContainer = if (isDark) lerp(miuix.primary, Color.White, 0.45f) else miuix.primary
-
-    val cockpitBg = if (isDark) {
-        lerp(surfaceCard, miuix.primary, 0.06f)
-    } else {
-        lerp(Color(0xFF151921), miuix.primary, 0.12f)
-    }
-    val cockpitAccent = if (isDark) {
-        miuix.primary
-    } else {
-        lerp(miuix.primary, Color.White, 0.26f)
-    }
 
     return WearBridgeColors(
         isDark = isDark,
@@ -84,12 +67,6 @@ fun miuixWearBridgeColors(miuix: Colors, isDark: Boolean): WearBridgeColors {
         warningContainer = if (isDark) Color(0xFF382914) else Color(0xFFFEF3E2),
         danger = miuix.error,
         dangerContainer = miuix.errorContainer,
-        cockpitSurface = cockpitBg,
-        cockpitBorder = lerp(cockpitBg, Color.White, 0.13f),
-        cockpitInkPrimary = Color(0xFFF4F6FA),
-        cockpitInkSecondary = Color(0xFFA7B2C2),
-        cockpitAccent = cockpitAccent,
-        cockpitTrack = lerp(cockpitBg, Color.White, 0.11f),
     )
 }
 

@@ -65,8 +65,8 @@ fun BusyBanner(
         Row(
             modifier = Modifier
                 .clip(WearBridgeTokens.ChipShape)
-                .background(colors.cockpitSurface)
-                .border(WearBridgeTokens.HairlineBorder, colors.cockpitAccent.copy(alpha = 0.55f), WearBridgeTokens.ChipShape)
+                .background(colors.card)
+                .border(WearBridgeTokens.HairlineBorder, colors.primary.copy(alpha = 0.45f), WearBridgeTokens.ChipShape)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -75,7 +75,7 @@ fun BusyBanner(
             Text(
                 text = "正在执行：${taskTitle.orEmpty()}…",
                 style = WearBridgeTheme.typography.label,
-                color = colors.cockpitInkPrimary,
+                color = colors.inkPrimary,
             )
         }
     }
