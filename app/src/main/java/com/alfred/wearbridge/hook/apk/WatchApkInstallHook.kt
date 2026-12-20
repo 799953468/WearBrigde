@@ -57,6 +57,7 @@ internal object WatchApkInstallHook {
     private const val ACTIVE_PUSH_TTL_MS = 10 * 60 * 1000L
 
     private data class ActivePush(
+        val pushId: String,
         val fileName: String,
         val appName: String,
         val packageName: String,
@@ -165,10 +166,14 @@ internal object WatchApkInstallHook {
                 val rawFileName = intent.getStringExtra(BridgeActions.EXTRA_APK_FILE_NAME)
                 val appName = intent.getStringExtra(BridgeActions.EXTRA_APK_APP_NAME)?.trim().orEmpty()
                 val packageName = intent.getStringExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME)?.trim().orEmpty()
+                val pushId = intent.getStringExtra(BridgeActions.EXTRA_APK_PUSH_ID)?.trim().orEmpty()
                 val preferWifiDirect = intent.getBooleanExtra(BridgeActions.EXTRA_APK_PREFER_WIFI_DIRECT, true)
                 val fileName = WatchApkFileNamePolicy.sanitizeFileName(rawFileName, packageName)
 
+                HookLog.i("watch apk push received in ${app.packageName}: file=$fileName, preferWifi=$preferWifiDirect, pushId=$pushId")
+
                 if (uriString.isEmpty()) {
+                    HookLog.i("watch apk push rejected in ${app.packageName}: empty uri")
                     reportResult(
                         context = app,
                         stage = WatchApkPushStage.FAILED,
@@ -178,6 +183,7 @@ internal object WatchApkInstallHook {
                         packageName = packageName,
                         fileName = fileName,
                         detail = "收到空的 APK 地址，无法推送",
+                        pushId = pushId,
                     )
                     return
                 }
@@ -194,6 +200,7 @@ internal object WatchApkInstallHook {
                                 appName = appName,
                                 packageName = packageName,
                                 preferWifiDirect = preferWifiDirect,
+                                pushId = pushId,
                             )
                         } catch (t: Throwable) {
                             HookLog.e("watch apk push failed ($fileName)", t)
@@ -232,10 +239,12 @@ internal object WatchApkInstallHook {
         appName: String,
         packageName: String,
         preferWifiDirect: Boolean,
+        pushId: String,
     ) {
         val uri = Uri.parse(uriString)
         val label = appName.ifBlank { packageName.ifBlank { fileName } }
         val push = ActivePush(
+            pushId = pushId,
             fileName = fileName,
             appName = appName,
             packageName = packageName,
@@ -245,6 +254,7 @@ internal object WatchApkInstallHook {
 
         val wrInterface = loadWrCompanionInterface(cl)
         if (wrInterface == null) {
+            HookLog.i("watch apk push aborted in ${app.packageName}: WRCompanionServiceInterface not found")
             reportFinal(
                 context = app,
                 push = push,
@@ -257,6 +267,7 @@ internal object WatchApkInstallHook {
 
         val deviceId = queryConnectedWatchDeviceId(app, cl)
         if (deviceId.isBlank()) {
+            HookLog.i("watch apk push aborted in ${app.packageName}: no connected watch deviceId")
             reportFinal(
                 context = app,
                 push = push,
@@ -269,6 +280,7 @@ internal object WatchApkInstallHook {
 
         val messenger = resolveResourceMessenger(wrInterface)
         if (messenger == null) {
+            HookLog.i("watch apk push aborted in ${app.packageName}: WatchFaceResourceMessenger not initialized")
             reportFinal(
                 context = app,
                 push = push,
@@ -304,6 +316,7 @@ internal object WatchApkInstallHook {
                 packageName = packageName,
                 fileName = fileName,
                 detail = "正在推送「$label」（优先 Wi-Fi Direct，失败自动回退蓝牙）…",
+                pushId = push.pushId,
             )
             Reflect.callMethod(wrInterface, "sendAPKFileToWatch", uriString)
             return
@@ -334,6 +347,7 @@ internal object WatchApkInstallHook {
             packageName = packageName,
             fileName = fileName,
             detail = "正在推送「$label」$reasonSuffix…",
+            pushId = push.pushId,
         )
         Reflect.callMethod(messenger, "sendApplicationPackageViaBT", VAL_APPLICATION_PACKAGE, fileName)
     }
@@ -371,6 +385,7 @@ internal object WatchApkInstallHook {
             packageName = push.packageName,
             fileName = push.fileName,
             detail = "正在通过蓝牙通道传输「$label」到手表…",
+            pushId = push.pushId,
         )
     }
 
@@ -427,6 +442,7 @@ internal object WatchApkInstallHook {
                     packageName = push.packageName,
                     fileName = push.fileName,
                     detail = "蓝牙通道超时，手表插件正在自动重试（$retryCount/$maxRetry）…",
+                    pushId = push.pushId,
                 )
                 return
             }
@@ -558,6 +574,7 @@ internal object WatchApkInstallHook {
             packageName = push?.packageName.orEmpty(),
             fileName = push?.fileName.orEmpty(),
             detail = detail,
+            pushId = push?.pushId.orEmpty(),
         )
     }
 
@@ -570,11 +587,17 @@ internal object WatchApkInstallHook {
         packageName: String,
         fileName: String,
         detail: String,
+        pushId: String = "",
     ) {
         ignoreErrors {
             context.sendBroadcast(
                 Intent(BridgeActions.WATCH_APK_INSTALL_RESULT).apply {
                     component = bridgeReceiverComponent
+                    addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    putExtra(BridgeActions.EXTRA_SOURCE, context.packageName)
+                    if (pushId.isNotEmpty()) {
+                        putExtra(BridgeActions.EXTRA_APK_PUSH_ID, pushId)
+                    }
                     putExtra(BridgeActions.EXTRA_APK_STAGE, stage.name)
                     if (success != null) {
                         putExtra(BridgeActions.EXTRA_APK_SUCCESS, success)

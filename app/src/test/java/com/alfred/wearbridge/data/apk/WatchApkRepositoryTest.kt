@@ -127,6 +127,251 @@ class WatchApkRepositoryTest {
         assertEquals("Watch Demo", repo2.currentStatus().lastAppName)
     }
 
+    @Test
+    fun multiPluginDeferredFailureDoesNotClobberConnectedPluginTransfer() {
+        val prefs = FakePrefs()
+        val unitePlugin = PackageNames.PLUGIN
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(unitePlugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 50_000L },
+        )
+
+        val result = repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        assertTrue(result.ok)
+        val pushId = repo.currentPushId()
+        assertFalse(repo.hasActivePluginClaim(pushId))
+
+        // Disconnected waterplugin replies FAILED first — must be deferred, not fail the push.
+        val waterApplied = repo.recordPluginResult(
+            stage = WatchApkPushStage.FAILED,
+            success = false,
+            transport = WatchApkTransport.UNKNOWN,
+            appName = sampleApk.displayName,
+            packageName = sampleApk.packageName,
+            fileName = sampleApk.stagedFileName,
+            detail = "未检测到已连接的手表，请先确认 Galaxy Wearable 已连接手表",
+            timeMs = 50_100L,
+            sourcePlugin = waterPlugin,
+            pushId = pushId,
+        )
+        assertFalse(waterApplied)
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+        assertNull(repo.currentStatus().lastSuccess)
+        assertFalse(repo.hasActivePluginClaim(pushId))
+
+        // Connected watchuniteplugin claims SENDING and completes SENT.
+        val uniteSending = repo.recordPluginResult(
+            stage = WatchApkPushStage.SENDING,
+            success = null,
+            transport = WatchApkTransport.WIFI_DIRECT,
+            appName = sampleApk.displayName,
+            packageName = sampleApk.packageName,
+            fileName = sampleApk.stagedFileName,
+            detail = "正在推送「Watch Demo」…",
+            timeMs = 50_200L,
+            sourcePlugin = unitePlugin,
+            pushId = pushId,
+        )
+        assertTrue(uniteSending)
+        assertTrue(repo.hasActivePluginClaim(pushId))
+
+        val uniteSent = repo.recordPluginResult(
+            stage = WatchApkPushStage.SENT,
+            success = true,
+            transport = WatchApkTransport.WIFI_DIRECT,
+            appName = sampleApk.displayName,
+            packageName = sampleApk.packageName,
+            fileName = sampleApk.stagedFileName,
+            detail = "「Watch Demo」已推送至手表",
+            timeMs = 55_000L,
+            sourcePlugin = unitePlugin,
+            pushId = pushId,
+        )
+        assertTrue(uniteSent)
+        assertEquals(WatchApkPushStage.SENT, repo.currentStatus().stage)
+        assertEquals(true, repo.currentStatus().lastSuccess)
+    }
+
+    @Test
+    fun multiPluginLateFailureFromIdleSiblingIgnoredAfterClaim() {
+        val prefs = FakePrefs()
+        val unitePlugin = PackageNames.PLUGIN
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(unitePlugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 60_000L },
+        )
+
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val pushId = repo.currentPushId()
+
+        assertTrue(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.SENDING,
+                success = null,
+                transport = WatchApkTransport.BLUETOOTH,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "正在通过蓝牙通道传输…",
+                timeMs = 60_100L,
+                sourcePlugin = unitePlugin,
+                pushId = pushId,
+            ),
+        )
+        assertTrue(repo.hasActivePluginClaim(pushId))
+
+        // Late FAILED from waterplugin must be ignored.
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "未检测到已连接的手表，请先确认 Galaxy Wearable 已连接手表",
+                timeMs = 60_200L,
+                sourcePlugin = waterPlugin,
+                pushId = pushId,
+            ),
+        )
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+
+        // Real failure from the claiming plugin itself must fail immediately.
+        assertTrue(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.BLUETOOTH,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "蓝牙推送「Watch Demo」失败：连接超时",
+                timeMs = 65_000L,
+                sourcePlugin = unitePlugin,
+                pushId = pushId,
+            ),
+        )
+        assertEquals(WatchApkPushStage.FAILED, repo.currentStatus().stage)
+        assertEquals(false, repo.currentStatus().lastSuccess)
+        assertEquals("蓝牙推送「Watch Demo」失败：连接超时", repo.currentStatus().lastMessage)
+    }
+
+    @Test
+    fun multiPluginFailsImmediatelyOnceAllDispatchedPluginsFailAndPrefersSpecificError() {
+        val prefs = FakePrefs()
+        val unitePlugin = PackageNames.PLUGIN
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(unitePlugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 70_000L },
+        )
+
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val pushId = repo.currentPushId()
+
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "未检测到已连接的手表，请先确认 Galaxy Wearable 已连接手表",
+                timeMs = 70_100L,
+                sourcePlugin = waterPlugin,
+                pushId = pushId,
+            ),
+        )
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+
+        assertTrue(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "手表插件伴侣服务尚未初始化，请先打开一次 Galaxy Wearable 后重试",
+                timeMs = 70_200L,
+                sourcePlugin = unitePlugin,
+                pushId = pushId,
+            ),
+        )
+        assertEquals(WatchApkPushStage.FAILED, repo.currentStatus().stage)
+        assertEquals(false, repo.currentStatus().lastSuccess)
+        assertEquals(
+            "手表插件伴侣服务尚未初始化，请先打开一次 Galaxy Wearable 后重试",
+            repo.currentStatus().lastMessage,
+        )
+    }
+
+    @Test
+    fun ackTimeoutMessageIdentifiesUnresponsivePluginAndStalePushIdIgnored() {
+        val prefs = FakePrefs()
+        val unitePlugin = PackageNames.PLUGIN
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(unitePlugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 80_000L },
+        )
+
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val firstPushId = repo.currentPushId()
+
+        // Only waterplugin replies; watchuniteplugin is silent (e.g., not restarted after module update).
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "未检测到已连接的手表，请先确认 Galaxy Wearable 已连接手表",
+                timeMs = 80_100L,
+                sourcePlugin = waterPlugin,
+                pushId = firstPushId,
+            ),
+        )
+
+        val ackMsg = repo.buildAckTimeoutMessage(firstPushId)
+        assertTrue(ackMsg.contains("watchuniteplugin"))
+        assertTrue(ackMsg.contains("waterplugin"))
+
+        // Start a second push; callbacks tagged with the first pushId must be ignored.
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val secondPushId = repo.currentPushId()
+        assertFalse(firstPushId == secondPushId)
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "过期回传",
+                timeMs = 81_000L,
+                sourcePlugin = unitePlugin,
+                pushId = firstPushId,
+            ),
+        )
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+    }
+
     private class FakePrefs : SharedPreferences {
         private val map = mutableMapOf<String, Any?>()
         override fun getAll(): Map<String, *> = map.toMap()

@@ -82,6 +82,7 @@ object BridgeActions {
     const val EXTRA_APK_APP_NAME = "apk_app_name"
     const val EXTRA_APK_PACKAGE_NAME = "apk_package_name"
     const val EXTRA_APK_PREFER_WIFI_DIRECT = "apk_prefer_wifi_direct"
+    const val EXTRA_APK_PUSH_ID = "apk_push_id"
     const val EXTRA_APK_STAGE = "apk_stage"
     const val EXTRA_APK_TRANSPORT = "apk_transport"
     const val EXTRA_APK_SUCCESS = "apk_success"

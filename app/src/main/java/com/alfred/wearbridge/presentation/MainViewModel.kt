@@ -707,12 +707,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun scheduleWatchApkTimeout(staged: StagedWatchApk) {
         watchApkTimeoutJob?.cancel()
+        val pushId = watchApkRepository.currentPushId()
         val dispatchedAt = watchApkRepository.currentStatus().lastAtMs
         watchApkTimeoutJob = viewModelScope.launch {
-            delay(WATCH_APK_TIMEOUT_MS)
+            delay(WATCH_APK_ACK_TIMEOUT_MS)
+            val afterAck = watchApkRepository.currentStatus()
+            val samePushAfterAck = pushId == null || watchApkRepository.currentPushId() == pushId
+            if (afterAck.stage == WatchApkPushStage.SENDING &&
+                samePushAfterAck &&
+                afterAck.lastAtMs >= dispatchedAt &&
+                !watchApkRepository.hasActivePluginClaim(pushId)
+            ) {
+                val msg = watchApkRepository.buildAckTimeoutMessage(pushId)
+                watchApkRepository.recordPluginResult(
+                    stage = WatchApkPushStage.FAILED,
+                    success = false,
+                    transport = afterAck.lastTransport,
+                    appName = staged.displayName,
+                    packageName = staged.packageName,
+                    fileName = staged.stagedFileName,
+                    detail = msg,
+                    pushId = pushId,
+                )
+                emitMessage(msg, isError = true)
+                return@launch
+            }
+
+            delay(WATCH_APK_TIMEOUT_MS - WATCH_APK_ACK_TIMEOUT_MS)
             val current = watchApkRepository.currentStatus()
-            if (current.stage == WatchApkPushStage.SENDING && current.lastAtMs >= dispatchedAt) {
-                val msg = "等待手表插件回传超时：请确认 LSPosed 已勾选手表插件、插件已重启且手表处于连接状态"
+            val samePush = pushId == null || watchApkRepository.currentPushId() == pushId
+            if (current.stage == WatchApkPushStage.SENDING && samePush && current.lastAtMs >= dispatchedAt) {
+                val msg = "等待手表插件传输回传超时：请确认手表在线且在附近后重试"
                 watchApkRepository.recordPluginResult(
                     stage = WatchApkPushStage.FAILED,
                     success = false,
@@ -721,6 +746,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     packageName = staged.packageName,
                     fileName = staged.stagedFileName,
                     detail = msg,
+                    pushId = pushId,
                 )
                 emitMessage(msg, isError = true)
             }
@@ -1903,6 +1929,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     companion object {
+        private const val WATCH_APK_ACK_TIMEOUT_MS = 10_000L
         private const val WATCH_APK_TIMEOUT_MS = 120_000L
     }
 }

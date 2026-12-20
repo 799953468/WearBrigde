@@ -474,8 +474,10 @@ class BridgeEventProcessor(
         val packageName = intent.getStringExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME)
         val fileName = intent.getStringExtra(BridgeActions.EXTRA_APK_FILE_NAME)
         val detail = intent.getStringExtra(BridgeActions.EXTRA_MESSAGE)
+        val sourcePlugin = intent.getStringExtra(BridgeActions.EXTRA_SOURCE)
+        val pushId = intent.getStringExtra(BridgeActions.EXTRA_APK_PUSH_ID)
 
-        watchApkRepository?.recordPluginResult(
+        val applied = watchApkRepository?.recordPluginResult(
             stage = stage,
             success = success,
             transport = transport,
@@ -484,13 +486,17 @@ class BridgeEventProcessor(
             fileName = fileName,
             detail = detail,
             timeMs = time,
-        )
-        if (configRepository.currentSyncConfig().reportEvents &&
-            !detail.isNullOrBlank() &&
+            sourcePlugin = sourcePlugin,
+            pushId = pushId,
+        ) ?: true
+        val logMessage = watchApkRepository?.currentStatus()?.lastMessage?.takeIf { it.isNotBlank() } ?: detail
+        if (applied &&
+            configRepository.currentSyncConfig().reportEvents &&
+            !logMessage.isNullOrBlank() &&
             (stage == WatchApkPushStage.SENT || stage == WatchApkPushStage.FAILED)
         ) {
             eventLogStore.add(
-                message = detail,
+                message = logMessage,
                 direction = SyncDirection.PHONE_TO_WATCH,
                 time = time,
             )

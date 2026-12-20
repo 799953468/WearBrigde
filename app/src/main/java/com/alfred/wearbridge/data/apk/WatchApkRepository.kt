@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
 
 /** Outcome of staging a user-selected APK URI into WearBridge's FileProvider cache. */
 sealed interface WatchApkStageResult {
@@ -56,6 +57,18 @@ class WatchApkRepository(
             .applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private data class ActivePushDispatch(
+        val pushId: String,
+        val targetPlugins: List<String>,
+        val pendingPlugins: LinkedHashSet<String>,
+        val failedPlugins: LinkedHashMap<String, String> = LinkedHashMap(),
+        var claimedPlugin: String? = null,
+    )
+
+    private val dispatchLock = Any()
+    private val pushSeq = AtomicLong(0L)
+    private var activeDispatch: ActivePushDispatch? = null
+
     private val _status = MutableStateFlow(loadStatus())
     val status: StateFlow<WatchApkPushStatus> = _status.asStateFlow()
 
@@ -65,6 +78,46 @@ class WatchApkRepository(
     fun currentStatus(): WatchApkPushStatus = _status.value
 
     fun currentTransferMode(): WatchApkTransferMode = _transferMode.value
+
+    /** Returns the active push correlation ID while a push is in-flight, or null otherwise. */
+    fun currentPushId(): String? = synchronized(dispatchLock) { activeDispatch?.pushId }
+
+    /**
+     * Returns true once at least one watch plugin has actively claimed the current push
+     * (reported `SENDING` or `SENT`) rather than remaining silent or failing pre-checks.
+     */
+    fun hasActivePluginClaim(pushId: String? = null): Boolean = synchronized(dispatchLock) {
+        val dispatch = activeDispatch ?: return false
+        if (pushId != null && dispatch.pushId != pushId) return false
+        dispatch.claimedPlugin != null
+    }
+
+    /**
+     * Builds an actionable diagnostic message when no plugin claims a dispatched push within
+     * the initial acknowledgement window (for example, when the connected watch plugin process
+     * was not restarted after updating WearBridge).
+     */
+    fun buildAckTimeoutMessage(pushId: String? = null): String = synchronized(dispatchLock) {
+        val dispatch = activeDispatch
+        if (dispatch == null || (pushId != null && dispatch.pushId != pushId)) {
+            return DEFAULT_TIMEOUT_MESSAGE
+        }
+        val unresponsive = dispatch.pendingPlugins.map(::shortPluginName)
+        val failedSummary = dispatch.failedPlugins.entries.joinToString("；") { (pkg, msg) ->
+            "${shortPluginName(pkg)}：${summarizeFailureReason(msg)}"
+        }
+        when {
+            unresponsive.isNotEmpty() && failedSummary.isNotEmpty() ->
+                "手表插件无响应（${unresponsive.joinToString("、")}），其他插件回报：$failedSummary。" +
+                    "请确认 LSPosed 已勾选并重启 ${unresponsive.joinToString("、")} 后重试"
+
+            unresponsive.isNotEmpty() ->
+                "手表插件无响应（${unresponsive.joinToString("、")}）：" +
+                    "请确认 LSPosed 已勾选手表插件，且更新 WearBridge 后已重启该插件"
+
+            else -> DEFAULT_TIMEOUT_MESSAGE
+        }
+    }
 
     fun setTransferMode(mode: WatchApkTransferMode) {
         prefs.edit().putString(KEY_TRANSFER_MODE, mode.name).apply()
@@ -242,34 +295,87 @@ class WatchApkRepository(
             }
         }
 
+        val now = nowMs()
+        val pushId = "${now}_${pushSeq.incrementAndGet()}"
+        val transport = if (mode.preferWifiDirect) {
+            WatchApkTransport.WIFI_DIRECT
+        } else {
+            WatchApkTransport.BLUETOOTH
+        }
+        val initialMessage = "已向手表插件下发「${staged.labelOrPackage}」，正在等待插件开始传输…"
+        synchronized(dispatchLock) {
+            activeDispatch = ActivePushDispatch(
+                pushId = pushId,
+                targetPlugins = targetPlugins,
+                pendingPlugins = LinkedHashSet(targetPlugins),
+            )
+            saveStatus(
+                WatchApkPushStatus(
+                    stage = WatchApkPushStage.SENDING,
+                    lastAtMs = now,
+                    lastAppName = staged.displayName,
+                    lastPackageName = staged.packageName,
+                    lastFileName = staged.stagedFileName,
+                    lastTransport = transport,
+                    lastSuccess = null,
+                    lastMessage = initialMessage,
+                ),
+            )
+        }
+
         var sentCount = 0
+        val failedToSend = mutableListOf<String>()
         for (pluginPkg in targetPlugins) {
             val ok = if (broadcastSender != null) {
                 broadcastSender.invoke(pluginPkg, staged, mode)
             } else {
-                sendExplicitPushBroadcast(pluginPkg, staged, mode)
+                sendExplicitPushBroadcast(pluginPkg, staged, mode, pushId)
             }
-            if (ok) sentCount++
+            if (ok) {
+                sentCount++
+            } else {
+                failedToSend.add(pluginPkg)
+            }
         }
 
-        return if (sentCount > 0) {
-            val transport = if (mode.preferWifiDirect) {
-                WatchApkTransport.WIFI_DIRECT
-            } else {
-                WatchApkTransport.BLUETOOTH
+        if (sentCount > 0) {
+            var deferredFailureMessage: String? = null
+            synchronized(dispatchLock) {
+                val dispatch = activeDispatch
+                if (dispatch != null && dispatch.pushId == pushId) {
+                    failedToSend.forEach { dispatch.pendingPlugins.remove(it) }
+                    if (dispatch.claimedPlugin == null &&
+                        dispatch.pendingPlugins.isEmpty() &&
+                        dispatch.failedPlugins.isNotEmpty()
+                    ) {
+                        deferredFailureMessage = pickBestFailureMessage(dispatch)
+                        activeDispatch = null
+                    }
+                }
             }
-            val message = "已向手表插件下发「${staged.labelOrPackage}」，正在等待插件开始传输…"
-            recordOutcome(
-                stage = WatchApkPushStage.SENDING,
-                success = null,
-                transport = transport,
-                appName = staged.displayName,
-                packageName = staged.packageName,
-                fileName = staged.stagedFileName,
-                message = message,
+            eventLogStore?.add(
+                message = initialMessage,
+                direction = SyncDirection.PHONE_TO_WATCH,
+                time = now,
             )
-            WatchApkPushTriggerResult(ok = true, message = message)
+            if (deferredFailureMessage != null) {
+                recordOutcome(
+                    stage = WatchApkPushStage.FAILED,
+                    success = false,
+                    transport = WatchApkTransport.UNKNOWN,
+                    appName = staged.displayName,
+                    packageName = staged.packageName,
+                    fileName = staged.stagedFileName,
+                    message = deferredFailureMessage,
+                )
+            }
+            return WatchApkPushTriggerResult(ok = true, message = initialMessage)
         } else {
+            synchronized(dispatchLock) {
+                if (activeDispatch?.pushId == pushId) {
+                    activeDispatch = null
+                }
+            }
             val message = "下发 APK 推送广播失败，请确认手表插件已安装并在运行"
             recordOutcome(
                 stage = WatchApkPushStage.FAILED,
@@ -280,11 +386,21 @@ class WatchApkRepository(
                 fileName = staged.stagedFileName,
                 message = message,
             )
-            WatchApkPushTriggerResult(ok = false, message = message)
+            return WatchApkPushTriggerResult(ok = false, message = message)
         }
     }
 
-    /** Records progress or completion reported by [WatchApkInstallHook] via [BridgeActions.WATCH_APK_INSTALL_RESULT]. */
+    /**
+     * Records progress or completion reported by [WatchApkInstallHook] via
+     * [BridgeActions.WATCH_APK_INSTALL_RESULT].
+     *
+     * When multiple Galaxy Watch plugins are installed (e.g. `watchuniteplugin` + `waterplugin`),
+     * an unconnected sibling plugin's `FAILED` report is deferred or ignored so it cannot clobber
+     * the connected plugin's active transfer.
+     *
+     * @return `true` if this report updated the persisted/live status, `false` if it was ignored
+     * or deferred as a non-winning sibling plugin failure or stale callback.
+     */
     fun recordPluginResult(
         stage: WatchApkPushStage,
         success: Boolean?,
@@ -294,18 +410,90 @@ class WatchApkRepository(
         fileName: String?,
         detail: String?,
         timeMs: Long = nowMs(),
-    ) {
+        sourcePlugin: String? = null,
+        pushId: String? = null,
+    ): Boolean = synchronized(dispatchLock) {
+        val normalizedSource = sourcePlugin?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedPushId = pushId?.trim()?.takeIf { it.isNotEmpty() }
+        val dispatch = activeDispatch
+
+        // Ignore stale callbacks that explicitly belong to an older push attempt.
+        if (dispatch != null && normalizedPushId != null && normalizedPushId != dispatch.pushId) {
+            return false
+        }
+
         val current = _status.value
         val resolvedApp = appName?.takeIf { it.isNotBlank() } ?: current.lastAppName
         val resolvedPkg = packageName?.takeIf { it.isNotBlank() } ?: current.lastPackageName
         val resolvedFile = fileName?.takeIf { it.isNotBlank() } ?: current.lastFileName
         val resolvedTransport = if (transport != WatchApkTransport.UNKNOWN) transport else current.lastTransport
         val label = resolvedApp.ifBlank { resolvedPkg.ifBlank { resolvedFile } }
-        val resolvedMessage = detail?.takeIf { it.isNotBlank() } ?: when (stage) {
+        var resolvedMessage = detail?.takeIf { it.isNotBlank() } ?: when (stage) {
             WatchApkPushStage.SENT -> "「$label」已推送至手表，请在手表屏幕点击「安装」确认"
             WatchApkPushStage.FAILED -> "推送「$label」到手表失败"
             WatchApkPushStage.SENDING -> "正在向手表推送「$label」…"
             else -> current.lastMessage
+        }
+
+        when (stage) {
+            WatchApkPushStage.IDLE -> {
+                activeDispatch = null
+            }
+
+            WatchApkPushStage.SENDING, WatchApkPushStage.SENT -> {
+                if (dispatch != null) {
+                    val claimed = dispatch.claimedPlugin
+                    if (normalizedSource != null) {
+                        if (claimed != null && claimed != LEGACY_CLAIMED_PLUGIN && claimed != normalizedSource) {
+                            return false
+                        }
+                        dispatch.claimedPlugin = normalizedSource
+                        dispatch.pendingPlugins.remove(normalizedSource)
+                    } else if (claimed == null) {
+                        dispatch.claimedPlugin = LEGACY_CLAIMED_PLUGIN
+                    }
+                }
+                if (stage == WatchApkPushStage.SENT) {
+                    activeDispatch = null
+                }
+            }
+
+            WatchApkPushStage.FAILED -> {
+                if (dispatch != null) {
+                    val claimed = dispatch.claimedPlugin
+                    if (claimed != null) {
+                        // A connected plugin already claimed the transfer; ignore idle sibling failures.
+                        if (normalizedSource != null && claimed != LEGACY_CLAIMED_PLUGIN && normalizedSource != claimed) {
+                            return false
+                        }
+                        activeDispatch = null
+                    } else if (normalizedSource != null) {
+                        if (normalizedSource in dispatch.pendingPlugins) {
+                            dispatch.pendingPlugins.remove(normalizedSource)
+                            dispatch.failedPlugins[normalizedSource] = resolvedMessage
+                            if (dispatch.pendingPlugins.isNotEmpty()) {
+                                // Still waiting on other installed watch plugin(s) to respond.
+                                return false
+                            }
+                            resolvedMessage = pickBestFailureMessage(dispatch)
+                            activeDispatch = null
+                        } else if (normalizedSource in dispatch.failedPlugins) {
+                            return false
+                        } else {
+                            // Unrecognized plugin while other dispatched plugins are still pending.
+                            if (dispatch.pendingPlugins.isNotEmpty()) {
+                                return false
+                            }
+                            activeDispatch = null
+                        }
+                    } else {
+                        // Local timeout or unattributed failure: conclude the push.
+                        activeDispatch = null
+                    }
+                }
+            }
+
+            WatchApkPushStage.STAGING -> Unit
         }
 
         saveStatus(
@@ -320,6 +508,7 @@ class WatchApkRepository(
                 lastMessage = resolvedMessage,
             ),
         )
+        true
     }
 
     private fun resolveTargetPlugins(): List<String> {
@@ -345,6 +534,7 @@ class WatchApkRepository(
         pluginPkg: String,
         staged: StagedWatchApk,
         mode: WatchApkTransferMode,
+        pushId: String,
     ): Boolean {
         val ctx = context?.applicationContext ?: return false
         return try {
@@ -361,6 +551,7 @@ class WatchApkRepository(
                 putExtra(BridgeActions.EXTRA_APK_APP_NAME, staged.displayName)
                 putExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME, staged.packageName)
                 putExtra(BridgeActions.EXTRA_APK_PREFER_WIFI_DIRECT, mode.preferWifiDirect)
+                putExtra(BridgeActions.EXTRA_APK_PUSH_ID, pushId)
                 putExtra(BridgeActions.EXTRA_TIME, nowMs())
             }
             ctx.sendBroadcast(intent)
@@ -369,6 +560,20 @@ class WatchApkRepository(
             false
         }
     }
+
+    private fun pickBestFailureMessage(dispatch: ActivePushDispatch): String {
+        val ordered = dispatch.targetPlugins.mapNotNull { pkg -> dispatch.failedPlugins[pkg] } +
+            dispatch.failedPlugins.filterKeys { it !in dispatch.targetPlugins }.values
+        return ordered.firstOrNull { !it.startsWith(NOT_CONNECTED_PREFIX) }
+            ?: ordered.firstOrNull()
+            ?: "推送安装包到手表失败"
+    }
+
+    private fun shortPluginName(packageName: String): String =
+        packageName.substringAfterLast('.').ifBlank { packageName }
+
+    private fun summarizeFailureReason(message: String): String =
+        if (message.startsWith(NOT_CONNECTED_PREFIX)) "未连接手表" else message
 
     private fun queryDisplayName(ctx: Context, uri: Uri): String? {
         return try {
@@ -500,5 +705,9 @@ class WatchApkRepository(
         private const val KEY_LAST_SUCCESS = "last_success"
         private const val KEY_LAST_MESSAGE = "last_message"
         private const val KEY_TRANSFER_MODE = "transfer_mode"
+        private const val NOT_CONNECTED_PREFIX = "未检测到已连接的手表"
+        private const val LEGACY_CLAIMED_PLUGIN = "<legacy>"
+        private const val DEFAULT_TIMEOUT_MESSAGE =
+            "等待手表插件回传超时：请确认 LSPosed 已勾选手表插件、插件已重启且手表处于连接状态"
     }
 }
