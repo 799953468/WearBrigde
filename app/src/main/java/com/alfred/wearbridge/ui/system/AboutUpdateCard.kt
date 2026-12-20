@@ -89,18 +89,12 @@ fun AboutUpdateCard(
                         )
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "Galaxy Watch 全功能桥接套件",
-                        style = type.caption,
-                        color = colors.inkSecondary,
-                    )
-                    Spacer(Modifier.height(2.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) / ${PackageNames.MODULE}",
+                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                             modifier = Modifier.weight(1f, fill = false),
                             style = type.monoMeta,
                             color = colors.inkTertiary,
@@ -135,28 +129,25 @@ fun AboutUpdateCard(
             BridgeActionRow(
                 title = "检查更新",
                 summary = when {
-                    update.isChecking -> "正在从 GitHub 获取${update.channel.label}最新版本…"
+                    update.isChecking -> "正在检查更新…"
                     update.available != null -> when (downloadState) {
                         is UpdateDownloadState.Downloading -> {
-                            val percentSuffix = downloadState.percent?.let { "（$it%）" }.orEmpty()
-                            "正在应用内下载 ${update.available.tag}$percentSuffix，点按查看进度"
+                            val percentSuffix = downloadState.percent?.let { " $it%" }.orEmpty()
+                            "正在下载 ${update.available.tag}$percentSuffix"
                         }
 
                         is UpdateDownloadState.ReadyToInstall ->
-                            "${update.available.tag} 安装包已下载完成，点按立即安装"
+                            "${update.available.tag} 已就绪，点按安装"
 
                         is UpdateDownloadState.Failed ->
-                            "${update.available.tag} 下载失败，点按查看并重试"
+                            "${update.available.tag} 下载失败，点按重试"
 
-                        UpdateDownloadState.Idle -> if (update.available.isPrerelease) {
-                            "发现测试版 ${update.available.tag}，点按查看说明并下载"
-                        } else {
-                            "发现新版本 ${update.available.tag}，点按查看说明并下载"
-                        }
+                        UpdateDownloadState.Idle -> "发现新版本 ${update.available.tag}"
                     }
 
-                    else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME} / ${update.channel.label}通道"
+                    else -> update.statusMessage
                 },
+                showSummary = update.isChecking || update.available != null || !update.statusMessage.isNullOrBlank(),
                 endActions = {
                     if (update.isChecking) {
                         InfiniteProgressIndicator(modifier = Modifier.size(18.dp))

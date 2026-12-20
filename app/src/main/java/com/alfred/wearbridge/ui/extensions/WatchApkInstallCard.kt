@@ -110,18 +110,12 @@ fun WatchApkInstallCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "手表安装 APK（免无线调试）",
-                        style = type.cardTitle,
-                        color = colors.inkPrimary,
-                    )
-                    Text(
-                        text = "经手表插件直接推送本地 .apk 到手表并自动亮屏弹出安装确认",
-                        style = type.cardSummary,
-                        color = colors.inkSecondary,
-                    )
-                }
+                Text(
+                    text = "手表安装 APK（免无线调试）",
+                    modifier = Modifier.weight(1f),
+                    style = type.cardTitle,
+                    color = colors.inkPrimary,
+                )
                 if (statusPill != null) {
                     StatusPill(
                         text = statusPill.first,

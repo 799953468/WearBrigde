@@ -217,6 +217,7 @@ fun BridgeSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    showSummary: Boolean = false,
     enabled: Boolean = true,
 ) {
     val colors = WearBridgeTheme.colors
@@ -231,7 +232,7 @@ fun BridgeSwitchRow(
                 role = Role.Switch,
                 onClick = { onCheckedChange(!checked) },
             )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -241,7 +242,7 @@ fun BridgeSwitchRow(
                 style = type.cardTitle,
                 color = colors.inkPrimary,
             )
-            if (!summary.isNullOrBlank()) {
+            if (showSummary && !summary.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = summary,
@@ -267,6 +268,7 @@ fun BridgeActionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    showSummary: Boolean = false,
     enabled: Boolean = true,
     endActions: (@Composable () -> Unit)? = null,
 ) {
@@ -278,7 +280,7 @@ fun BridgeActionRow(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.48f)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -288,7 +290,7 @@ fun BridgeActionRow(
                 style = type.cardTitle,
                 color = colors.inkPrimary,
             )
-            if (!summary.isNullOrBlank()) {
+            if (showSummary && !summary.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = summary,
@@ -556,10 +558,10 @@ fun MicroBadge(
 fun CapabilityTile(
     title: String,
     value: String,
-    detail: String,
+    @Suppress("UNUSED_PARAMETER") detail: String,
     icon: ImageVector,
     accentColor: Color,
-    accentContainer: Color,
+    @Suppress("UNUSED_PARAMETER") accentContainer: Color,
     statusText: String,
     statusActive: Boolean,
     onClick: () -> Unit,
@@ -574,11 +576,7 @@ fun CapabilityTile(
         statusActive -> accentColor
         else -> colors.inkTertiary
     }
-    val border = when {
-        statusWarning -> colors.warning.copy(alpha = 0.42f)
-        statusActive -> colors.cardBorder
-        else -> colors.cardBorder
-    }
+    val border = if (statusWarning) colors.warning.copy(alpha = 0.42f) else colors.cardBorder
 
     SurfaceCard(
         modifier = modifier,
@@ -632,25 +630,16 @@ fun CapabilityTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = detail,
-            style = type.caption,
-            color = colors.inkTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
 /**
  * Left-accent architectural instrument header for feature sections.
- * Replaces repetitive gradient wash banners with a crisp status rail and structured layout.
  */
 @Composable
 fun PillarHeaderCard(
     title: String,
-    subtitle: String,
+    @Suppress("UNUSED_PARAMETER") subtitle: String,
     icon: ImageVector,
     accentColor: Color,
     accentContainer: Color,
@@ -693,39 +682,30 @@ fun PillarHeaderCard(
                     icon = icon,
                     contentColor = accentColor,
                     containerColor = accentContainer,
-                    size = 38.dp,
-                    iconSize = 19.dp,
+                    size = 36.dp,
+                    iconSize = 18.dp,
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = title,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = type.cardTitle,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (badgeText != null && trailing == null) {
-                            StatusPill(
-                                text = badgeText,
-                                contentColor = badgeContentColor,
-                                containerColor = badgeContainerColor,
-                                dotColor = badgeDotColor,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
-                        text = subtitle,
-                        style = type.cardSummary,
-                        color = colors.inkSecondary,
-                        maxLines = 2,
+                        text = title,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = type.cardTitle,
+                        color = colors.inkPrimary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (badgeText != null && trailing == null) {
+                        StatusPill(
+                            text = badgeText,
+                            contentColor = badgeContentColor,
+                            containerColor = badgeContainerColor,
+                            dotColor = badgeDotColor,
+                        )
+                    }
                 }
                 if (trailing != null) {
                     trailing()

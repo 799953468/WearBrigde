@@ -85,9 +85,9 @@ fun CompatAwareSwitchPreference(
         ?: "关键符号"
 
     val effectiveSummary = when {
-        isRuntimeFailed -> "运行异常已自动熔断：$rawReason（点按下方查看详情或重置，原偏好已保留）"
-        isIncompatible -> "已自动禁用：$pkgLabel$versionStr 缺少 $rawReason（原偏好已保留）"
-        else -> "$summary（部分降级：$rawReason）"
+        isRuntimeFailed -> "运行异常已熔断：$rawReason"
+        isIncompatible -> "已自动禁用：$pkgLabel$versionStr 缺少 $rawReason"
+        else -> "部分降级：$rawReason"
     }
     val switchEnabled = enabled && !isIncompatible && !isRuntimeFailed
 
@@ -95,6 +95,7 @@ fun CompatAwareSwitchPreference(
         BridgeSwitchRow(
             title = title,
             summary = effectiveSummary,
+            showSummary = true,
             checked = checked,
             enabled = switchEnabled,
             onCheckedChange = onCheckedChange,

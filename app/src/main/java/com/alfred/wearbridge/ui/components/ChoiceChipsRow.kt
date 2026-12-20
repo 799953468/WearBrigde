@@ -45,7 +45,7 @@ fun <T> ChoiceChipsRow(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    summary: String? = null,
+    @Suppress("UNUSED_PARAMETER") summary: String? = null,
     enabled: Boolean = true,
     accentColor: Color = WearBridgeTheme.colors.primary,
 ) {
@@ -68,14 +68,6 @@ fun <T> ChoiceChipsRow(
             style = type.cardTitle,
             color = colors.inkPrimary,
         )
-        if (summary != null) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = summary,
-                style = type.cardSummary,
-                color = colors.inkSecondary,
-            )
-        }
         Spacer(Modifier.height(10.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
