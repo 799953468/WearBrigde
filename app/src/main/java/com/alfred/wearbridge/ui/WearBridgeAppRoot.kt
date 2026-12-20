@@ -45,6 +45,7 @@ import com.alfred.wearbridge.ui.extensions.ExtensionsScreen
 import com.alfred.wearbridge.ui.setup.SetupScreen
 import com.alfred.wearbridge.ui.sync.LinkModule
 import com.alfred.wearbridge.ui.sync.SyncRulesScreen
+import com.alfred.wearbridge.ui.system.SystemModule
 import com.alfred.wearbridge.ui.system.SystemScreen
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import kotlinx.coroutines.flow.SharedFlow
@@ -222,28 +223,31 @@ private fun MainShell(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeLinkModule by rememberSaveable { mutableStateOf<LinkModule?>(null) }
     var activeEcologyModule by rememberSaveable { mutableStateOf<EcologyModule?>(null) }
-    var systemSegment by rememberSaveable { mutableIntStateOf(0) }
+    var activeSystemModule by rememberSaveable { mutableStateOf<SystemModule?>(null) }
     val current = MainTab.entries[selectedTab]
     val inDetailPage = (current == MainTab.LINK && activeLinkModule != null) ||
-        (current == MainTab.ECOLOGY && activeEcologyModule != null)
+        (current == MainTab.ECOLOGY && activeEcologyModule != null) ||
+        (current == MainTab.SYSTEM && activeSystemModule != null)
 
     val popDetailPage: () -> Unit = {
         when (current) {
             MainTab.LINK -> activeLinkModule = null
             MainTab.ECOLOGY -> activeEcologyModule = null
+            MainTab.SYSTEM -> activeSystemModule = null
             else -> Unit
         }
     }
     BackHandler(enabled = inDetailPage, onBack = popDetailPage)
 
     val scrollBehaviors = List(MainTab.entries.size) { MiuixScrollBehavior() }
-    val detailScrollBehavior = key(current, activeLinkModule, activeEcologyModule) {
+    val detailScrollBehavior = key(current, activeLinkModule, activeEcologyModule, activeSystemModule) {
         MiuixScrollBehavior()
     }
     val activeScroll = if (inDetailPage) detailScrollBehavior else scrollBehaviors[selectedTab]
     val topBarTitle = when (current) {
         MainTab.LINK -> activeLinkModule?.title ?: current.title
         MainTab.ECOLOGY -> activeEcologyModule?.title ?: current.title
+        MainTab.SYSTEM -> activeSystemModule?.title ?: current.title
         else -> current.title
     }
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
@@ -341,11 +345,11 @@ private fun MainShell(
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenKeepAlive = {
-                    systemSegment = 1
+                    activeSystemModule = SystemModule.KEEP_ALIVE
                     selectedTab = MainTab.SYSTEM.ordinal
                 },
                 onOpenCompat = {
-                    systemSegment = 0
+                    activeSystemModule = SystemModule.ENVIRONMENT
                     selectedTab = MainTab.SYSTEM.ordinal
                 },
                 onOpenReleaseNotes = onOpenReleaseNotes,
@@ -380,8 +384,8 @@ private fun MainShell(
                 onOpenSetup = onOpenSetup,
                 onOpenReleaseNotes = onOpenReleaseNotes,
                 onInspectCompatPackage = onInspectCompatPackage,
-                selectedSegment = systemSegment,
-                onSelectSegment = { systemSegment = it },
+                activeModule = activeSystemModule,
+                onOpenModule = { activeSystemModule = it },
             )
         }
     }
