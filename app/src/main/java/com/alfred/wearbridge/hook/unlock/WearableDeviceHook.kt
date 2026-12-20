@@ -469,7 +469,7 @@ internal object WearableDeviceHook {
                 "com.samsung.android.waterplugin.maininfo.data.repository.MainInfoRepository",
                 cl,
             ) ?: return@safely
-            val reg = Reflect.findMethodExact(cls, "registerSaProfileReceiver")
+            val reg = runOrNull { Reflect.findMethodExact(cls, "registerSaProfileReceiver") } ?: return@safely
             HookRuntime.hook(reg).intercept { chain ->
                 try {
                     chain.proceed()
@@ -478,9 +478,7 @@ internal object WearableDeviceHook {
                     null
                 }
             }
-            val unreg = Reflect.findMatchingMethod(cls) {
-                it.name == "unregisterSaProfileReceiver" && it.parameterCount == 0
-            }
+            val unreg = runOrNull { Reflect.findMethodExact(cls, "unregisterSaProfileReceiver") }
             if (unreg != null) {
                 HookRuntime.hook(unreg).intercept { chain ->
                     try {
@@ -727,18 +725,19 @@ internal object WearableDeviceHook {
         }
 
         // Guard 20: SemImsManagerHelper.connectService() catches Exception|NoSuchMethodError, missing NoClassDefFoundError.
+        // Name-only lookup: enumerating declaredMethods throws NoClassDefFoundError on sibling synthetic
+        // lambda$disconnectService$0(Integer, SemImsManager) referencing Samsung-framework-only SemImsManager.
         safely("wearable guard semImsManager") {
             val cls = Reflect.loadClassOrNull(
                 "com.samsung.android.companionapps.walkietalkie.util.ims.SemImsManagerHelper",
                 cl,
             ) ?: return@safely
-            for (method in Reflect.findMethods(cls, "connectService")) {
-                HookRuntime.hook(method).intercept { chain ->
-                    try {
-                        chain.proceed()
-                    } catch (_: Throwable) {
-                        null
-                    }
+            val method = runOrNull { Reflect.findMethodExact(cls, "connectService") } ?: return@safely
+            HookRuntime.hook(method).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: Throwable) {
+                    null
                 }
             }
         }

@@ -388,12 +388,12 @@ class DexKitQueryEngine : DexQueryEngine {
                 null
             }
             val returnDesc = parsed?.returnDescriptor ?: data.returnType?.descriptor.orEmpty()
-            val returnClass = data.returnType
-                ?: if (returnDesc.startsWith("L")) {
-                    data.returnTypeName.takeIf { it.isNotBlank() }?.let { bridge.getClassData(it) }
-                } else {
-                    null
-                }
+            val returnClass = if (returnDesc.startsWith("L")) {
+                data.returnTypeName.takeIf { it.isNotBlank() }?.let { bridge.getClassData(it) }
+                    ?: data.returnType
+            } else {
+                data.returnType
+            }
             val returnEnumConstants = returnClass?.let { retCls ->
                 if (isEnumClass(retCls)) {
                     classMeta(retCls).enumConstants

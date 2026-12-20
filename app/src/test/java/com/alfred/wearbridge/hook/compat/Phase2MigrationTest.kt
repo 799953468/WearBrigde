@@ -283,7 +283,37 @@ class Phase2MigrationTest {
         assertEquals(StaticUnitStatus.AVAILABLE, m710.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_CHINA_ACCOUNT).status)
         assertEquals(StaticUnitStatus.AVAILABLE, m710.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT).status)
 
-        // 2. Verified 7.1.4.003: l6i.z resolves, health_connect safely INCOMPATIBLE_STATIC without breaking core/advanced!
+        // 2a. Verified 7.1.4.003 with real oxp.G/ode/qh7 + distractor j6h.e -> all units AVAILABLE!
+        val hcReceiver = "com.samsung.android.app.shealth.hsp.DataChangeReceiver"
+        val m714Full = runScan(
+            PackageNames.SHEALTH,
+            "7.1.4.003",
+            7014003L,
+            InMemoryDexSession(
+                classes = listOf(MockClass("ode"), MockClass("qh7", strings = setOf("Hsp-DataSyncManager"))),
+                methods = commonMethods + listOf(
+                    MockMethod("l6i", "z", "(Landroid/content/Context;)Z", true, "Z", 1),
+                    MockMethod("oxp", "G", "()Z", true, "Z", 0, strings = setOf("prodFinal", "china"), callers = setOf(hcReceiver)),
+                    MockMethod("j6h", "e", "()Z", true, "Z", 0, callers = setOf(hcReceiver)),
+                ),
+            ),
+        )
+        assertEquals(StaticUnitStatus.AVAILABLE, m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_CHINA_ACCOUNT).status)
+        assertEquals(StaticUnitStatus.AVAILABLE, m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_FLAVOR_UTIL).status)
+        assertEquals(StaticUnitStatus.AVAILABLE, m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_CSC_REPO).status)
+        assertEquals(StaticUnitStatus.AVAILABLE, m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT).status)
+        assertEquals(
+            "oxp",
+            m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT)
+                .points.getValue("base_flavor_gate").members.single().owner,
+        )
+        assertEquals(
+            setOf("ode", "qh7"),
+            m714Full.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT)
+                .points.getValue("health_connect_caller").members.map { it.owner }.toSet(),
+        )
+
+        // 2b. When health_connect gate is absent on a build, it degrades independently without breaking core/advanced!
         val m714 = runScan(
             PackageNames.SHEALTH,
             "7.1.4.003",
@@ -310,12 +340,13 @@ class Phase2MigrationTest {
         )
         assertEquals(HookAvailabilityState.DEGRADED, advFeature.state)
 
-        // 3. Hypothetical 7.2.0.001 R8 rename -> Tier 3 DexKit resolves xyz.k cleanly!
+        // 3. Hypothetical 7.2.0.001 R8 rename -> Tier 3 DexKit resolves xyz.k and disambiguates base_flavor_gate cleanly!
         val m720 = runScan(
             PackageNames.SHEALTH,
             "7.2.0.001",
             7020001L,
             InMemoryDexSession(
+                classes = listOf(MockClass("hsp72", strings = setOf("Hsp-DataSyncManager"))),
                 methods = commonMethods + listOf(
                     MockMethod(
                         owner = "xyz",
@@ -327,6 +358,25 @@ class Phase2MigrationTest {
                         paramTypes = listOf("android.content.Context"),
                         strings = setOf("CN", "mcc"),
                     ),
+                    MockMethod(
+                        owner = "flv72",
+                        name = "a",
+                        descriptor = "()Z",
+                        isStatic = true,
+                        returnDesc = "Z",
+                        paramCount = 0,
+                        strings = setOf("china"),
+                        callers = setOf(hcReceiver),
+                    ),
+                    MockMethod(
+                        owner = "other72",
+                        name = "e",
+                        descriptor = "()Z",
+                        isStatic = true,
+                        returnDesc = "Z",
+                        paramCount = 0,
+                        callers = setOf(hcReceiver),
+                    ),
                 ),
             ),
         )
@@ -334,6 +384,10 @@ class Phase2MigrationTest {
         assertEquals(StaticUnitStatus.AVAILABLE, china720.status)
         assertEquals("xyz", china720.points.getValue("china_account_predicate").members.single().owner)
         assertEquals(StrategyKind.DEX_SIGNATURE, china720.points.getValue("china_account_predicate").strategyUsed)
+        val hc720 = m720.units.getValue(WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT)
+        assertEquals(StaticUnitStatus.AVAILABLE, hc720.status)
+        assertEquals("flv72", hc720.points.getValue("base_flavor_gate").members.single().owner)
+        assertEquals(listOf("hsp72"), hc720.points.getValue("health_connect_caller").members.map { it.owner })
     }
 
     @Test
@@ -466,9 +520,10 @@ class Phase2MigrationTest {
     fun spayGear_separates5xAnd8x_disablingAccountFixOn8xWhileKeepingDeviceUnlockAvailable() {
         val spayCommon = "com.samsung.android.samsungpay.gear.common.SpayCommonUtils"
         val spayValidity = "com.samsung.android.sdk.samsungpay.v2.SpayValidity"
+        val saManager = "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountManager"
         val nonSec = "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountManagerNonSec"
 
-        // 8.0.10: SpayCommonUtils.s() resolves, but 5.x SamsungAccountManagerNonSec.j/c/b/n do not exist.
+        // 8.0.10: SpayCommonUtils.s() resolves, but 5.x SamsungAccountManagerNonSec.j/c/b and SamsungAccountManager.n do not exist.
         val m8x = runScan(
             PackageNames.SPAY_GEAR,
             "8.0.10",
@@ -488,26 +543,31 @@ class Phase2MigrationTest {
         )
         assertEquals(StaticUnitStatus.INCOMPATIBLE_STATIC, m8x.units.getValue(WearBridgeHookCatalog.UNIT_SPAY_ACCOUNT_FIX).status)
 
-        // 5.1.12: SpayCommonUtils.u() and 5.x non-sec methods all resolve.
+        // 5.1.48: SpayCommonUtils.u(), SamsungAccountManagerNonSec.j/c/b/o, and inherited SamsungAccountManager.n all resolve.
         val m5x = runScan(
             PackageNames.SPAY_GEAR,
-            "5.1.12",
-            501120000L,
+            "5.1.48.25106",
+            514825106L,
             InMemoryDexSession(
                 methods = listOf(
                     MockMethod(spayCommon, "u", "()Z", true, "Z", 0, strings = setOf("samsung")),
                     MockMethod(spayValidity, "isSamsungDevice", "()Z", true, "Z", 0),
-                    MockMethod(nonSec, "j", "()V", false, "V", 0, numbers = setOf(18L)),
+                    MockMethod(nonSec, "j", "()V", false, "V", 0, strings = setOf("requestSAAccessToken")),
                     MockMethod(nonSec, "c", "()Z", false, "Z", 0),
                     MockMethod(nonSec, "b", "()Ljava/lang/String;", false, "Ljava/lang/String;", 0, strings = setOf("samsung_account_email")),
                     MockMethod(nonSec, "o", "()V", false, "V", 0),
-                    MockMethod(nonSec, "n", "(IILandroid/os/Bundle;)V", false, "V", 3, paramTypes = listOf("int", "int", "android.os.Bundle")),
+                    MockMethod(saManager, "n", "(IILandroid/os/Bundle;)V", false, "V", 3, paramTypes = listOf("int", "int", "android.os.Bundle")),
                 ),
             ),
         )
         assertEquals(StaticUnitStatus.AVAILABLE, m5x.units.getValue(WearBridgeHookCatalog.UNIT_SPAY_DEVICE_UNLOCK).status)
         // Optional sa_select_region/country_iso/pref absent in minimal mock -> DEGRADED (core j/c/b/n resolved).
         assertEquals(StaticUnitStatus.DEGRADED, m5x.units.getValue(WearBridgeHookCatalog.UNIT_SPAY_ACCOUNT_FIX).status)
+        assertEquals(
+            saManager,
+            m5x.units.getValue(WearBridgeHookCatalog.UNIT_SPAY_ACCOUNT_FIX)
+                .points.getValue("sa_non_sec_notify").members.single().owner,
+        )
 
         // Absent SPAY_GEAR never taints wearable_device_unlock for installed watch plugin!
         val wearableFeature = FeatureCompatibilityEvaluator.evaluate(

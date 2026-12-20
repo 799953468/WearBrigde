@@ -82,6 +82,8 @@ object WearBridgeHookCatalog {
     private const val SPAY_NOTICE = "$SPAY_UPDATE_MGR\$Notice"
     private const val SPAY_SA_UTILS =
         "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountUtils"
+    private const val SPAY_SA_MANAGER =
+        "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountManager"
     private const val SPAY_SA_NON_SEC =
         "com.samsung.android.samsungpay.gear.common.samsungaccount.SamsungAccountManagerNonSec"
     private const val SPAY_SA_PREF =
@@ -635,6 +637,16 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
+                                versionNamePrefix = "7.1.4.",
+                                target = ExactSymbolTarget(
+                                    owner = "oxp",
+                                    name = "G",
+                                    descriptor = "()Z",
+                                    isStatic = true,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
                                 versionNamePrefix = "7.1.0.",
                                 target = ExactSymbolTarget(
                                     owner = "s080",
@@ -649,6 +661,7 @@ object WearBridgeHookCatalog {
                         modifierConstraint = ModifierConstraint.STATIC_ONLY,
                         returnType = "boolean",
                         paramTypes = emptyList(),
+                        usingStrings = listOf("china"),
                         callerMethods = listOf(SHEALTH_HC_RECEIVER),
                     ),
                 ),
@@ -672,13 +685,23 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
+                                versionNamePrefix = "7.1.4.",
+                                target = ExactSymbolTarget(owner = "ode"),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                versionNamePrefix = "7.1.4.",
+                                target = ExactSymbolTarget(owner = "qh7"),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
                                 versionNamePrefix = "7.1.0.",
                                 target = ExactSymbolTarget(owner = "cfe"),
                             ),
                         ),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
-                        usingStrings = listOf("health_connect"),
+                        usingStrings = listOf("Hsp-DataSyncManager"),
                     ),
                 ),
             ),
@@ -1344,6 +1367,12 @@ object WearBridgeHookCatalog {
                         ownerClassName = SPAY_SA_NON_SEC,
                         modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
                         paramTypes = emptyList(),
+                        usingStrings = listOf("requestSAAccessToken"),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        ownerClassName = SPAY_SA_NON_SEC,
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        paramTypes = emptyList(),
                         usingNumbers = listOf(18L),
                     ),
                 ),
@@ -1442,6 +1471,16 @@ object WearBridgeHookCatalog {
                                 packageName = PackageNames.SPAY_GEAR,
                                 versionNamePrefix = "5.",
                                 target = ExactSymbolTarget(
+                                    SPAY_SA_MANAGER,
+                                    "n",
+                                    "(IILandroid/os/Bundle;)V",
+                                    isStatic = false,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SPAY_GEAR,
+                                versionNamePrefix = "5.",
+                                target = ExactSymbolTarget(
                                     SPAY_SA_NON_SEC,
                                     "n",
                                     "(IILandroid/os/Bundle;)V",
@@ -1449,6 +1488,11 @@ object WearBridgeHookCatalog {
                                 ),
                             ),
                         ),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        ownerClassName = SPAY_SA_MANAGER,
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        paramTypes = listOf("int", "int", "android.os.Bundle"),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
                         ownerClassName = SPAY_SA_NON_SEC,
