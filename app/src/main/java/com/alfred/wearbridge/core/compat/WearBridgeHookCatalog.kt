@@ -948,6 +948,12 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = false,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        returnType = "boolean",
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("AES/GCM/NoPadding", "test-keys", "/system/xbin/which"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
@@ -967,22 +973,11 @@ object WearBridgeHookCatalog {
                             ),
                         ),
                     ),
-                    ResolutionStrategy.DexStructuralSignature(
-                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
-                        returnType = "boolean",
-                        paramTypes = emptyList(),
-                        minFieldCount = 4,
-                        fieldTypes = listOf("javax.crypto.Cipher", "javax.crypto.spec.SecretKeySpec"),
-                    ),
                 ),
                 postValidators = listOf(
                     MemberValidator.StaticModifier(false),
                     MemberValidator.ParamCount(exact = 0),
                     MemberValidator.ReturnTypeIs("Z"),
-                    MemberValidator.DeclaringClassMinFields(
-                        minFields = 4,
-                        requiredFieldTypes = setOf("Ljavax/crypto/Cipher;"),
-                    ),
                 ),
             ),
             HookPointSpec(

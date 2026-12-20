@@ -421,7 +421,8 @@ class Phase2MigrationTest {
                 paramCount = 0,
                 paramTypes = emptyList(),
                 classFieldCount = 5,
-                classFieldTypes = setOf("javax.crypto.Cipher", "javax.crypto.spec.SecretKeySpec", "Ljavax/crypto/Cipher;"),
+                classFieldTypes = setOf("Ljava/lang/Object;"),
+                strings = setOf("AES/GCM/NoPadding", "test-keys", "/system/xbin/which"),
             ),
             MockMethod(
                 owner = "qq.w",

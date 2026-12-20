@@ -388,8 +388,14 @@ class DexKitQueryEngine : DexQueryEngine {
                 null
             }
             val returnDesc = parsed?.returnDescriptor ?: data.returnType?.descriptor.orEmpty()
-            val returnEnumConstants = data.returnType?.let { retCls ->
-                if (retCls.superClass?.name == "java.lang.Enum") {
+            val returnClass = data.returnType
+                ?: if (returnDesc.startsWith("L")) {
+                    data.returnTypeName.takeIf { it.isNotBlank() }?.let { bridge.getClassData(it) }
+                } else {
+                    null
+                }
+            val returnEnumConstants = returnClass?.let { retCls ->
+                if (isEnumClass(retCls)) {
                     classMeta(retCls).enumConstants
                 } else {
                     emptySet()
@@ -421,12 +427,15 @@ class DexKitQueryEngine : DexQueryEngine {
             )
         }
 
+        private fun isEnumClass(data: ClassData): Boolean =
+            (data.modifiers and ACC_ENUM) != 0 || data.superClass?.name == "java.lang.Enum"
+
         private fun classMeta(data: ClassData): ClassMeta = classMetaCache.getOrPut(data.name) {
             val fields = data.fields
             val typeDescriptors = HashSet<String>(fields.size)
             val typeBinaryNames = HashSet<String>(fields.size)
             val enumNames = HashSet<String>()
-            val isEnum = data.superClass?.name == "java.lang.Enum"
+            val isEnum = isEnumClass(data)
             for (field in fields) {
                 typeDescriptors.add(field.typeSign)
                 typeBinaryNames.add(field.typeName)
@@ -437,6 +446,13 @@ class DexKitQueryEngine : DexQueryEngine {
                 ) {
                     enumNames.add(field.name)
                 }
+            }
+            if (isEnum) {
+                // R8/ProGuard often renames static enum fields (e.g. a/b/c/d) while preserving the
+                // runtime Enum.name() string literals passed to Enum.<init>(String, int) in <clinit>.
+                runCatching {
+                    data.methods.firstOrNull { it.isStaticInitializer }?.usingStrings
+                }.getOrNull()?.let(enumNames::addAll)
             }
             ClassMeta(
                 fieldCount = fields.size,
@@ -455,6 +471,7 @@ class DexKitQueryEngine : DexQueryEngine {
     }
 
     companion object {
+        private const val ACC_ENUM = 0x4000
         private val nativeLoaded = AtomicBoolean(false)
 
         @Volatile
