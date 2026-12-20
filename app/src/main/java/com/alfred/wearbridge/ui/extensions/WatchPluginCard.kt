@@ -59,8 +59,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Update
@@ -70,8 +68,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val watchPluginTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
-private const val RESULT_PREVIEW_CHARS = 1_800
-private const val RESULT_PREVIEW_LINES = 18
 
 /**
  * Watch plugin bridge card for the DirtyFrag Wear OS app (`/Users/alfred/Developer/DirtyFragCheck`).
@@ -94,7 +90,6 @@ fun WatchPluginCard(
 
     var pendingConfirmCommand by remember { mutableStateOf<WatchPluginCommand?>(null) }
     var showReleaseSheet by remember { mutableStateOf(false) }
-    var expandResult by remember(plugin.lastResult?.receivedAtMs) { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         onAction(AppUiAction.RefreshWatchPlugin)
@@ -192,9 +187,8 @@ fun WatchPluginCard(
 
                 if (plugin.executing && plugin.progressLines.isNotEmpty()) {
                     LogPreviewBox(
-                        text = plugin.progressLines.takeLast(12).joinToString("\n") { it.take(240) },
-                        scrollable = false,
-                        maxLines = 14,
+                        text = plugin.progressLines.joinToString("\n"),
+                        autoScrollToEnd = true,
                     )
                 }
 
@@ -232,22 +226,7 @@ fun WatchPluginCard(
                             )
                         }
                         if (result.text.isNotBlank()) {
-                            val isTruncatable = result.text.length > RESULT_PREVIEW_CHARS ||
-                                result.text.count { it == '\n' } >= RESULT_PREVIEW_LINES
-                            val displayText = if (expandResult || !isTruncatable) {
-                                result.text
-                            } else {
-                                result.text
-                                    .lineSequence()
-                                    .take(RESULT_PREVIEW_LINES)
-                                    .joinToString("\n")
-                                    .take(RESULT_PREVIEW_CHARS) + "\n…"
-                            }
-                            LogPreviewBox(
-                                text = displayText,
-                                scrollable = expandResult,
-                                maxLines = if (expandResult) Int.MAX_VALUE else RESULT_PREVIEW_LINES + 1,
-                            )
+                            LogPreviewBox(text = result.text)
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -255,16 +234,6 @@ fun WatchPluginCard(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (result.text.isNotBlank()) {
-                                val isTruncatable = result.text.length > RESULT_PREVIEW_CHARS ||
-                                    result.text.count { it == '\n' } >= RESULT_PREVIEW_LINES
-                                if (isTruncatable) {
-                                    ActionChip(
-                                        text = if (expandResult) "收起" else "展开完整结果",
-                                        icon = if (expandResult) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
-                                        accentColor = colors.primary,
-                                        onClick = { expandResult = !expandResult },
-                                    )
-                                }
                                 ActionChip(
                                     text = "复制完整结果",
                                     icon = MiuixIcons.Copy,
@@ -858,31 +827,30 @@ private fun WatchPluginReleaseSheet(
 @Composable
 private fun LogPreviewBox(
     text: String,
-    scrollable: Boolean,
-    maxLines: Int,
+    autoScrollToEnd: Boolean = false,
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val baseModifier = Modifier
-        .fillMaxWidth()
-        .clip(WearBridgeTokens.ChipShape)
-        .background(colors.well)
-        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
-    val boxModifier = if (scrollable) {
-        baseModifier
-            .heightIn(max = 360.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    } else {
-        baseModifier.padding(horizontal = 10.dp, vertical = 8.dp)
+    val scrollState = rememberScrollState()
+    if (autoScrollToEnd) {
+        LaunchedEffect(text) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
     }
-    Box(modifier = boxModifier) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 260.dp)
+            .clip(WearBridgeTokens.ChipShape)
+            .background(colors.well)
+            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
+            .verticalScroll(scrollState)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
         Text(
             text = text,
             style = type.monoMeta,
             color = colors.inkSecondary,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

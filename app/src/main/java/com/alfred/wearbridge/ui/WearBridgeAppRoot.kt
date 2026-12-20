@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +40,10 @@ import com.alfred.wearbridge.ui.components.InstrumentBottomDock
 import com.alfred.wearbridge.ui.components.NavDestination
 import com.alfred.wearbridge.ui.components.ReleaseNotesSheet
 import com.alfred.wearbridge.ui.dashboard.DashboardScreen
+import com.alfred.wearbridge.ui.extensions.EcologyModule
 import com.alfred.wearbridge.ui.extensions.ExtensionsScreen
 import com.alfred.wearbridge.ui.setup.SetupScreen
+import com.alfred.wearbridge.ui.sync.LinkModule
 import com.alfred.wearbridge.ui.sync.SyncRulesScreen
 import com.alfred.wearbridge.ui.system.SystemScreen
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -53,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Layers
 import top.yukonga.miuix.kmp.icon.extended.Link
@@ -216,12 +220,32 @@ private fun MainShell(
 ) {
     val colors = WearBridgeTheme.colors
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var linkSegment by rememberSaveable { mutableIntStateOf(0) }
-    var ecologySegment by rememberSaveable { mutableIntStateOf(0) }
+    var activeLinkModule by rememberSaveable { mutableStateOf<LinkModule?>(null) }
+    var activeEcologyModule by rememberSaveable { mutableStateOf<EcologyModule?>(null) }
     var systemSegment by rememberSaveable { mutableIntStateOf(0) }
     val current = MainTab.entries[selectedTab]
+    val inDetailPage = (current == MainTab.LINK && activeLinkModule != null) ||
+        (current == MainTab.ECOLOGY && activeEcologyModule != null)
+
+    val popDetailPage: () -> Unit = {
+        when (current) {
+            MainTab.LINK -> activeLinkModule = null
+            MainTab.ECOLOGY -> activeEcologyModule = null
+            else -> Unit
+        }
+    }
+    BackHandler(enabled = inDetailPage, onBack = popDetailPage)
+
     val scrollBehaviors = List(MainTab.entries.size) { MiuixScrollBehavior() }
-    val activeScroll = scrollBehaviors[selectedTab]
+    val detailScrollBehavior = key(current, activeLinkModule, activeEcologyModule) {
+        MiuixScrollBehavior()
+    }
+    val activeScroll = if (inDetailPage) detailScrollBehavior else scrollBehaviors[selectedTab]
+    val topBarTitle = when (current) {
+        MainTab.LINK -> activeLinkModule?.title ?: current.title
+        MainTab.ECOLOGY -> activeEcologyModule?.title ?: current.title
+        else -> current.title
+    }
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
     val systemHasAlert = needsAttention ||
         state.update.available != null ||
@@ -241,7 +265,19 @@ private fun MainShell(
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = current.title,
+                title = topBarTitle,
+                navigationIcon = {
+                    if (inDetailPage) {
+                        IconButton(onClick = popDetailPage) {
+                            Icon(
+                                imageVector = MiuixIcons.Back,
+                                contentDescription = "返回",
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.inkPrimary,
+                            )
+                        }
+                    }
+                },
                 actions = {
                     if (current == MainTab.DASHBOARD) {
                         IconButton(onClick = onOpenSetup) {
@@ -269,11 +305,13 @@ private fun MainShell(
             )
         },
         bottomBar = {
-            InstrumentBottomDock(
-                destinations = destinations,
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-            )
+            if (!inDetailPage) {
+                InstrumentBottomDock(
+                    destinations = destinations,
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it },
+                )
+            }
         },
         snackbarHost = {
             SnackbarHost(state = snackbarHostState)
@@ -287,19 +325,19 @@ private fun MainShell(
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
                 onOpenDndSync = {
-                    linkSegment = 0
+                    activeLinkModule = LinkModule.DND_SLEEP
                     selectedTab = MainTab.LINK.ordinal
                 },
                 onOpenAlarmSync = {
-                    linkSegment = 1
+                    activeLinkModule = LinkModule.ALARM_SYNC
                     selectedTab = MainTab.LINK.ordinal
                 },
                 onOpenUnlocks = {
-                    ecologySegment = 0
+                    activeEcologyModule = null
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenHealthBridge = {
-                    ecologySegment = 1
+                    activeEcologyModule = EcologyModule.HEALTH_BRIDGE
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenKeepAlive = {
@@ -320,8 +358,8 @@ private fun MainShell(
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
                 onInspectCompatPackage = onInspectCompatPackage,
-                selectedSegment = linkSegment,
-                onSelectSegment = { linkSegment = it },
+                activeModule = activeLinkModule,
+                onOpenModule = { activeLinkModule = it },
             )
 
             MainTab.ECOLOGY -> ExtensionsScreen(
@@ -330,8 +368,8 @@ private fun MainShell(
                 scrollBehavior = activeScroll,
                 onAction = onAction,
                 onInspectCompatPackage = onInspectCompatPackage,
-                selectedSegment = ecologySegment,
-                onSelectSegment = { ecologySegment = it },
+                activeModule = activeEcologyModule,
+                onOpenModule = { activeEcologyModule = it },
             )
 
             MainTab.SYSTEM -> SystemScreen(

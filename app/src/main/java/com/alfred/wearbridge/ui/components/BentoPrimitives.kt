@@ -312,6 +312,116 @@ fun BridgeActionRow(
 }
 
 /**
+ * Grouped module directory row for two-level hub screens (Link & Ecology).
+ * Displays a compact icon housing, single-line title, concise live summary,
+ * optional status dot/readout, and a trailing chevron.
+ */
+@Composable
+fun ModuleNavigationRow(
+    title: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    statusText: String? = null,
+    active: Boolean = false,
+    warning: Boolean = false,
+    danger: Boolean = false,
+    accentColor: Color = WearBridgeTheme.colors.primary,
+    accentContainer: Color = WearBridgeTheme.colors.primaryContainer,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    val iconTint = when {
+        danger -> colors.danger
+        warning -> colors.warning
+        active -> accentColor
+        else -> colors.inkTertiary
+    }
+    val iconContainer = when {
+        danger -> colors.dangerContainer
+        warning -> colors.warningContainer
+        active -> accentContainer
+        else -> colors.well
+    }
+    val statusColor = when {
+        danger -> colors.danger
+        warning -> colors.warning
+        active -> accentColor
+        else -> colors.inkTertiary
+    }
+    val showDot = active || warning || danger
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        IconBadge(
+            icon = icon,
+            contentColor = iconTint,
+            containerColor = iconContainer,
+            size = 34.dp,
+            iconSize = 18.dp,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = type.cardTitle,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!summary.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = summary,
+                    style = type.caption,
+                    color = when {
+                        danger -> colors.danger
+                        warning -> colors.warning
+                        else -> colors.inkSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!statusText.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (showDot) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(statusColor, CircleShape),
+                    )
+                }
+                Text(
+                    text = statusText,
+                    style = type.microBadge.copy(fontWeight = FontWeight.SemiBold),
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = MiuixIcons.ChevronForward,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = colors.inkTertiary,
+        )
+    }
+}
+
+/**
  * Crisp rectangular technical tag for live status and counts.
  * Uses a restrained 6dp corner radius so status markers read like instrument labels rather than bubbles.
  */

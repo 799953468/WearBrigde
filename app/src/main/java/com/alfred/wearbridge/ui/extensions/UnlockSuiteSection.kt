@@ -36,15 +36,10 @@ import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Unlock
 
 /**
- * Unlock & spoof suite grouped by target host app plus watch companion tools:
- * 1. Galaxy Wearable & Watch Plugin (3 switches)
- * 2. Samsung Health & Samsung Health Monitor (4 switches)
- * 3. Samsung Pay / Smart Card (Gear) (2 switches + database repair tool)
- * 4. Watch Companion Ecosystem Tools (APK Installer, Voice Recorder, Camera Controller)
- * 5. DirtyFrag Watch Plugin (Wear OS Data Layer link)
+ * Secondary page content for Galaxy Wearable & Watch Plugin unlocks (3 switches + restart helpers).
  */
 @Composable
-fun UnlockSuiteSection(
+fun WearableUnlockSection(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -55,41 +50,37 @@ fun UnlockSuiteSection(
     val config = state.config
     val rootOk = state.isRootGranted
     val canRoot = state.canRunRoot
-    var showRepairConfirm by remember { mutableStateOf(false) }
 
     val wearableCount = listOf(
         config.watchVendorSpoof,
         config.wearableDeviceUnlock,
         config.wearableRegionUnlock,
     ).count { it }
-    val healthUnlockCount = listOf(
-        config.shmRegionUnlock,
-        config.unlockShmAgeGate,
-        config.shealthRegionUnlock,
-        config.unlockSHealthAdvanced,
-    ).count { it }
-    val spayCount = listOf(
-        config.spayUpdateCheckDisabled,
-        config.spaySkipAccountCheck,
-    ).count { it }
-    val totalEnabled = state.enabledUnlockCount
-    val totalUnlocks = state.totalUnlockCount
+    val pluginPkg = state.environment.report.pluginPackage
+    val pluginCompat = state.hookCompat.packageSummary(pluginPkg)
+    val pluginSubtitle = buildString {
+        append(pluginPkg)
+        pluginCompat?.versionName?.takeIf { pluginCompat.installed }?.let { append(" v$it") }
+    }
+    val pluginCompatPill = pluginCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
+        compatStatePillColors(it)
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         PillarHeaderCard(
-            title = "三星生态功能解锁",
-            subtitle = "解除非三星手机在穿戴插件、健康监测与智能卡上的机型与地区限制",
+            title = "穿戴与插件解锁",
+            subtitle = "",
             icon = MiuixIcons.Unlock,
-            accentColor = if (totalEnabled > 0) colors.primary else colors.inkTertiary,
-            accentContainer = if (totalEnabled > 0) colors.primaryContainer else colors.well,
-            badgeText = "$totalEnabled/$totalUnlocks 已解锁",
-            badgeContentColor = if (totalEnabled > 0) colors.primary else colors.inkTertiary,
-            badgeContainerColor = if (totalEnabled > 0) colors.primaryContainer else colors.well,
-            badgeDotColor = if (totalEnabled > 0) colors.primary else null,
-            borderActive = totalEnabled > 0,
+            accentColor = if (wearableCount > 0) colors.primary else colors.inkTertiary,
+            accentContainer = if (wearableCount > 0) colors.primaryContainer else colors.well,
+            badgeText = pluginCompatPill?.label ?: "$wearableCount/3 已解锁",
+            badgeContentColor = pluginCompatPill?.fg ?: if (wearableCount > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = pluginCompatPill?.bg ?: if (wearableCount > 0) colors.primaryContainer else colors.well,
+            badgeDotColor = if (wearableCount > 0) colors.primary else null,
+            borderActive = wearableCount > 0,
             footer = {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -112,19 +103,9 @@ fun UnlockSuiteSection(
             },
         )
 
-        // Group 1: Galaxy Wearable & Watch Plugin
         Column {
-            val pluginPkg = state.environment.report.pluginPackage
-            val pluginCompat = state.hookCompat.packageSummary(pluginPkg)
-            val pluginSubtitle = buildString {
-                append(pluginPkg)
-                pluginCompat?.versionName?.takeIf { pluginCompat.installed }?.let { append(" v$it") }
-            }
-            val pluginCompatPill = pluginCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
-                compatStatePillColors(it)
-            }
             SectionHeader(
-                title = "Galaxy Wearable 与手表插件",
+                title = "解锁项",
                 subtitle = pluginSubtitle,
                 badgeText = pluginCompatPill?.label ?: "$wearableCount/3",
                 badgeContentColor = pluginCompatPill?.fg ?: if (wearableCount > 0) colors.primary else colors.inkTertiary,
@@ -175,20 +156,53 @@ fun UnlockSuiteSection(
                     onClick = { onAction(AppUiAction.RestartPlugin) },
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "厂商伪装与穿戴解锁开关会在重启手表插件后生效。",
+                style = type.caption,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
+    }
+}
 
-        // Group 2: Samsung Health & SHM
+/**
+ * Secondary page content for Samsung Health & Samsung Health Monitor unlocks (4 switches).
+ */
+@Composable
+fun HealthUnlockSection(
+    state: AppUiState,
+    onAction: (AppUiAction) -> Unit,
+    modifier: Modifier = Modifier,
+    onInspectCompatPackage: (String) -> Unit = {},
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val config = state.config
+
+    val healthUnlockCount = listOf(
+        config.shmRegionUnlock,
+        config.unlockShmAgeGate,
+        config.shealthRegionUnlock,
+        config.unlockSHealthAdvanced,
+    ).count { it }
+    val shealthCompat = state.hookCompat.packageSummary(PackageNames.SHEALTH)
+    val shmCompat = state.hookCompat.packageSummary(PackageNames.SHM)
+    val healthSubtitle = buildString {
+        append(PackageNames.SHEALTH)
+        shealthCompat?.versionName?.takeIf { shealthCompat.installed }?.let { append(" v$it") }
+        append(" / ")
+        append(PackageNames.SHM)
+        shmCompat?.versionName?.takeIf { shmCompat.installed }?.let { append(" v$it") }
+    }
+    val healthAlertCount = (shealthCompat?.autoDisabledCount ?: 0) + (shmCompat?.autoDisabledCount ?: 0)
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Column {
-            val shealthCompat = state.hookCompat.packageSummary(PackageNames.SHEALTH)
-            val shmCompat = state.hookCompat.packageSummary(PackageNames.SHM)
-            val healthSubtitle = buildString {
-                append(PackageNames.SHEALTH)
-                shealthCompat?.versionName?.takeIf { shealthCompat.installed }?.let { append(" v$it") }
-                append(" / ")
-                append(PackageNames.SHM)
-                shmCompat?.versionName?.takeIf { shmCompat.installed }?.let { append(" v$it") }
-            }
-            val healthAlertCount = (shealthCompat?.autoDisabledCount ?: 0) + (shmCompat?.autoDisabledCount ?: 0)
             SectionHeader(
                 title = "三星健康与健康监测器",
                 subtitle = healthSubtitle,
@@ -246,88 +260,104 @@ fun UnlockSuiteSection(
                     },
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            InlineCallout(
-                text = "ECG / 血压属于医疗参考功能，在未获地区监管批准时使用存在合规与准确性风险。",
-                tone = CalloutTone.INFO,
-                icon = MiuixIcons.Info,
-            )
-        }
-
-        // Group 3: Samsung Pay Gear / Smart Card
-        Column {
-            val spayCompat = state.hookCompat.packageSummary(PackageNames.SPAY_GEAR)
-            val spaySubtitle = buildString {
-                append(PackageNames.SPAY_GEAR)
-                spayCompat?.versionName?.takeIf { spayCompat.installed }?.let { append(" v$it") }
-            }
-            val spayAlertPill = spayCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
-                compatStatePillColors(it)
-            }
-            SectionHeader(
-                title = "三星智能卡 (Samsung Pay Gear)",
-                subtitle = spaySubtitle,
-                badgeText = spayAlertPill?.label ?: "$spayCount/2",
-                badgeContentColor = spayAlertPill?.fg ?: if (spayCount > 0) colors.primary else colors.inkTertiary,
-                badgeContainerColor = spayAlertPill?.bg ?: if (spayCount > 0) colors.primaryContainer else colors.well,
-            )
-            Spacer(Modifier.height(4.dp))
-            SurfaceCard {
-                CompatAwareSwitchPreference(
-                    title = "去除智能卡更新检测",
-                    summary = "跳过启动与开通时的强制版本检测，避免旧版卡在网络错误",
-                    checked = config.spayUpdateCheckDisabled,
-                    hookCompat = state.hookCompat,
-                    configSwitchKey = SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED,
-                    onInspectPackage = onInspectCompatPackage,
-                    onCheckedChange = { v ->
-                        onAction(AppUiAction.UpdateConfig { it.copy(spayUpdateCheckDisabled = v) })
-                    },
-                )
-                CardDivider()
-                CompatAwareSwitchPreference(
-                    title = "修复智能卡账号登录与令牌刷新",
-                    summary = "修复非三星手机国行认证域名缺失，以及已缓存账号时无回调导致的转圈问题",
-                    checked = config.spaySkipAccountCheck,
-                    hookCompat = state.hookCompat,
-                    configSwitchKey = SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK,
-                    onInspectPackage = onInspectCompatPackage,
-                    onCheckedChange = { v ->
-                        onAction(AppUiAction.UpdateConfig { it.copy(spaySkipAccountCheck = v) })
-                    },
-                )
-                CardDivider()
-                BridgeActionRow(
-                    title = "初始化智能卡数据库（修复 5.x 闪退）",
-                    summary = if (rootOk) {
-                        "补建缺失的 inbox_message 表，保留现有卡片与账号（Root）"
-                    } else {
-                        "需要 Root 权限"
-                    },
-                    enabled = canRoot,
-                    onClick = { showRepairConfirm = true },
-                )
-            }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "所有功能解锁开关会在对应目标应用下次启动时生效；厂商伪装需重启手表插件。",
+                text = "开关修改后将在对应目标应用下次启动时生效。",
                 style = type.caption,
                 color = colors.inkTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
 
-        // Group 4: Watch Companion Ecosystem Tools
-        CompanionToolsSection(
-            state = state,
-            onAction = onAction,
-            onInspectCompatPackage = onInspectCompatPackage,
+        InlineCallout(
+            text = "ECG / 血压属于医疗参考功能，在未获地区监管批准时使用存在合规与准确性风险。",
+            tone = CalloutTone.INFO,
+            icon = MiuixIcons.Info,
         )
+    }
+}
 
-        // Group 5: DirtyFrag Watch Plugin (Wear OS Data Layer link)
-        WatchPluginCard(
-            state = state,
-            onAction = onAction,
+/**
+ * Secondary page content for Samsung Pay / Smart Card (Gear) unlocks & database repair.
+ */
+@Composable
+fun SpayUnlockSection(
+    state: AppUiState,
+    onAction: (AppUiAction) -> Unit,
+    modifier: Modifier = Modifier,
+    onInspectCompatPackage: (String) -> Unit = {},
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val config = state.config
+    val rootOk = state.isRootGranted
+    val canRoot = state.canRunRoot
+    var showRepairConfirm by remember { mutableStateOf(false) }
+
+    val spayCount = listOf(
+        config.spayUpdateCheckDisabled,
+        config.spaySkipAccountCheck,
+    ).count { it }
+    val spayCompat = state.hookCompat.packageSummary(PackageNames.SPAY_GEAR)
+    val spaySubtitle = buildString {
+        append(PackageNames.SPAY_GEAR)
+        spayCompat?.versionName?.takeIf { spayCompat.installed }?.let { append(" v$it") }
+    }
+    val spayAlertPill = spayCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
+        compatStatePillColors(it)
+    }
+
+    Column(modifier = modifier) {
+        SectionHeader(
+            title = "三星智能卡 (Samsung Pay Gear)",
+            subtitle = spaySubtitle,
+            badgeText = spayAlertPill?.label ?: "$spayCount/2",
+            badgeContentColor = spayAlertPill?.fg ?: if (spayCount > 0) colors.primary else colors.inkTertiary,
+            badgeContainerColor = spayAlertPill?.bg ?: if (spayCount > 0) colors.primaryContainer else colors.well,
+        )
+        Spacer(Modifier.height(4.dp))
+        SurfaceCard {
+            CompatAwareSwitchPreference(
+                title = "去除智能卡更新检测",
+                summary = "跳过启动与开通时的强制版本检测，避免旧版卡在网络错误",
+                checked = config.spayUpdateCheckDisabled,
+                hookCompat = state.hookCompat,
+                configSwitchKey = SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED,
+                onInspectPackage = onInspectCompatPackage,
+                onCheckedChange = { v ->
+                    onAction(AppUiAction.UpdateConfig { it.copy(spayUpdateCheckDisabled = v) })
+                },
+            )
+            CardDivider()
+            CompatAwareSwitchPreference(
+                title = "修复智能卡账号登录与令牌刷新",
+                summary = "修复非三星手机国行认证域名缺失，以及已缓存账号时无回调导致的转圈问题",
+                checked = config.spaySkipAccountCheck,
+                hookCompat = state.hookCompat,
+                configSwitchKey = SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK,
+                onInspectPackage = onInspectCompatPackage,
+                onCheckedChange = { v ->
+                    onAction(AppUiAction.UpdateConfig { it.copy(spaySkipAccountCheck = v) })
+                },
+            )
+            CardDivider()
+            BridgeActionRow(
+                title = "初始化智能卡数据库（修复 5.x 闪退）",
+                summary = if (rootOk) {
+                    "补建缺失的 inbox_message 表，保留现有卡片与账号（Root）"
+                } else {
+                    "需要 Root 权限"
+                },
+                enabled = canRoot,
+                onClick = { showRepairConfirm = true },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "功能解锁开关会在三星智能卡下次启动时生效。",
+            style = type.caption,
+            color = colors.inkTertiary,
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
 
