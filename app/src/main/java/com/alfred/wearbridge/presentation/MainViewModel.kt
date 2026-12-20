@@ -19,6 +19,8 @@ import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.apk.WatchApkStageResult
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -75,6 +77,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val wearingMuteController = container.wearingMuteController
     private val wifiSyncRepository = container.wifiSyncRepository
     private val watchApkRepository = container.watchApkRepository
+    private val watchPluginRepository = container.watchPluginRepository
     private val environmentRepository = container.environmentRepository
     private val healthBridgeRepository = container.healthBridgeRepository
     private val healthSyncScheduler = container.healthSyncScheduler
@@ -128,6 +131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val watchTelemetry: WatchTelemetryState,
         val wifiSync: WifiSyncUiState,
         val watchApkInstall: WatchApkInstallUiState,
+        val watchPlugin: WatchPluginUiState,
     )
 
     private val persistedFlow = combine(
@@ -175,11 +179,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         wifiSyncRepository.status,
         _wifiSyncing,
         watchApkFlow,
-    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall ->
+        watchPluginRepository.state,
+    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall, watchPlugin ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
             watchApkInstall = watchApkInstall,
+            watchPlugin = watchPlugin,
         )
     }
 
@@ -201,6 +207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             healthBridge = ephemeral.healthBridge,
             keepAlive = keepAlive,
             watchTelemetry = companion.watchTelemetry,
+            watchPlugin = companion.watchPlugin,
             wifiSync = companion.wifiSync,
             watchApkInstall = companion.watchApkInstall,
             update = ephemeral.update,
@@ -220,6 +227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             healthBridge = _healthBridge.value,
             keepAlive = _keepAlive.value,
             watchTelemetry = watchTelemetryStore.state.value,
+            watchPlugin = watchPluginRepository.state.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
             watchApkInstall = watchApkRepository.status.value.toUiState(
                 transferMode = watchApkRepository.currentTransferMode(),
@@ -456,6 +464,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 emitMessage(
                     if (action.sleeping) "已发送模拟睡眠信号（备用链路）" else "已发送模拟醒来信号（备用链路）",
                 )
+            }
+
+            AppUiAction.RefreshWatchPlugin -> watchPluginRepository.refreshConnection()
+            is AppUiAction.RunWatchPluginCommand -> {
+                val error = watchPluginRepository.sendCommand(action.command)
+                if (error != null) emitMessage(error, isError = true)
             }
 
             AppUiAction.ClearEventLogs -> {

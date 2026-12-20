@@ -84,4 +84,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    // Wear OS Data Layer link to the DirtyFrag watch plugin (same applicationId).
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

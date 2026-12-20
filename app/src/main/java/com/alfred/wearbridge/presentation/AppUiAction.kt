@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
 import com.alfred.wearbridge.data.update.UpdateChannel
 
@@ -83,6 +84,10 @@ sealed interface AppUiAction {
     // Debug, telemetry, clipboard & dialogs
     data object SyncAlarmsNow : AppUiAction
     data class SimulateWatchSleep(val sleeping: Boolean) : AppUiAction
+    // DirtyFrag watch plugin (Wear OS Data Layer) actions
+    data object RefreshWatchPlugin : AppUiAction
+    data class RunWatchPluginCommand(val command: WatchPluginCommand) : AppUiAction
+
     data object ClearEventLogs : AppUiAction
     data object ClearSyncStats : AppUiAction
     data class CopyText(val label: String, val text: String) : AppUiAction

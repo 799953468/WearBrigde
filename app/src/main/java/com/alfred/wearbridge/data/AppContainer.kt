@@ -28,6 +28,7 @@ import com.alfred.wearbridge.data.telemetry.WatchTelemetryStore
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInstaller
 import com.alfred.wearbridge.data.update.UpdateRepository
+import com.alfred.wearbridge.data.watchlink.WatchPluginRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 
 /**
@@ -91,6 +92,10 @@ class AppContainer(
         eventLogStore = eventLogStore,
     )
     val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
+    val watchPluginRepository: WatchPluginRepository = WatchPluginRepository(
+        context = appContext,
+        eventLogStore = eventLogStore,
+    )
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
     val updateDownloader: UpdateDownloader = UpdateDownloader(appContext)
     val updateInstaller: UpdateInstaller = UpdateInstaller(appContext)

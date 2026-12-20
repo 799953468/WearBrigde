@@ -84,5 +84,11 @@ fun CompanionToolsSection(
                 },
             )
         }
+
+        // 4. DirtyFrag watch plugin (Wear OS Data Layer link)
+        WatchPluginCard(
+            state = state,
+            onAction = onAction,
+        )
     }
 }
