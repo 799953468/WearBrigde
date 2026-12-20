@@ -5,11 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.Build
+import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
+import com.alfred.wearbridge.data.compat.AndroidTargetPackageCatalog
+import com.alfred.wearbridge.data.compat.ApkScannerEngine
+import com.alfred.wearbridge.data.compat.CompatRemoteStore
+import com.alfred.wearbridge.data.compat.CompatRepository
+import com.alfred.wearbridge.data.compat.CompatScanOrchestrator
+import com.alfred.wearbridge.data.compat.CompatScanScheduler
+import com.alfred.wearbridge.data.compat.DefaultApkAccessProvider
+import com.alfred.wearbridge.data.compat.DexKitQueryEngine
+import com.alfred.wearbridge.data.compat.PackageChangeReceiver
 import com.alfred.wearbridge.data.config.ConfigRepository
+import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
@@ -29,6 +42,9 @@ import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInstaller
 import com.alfred.wearbridge.data.update.UpdateRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+import java.io.File
 
 /**
  * Lightweight manual dependency container owned by `WearBridgeApp`.
@@ -61,6 +77,36 @@ class AppContainer(
     val cameraBridgeController: CameraBridgeController = CameraBridgeController(appContext, shell)
     val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(appContext, shell)
     val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
+    val targetPackageCatalog: AndroidTargetPackageCatalog = AndroidTargetPackageCatalog(appContext)
+    val compatRemoteStore: CompatRemoteStore = CompatRemoteStore.create(appContext)
+    val compatRepository: CompatRepository = CompatRepository(
+        remoteStore = compatRemoteStore,
+        packageCatalog = targetPackageCatalog,
+        registryProvider = { WearBridgeHookCatalog.registry },
+        configProvider = { configRepository.currentSyncConfig() },
+    )
+    private val compatApkAccessProvider: DefaultApkAccessProvider = DefaultApkAccessProvider(
+        stagingRootDir = File(appContext.cacheDir, "compat_scan"),
+        appUid = appContext.applicationInfo.uid,
+        shell = shell,
+    )
+    private val compatScannerEngine: ApkScannerEngine = ApkScannerEngine(
+        registry = WearBridgeHookCatalog.registry,
+        dexQueryEngine = DexKitQueryEngine(),
+        apkAccessProvider = compatApkAccessProvider,
+        moduleVersionCode = BuildConfig.VERSION_CODE,
+        androidSdkInt = Build.VERSION.SDK_INT,
+    )
+    val compatScanScheduler: CompatScanScheduler = CompatScanScheduler(appContext)
+    val compatScanOrchestrator: CompatScanOrchestrator = CompatScanOrchestrator(
+        repository = compatRepository,
+        scannerEngine = compatScannerEngine,
+        packageCatalog = targetPackageCatalog,
+        apkAccessProvider = compatApkAccessProvider,
+        moduleVersionCode = BuildConfig.VERSION_CODE,
+        androidSdkInt = Build.VERSION.SDK_INT,
+        registryProvider = { WearBridgeHookCatalog.registry },
+    )
     val bridgeEventProcessor: BridgeEventProcessor = BridgeEventProcessor(
         configRepository = configRepository,
         syncStatusStore = syncStatusStore,
@@ -74,6 +120,9 @@ class AppContainer(
         watchApkRepository = watchApkRepository,
         cameraBridgeController = cameraBridgeController,
         voiceRecorderBridge = voiceRecorderBridge,
+        compatRepository = compatRepository,
+        compatScanOrchestrator = compatScanOrchestrator,
+        compatScanScheduler = compatScanScheduler,
     )
     val environmentRepository: EnvironmentRepository = EnvironmentRepository(
         context = appContext,
@@ -112,7 +161,23 @@ class AppContainer(
             ) {
                 wearingMuteController.forceRestoreIfMuted()
             }
+            compatRepository.refreshState(SyncConfig.from(prefs))
         }
+
+    private val packageChangeReceiver = PackageChangeReceiver(
+        onScanPackage = { pkg -> compatScanOrchestrator.launchScanPackage(pkg, force = false) },
+        onRemovePackage = { pkg -> compatRepository.recordPackageRemoved(pkg) },
+    )
+
+    private val compatServiceObserver = object : XposedServiceHelper.OnServiceListener {
+        override fun onServiceBind(service: XposedService) {
+            compatScanOrchestrator.onXposedServiceBound(service)
+        }
+
+        override fun onServiceDied(service: XposedService) {
+            compatScanOrchestrator.onXposedServiceDied()
+        }
+    }
 
     init {
         try {
@@ -124,9 +189,20 @@ class AppContainer(
         } catch (_: Throwable) {
         }
         try {
+            appContext.registerReceiver(
+                packageChangeReceiver,
+                PackageChangeReceiver.intentFilter(),
+                Context.RECEIVER_EXPORTED,
+            )
+        } catch (_: Throwable) {
+        }
+        try {
             SyncConfig.sharedPrefs(appContext)
                 .registerOnSharedPreferenceChangeListener(wearingMuteConfigListener)
         } catch (_: Throwable) {
         }
+        RemoteConfigPublisher.addServiceObserver(compatServiceObserver)
+        compatScanScheduler.ensurePeriodicSweep()
+        compatScanOrchestrator.launchStaleSweep(force = false)
     }
 }

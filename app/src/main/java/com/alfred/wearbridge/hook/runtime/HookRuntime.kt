@@ -1,7 +1,9 @@
 package com.alfred.wearbridge.hook.runtime
 
 import android.content.SharedPreferences
+import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.alfred.wearbridge.core.compat.CompatIndexKeys
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import io.github.libxposed.api.XposedInterface
@@ -27,8 +29,37 @@ internal object HookRuntime {
 
     fun hook(origin: Executable): XposedInterface.HookBuilder = requireModule().hook(origin)
 
+    /**
+     * Builds a hook with explicit `ExceptionMode.DEFAULT` (never `PROTECTIVE`) so host exceptions
+     * thrown inside `chain.proceed()` propagate untouched to host callers while managed hook
+     * wrappers isolate WearBridge-side faults.
+     */
+    fun hook(
+        origin: Executable,
+        id: String?,
+        priority: Int = XposedInterface.PRIORITY_DEFAULT,
+    ): XposedInterface.HookBuilder = requireModule().hook(origin)
+        .setPriority(priority)
+        .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+        .apply {
+            if (!id.isNullOrBlank()) {
+                setId(id)
+            }
+        }
+
     fun remotePreferences(): SharedPreferences =
         requireModule().getRemotePreferences(SyncConfig.PREFS_NAME)
+
+    fun remotePreferencesOrNull(group: String): SharedPreferences? = runOrNull {
+        module?.getRemotePreferences(group)
+    }
+
+    fun compatIndexPrefs(): SharedPreferences? =
+        remotePreferencesOrNull(CompatIndexKeys.PREFS_NAME)
+
+    fun openRemoteFileOrNull(name: String): ParcelFileDescriptor? = runOrNull {
+        module?.openRemoteFile(name)
+    }
 
     /** Invokes the unhooked original implementation of [method]. */
     fun invokeOriginal(method: Method, receiver: Any?, vararg args: Any?): Any? =
@@ -38,7 +69,11 @@ internal object HookRuntime {
 
     fun log(msg: String) {
         val m = module
-        if (m != null) m.log(Log.INFO, PackageNames.LOG_TAG, msg) else Log.i(PackageNames.LOG_TAG, msg)
+        if (m != null) {
+            m.log(Log.INFO, PackageNames.LOG_TAG, msg)
+        } else {
+            ignoreErrors { Log.i(PackageNames.LOG_TAG, msg) }
+        }
     }
 
     fun logError(msg: String, t: Throwable? = null) {
@@ -46,7 +81,7 @@ internal object HookRuntime {
         if (m != null) {
             m.log(Log.ERROR, PackageNames.LOG_TAG, msg, t)
         } else {
-            Log.e(PackageNames.LOG_TAG, msg, t)
+            ignoreErrors { Log.e(PackageNames.LOG_TAG, msg, t) }
         }
     }
 

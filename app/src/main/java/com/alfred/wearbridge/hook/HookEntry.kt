@@ -1,8 +1,14 @@
 package com.alfred.wearbridge.hook
 
 import android.app.Application
+import android.os.Build
+import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.ModuleStatus
+import com.alfred.wearbridge.core.compat.ApkFingerprintCalculator
+import com.alfred.wearbridge.core.compat.CompatIndexKeys
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.compat.HookOrchestrator
 import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
 import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
 import com.alfred.wearbridge.hook.apk.WatchApkInstallHook
@@ -22,6 +28,7 @@ import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
+import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import com.alfred.wearbridge.hook.telemetry.WatchTelemetryHook
 import com.alfred.wearbridge.hook.unlock.SHealthRegionHook
@@ -48,13 +55,36 @@ class HookEntry : XposedModule() {
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
+        // Explicit self-hook bypass: ModuleStatus must NEVER depend on compat scan state.
+        if (param.packageName == PackageNames.MODULE) {
+            hookSelf(
+                HookTarget(
+                    packageName = param.packageName,
+                    processName = HookRuntime.processName,
+                    classLoader = param.classLoader,
+                    applicationInfo = param.applicationInfo,
+                    isFirstPackage = param.isFirstPackage,
+                ),
+            )
+            return
+        }
+
+        val fastKey = computeFastKey(param)
         val target = HookTarget(
             packageName = param.packageName,
             processName = HookRuntime.processName,
             classLoader = param.classLoader,
+            applicationInfo = param.applicationInfo,
+            fastKey = fastKey,
+            isFirstPackage = param.isFirstPackage,
         )
+
+        // Dispatch migrated declarative hook units (no-op in Phase 1 while catalog is empty).
+        safely("hook orchestrator ${param.packageName}") {
+            HookOrchestrator.shared.onPackageReady(target)
+        }
+
         when (param.packageName) {
-            PackageNames.MODULE -> hookSelf(target)
             PackageNames.PLUGIN,
             PackageNames.PLUGIN_WATCH7,
             PackageNames.WATER_PLUGIN,
@@ -98,6 +128,20 @@ class HookEntry : XposedModule() {
         }
     }
 
+    private fun computeFastKey(param: PackageReadyParam): String = runOrNull {
+        val appInfo = param.applicationInfo
+        val sourceDir = appInfo.sourceDir ?: return@runOrNull ""
+        ApkFingerprintCalculator.computeFastKeyFromPaths(
+            packageName = param.packageName,
+            sourceDir = sourceDir,
+            splitSourceDirs = appInfo.splitSourceDirs?.toList(),
+            moduleVersionCode = BuildConfig.VERSION_CODE,
+            scanSchemaVersion = CompatIndexKeys.SCHEMA_VERSION,
+            specRevision = WearBridgeHookCatalog.specRevision,
+            androidSdkInt = Build.VERSION.SDK_INT,
+        )
+    }.orEmpty()
+
     /** Self-hooks ModuleStatus when the companion app itself is ticked in LSPosed scope. */
     private fun hookSelf(target: HookTarget) = safely("hook self") {
         val cls = Reflect.loadClass(ModuleStatus::class.java.name, target.classLoader)
@@ -114,6 +158,7 @@ class HookEntry : XposedModule() {
             if (done.compareAndSet(false, true)) {
                 (chain.thisObject as? Application)?.let { app ->
                     HookLog.i("loaded in ${target.processName}")
+                    HookOrchestrator.shared.attachContext(app)
                     safely("install ${target.packageName}") { install(app) }
                 }
             }

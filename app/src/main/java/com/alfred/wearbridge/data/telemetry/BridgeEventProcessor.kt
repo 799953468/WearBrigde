@@ -2,6 +2,8 @@ package com.alfred.wearbridge.data.telemetry
 
 import android.content.Context
 import android.content.Intent
+import android.os.Process
+import android.util.Log
 import android.widget.Toast
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransport
@@ -9,6 +11,7 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.AutomationActions
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.contract.TriState
@@ -23,6 +26,13 @@ import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
+import com.alfred.wearbridge.data.compat.CompatReportValidator
+import com.alfred.wearbridge.data.compat.CompatRepository
+import com.alfred.wearbridge.data.compat.CompatScanOrchestrator
+import com.alfred.wearbridge.data.compat.CompatScanScheduler
+import com.alfred.wearbridge.data.compat.IncomingCompatReport
+import com.alfred.wearbridge.data.compat.TargetPackageLabels
+import com.alfred.wearbridge.data.compat.ValidatedCompatReport
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
@@ -45,6 +55,9 @@ class BridgeEventProcessor(
     private val watchApkRepository: WatchApkRepository? = null,
     private val cameraBridgeController: CameraBridgeController? = null,
     private val voiceRecorderBridge: VoiceRecorderBridge? = null,
+    private val compatRepository: CompatRepository? = null,
+    private val compatScanOrchestrator: CompatScanOrchestrator? = null,
+    private val compatScanScheduler: CompatScanScheduler? = null,
 ) {
 
     fun onReceive(context: Context, intent: Intent) {
@@ -71,6 +84,67 @@ class BridgeEventProcessor(
         if (!config.miHealthSync || !config.healthAutoSync) return
         val dumpedAt = intent.getStringExtra(HealthBridgeContract.EXTRA_DUMPED_AT)
         healthSyncScheduler?.scheduleHandoff(dumpedAt)
+    }
+
+    /**
+     * Validates and processes an explicit `ACTION_HOOK_COMPAT_REPORT` broadcast from a hooked
+     * process (install summary, runtime circuit-breaker fault, or cold-boot cache miss).
+     */
+    fun onHookCompatReport(context: Context, incoming: IncomingCompatReport) {
+        val pm = context.applicationContext.packageManager
+        val validated = CompatReportValidator.validate(
+            incoming = incoming,
+            selfUid = Process.myUid(),
+            resolvePackageUid = { pkg ->
+                try {
+                    pm.getPackageUid(pkg, 0)
+                } catch (_: Throwable) {
+                    null
+                }
+            },
+            resolveCurrentFastKey = { pkg ->
+                compatScanOrchestrator?.computeCurrentFastKey(pkg)
+            },
+        )
+
+        when (validated) {
+            is ValidatedCompatReport.Rejected -> {
+                Log.w(PackageNames.LOG_TAG, "Rejected compat report: ${validated.reason}")
+            }
+
+            is ValidatedCompatReport.InstallSummary -> {
+                compatRepository?.recordInstallSummary(
+                    packageName = validated.packageName,
+                    processName = validated.processName,
+                    fastKey = validated.fastKey,
+                    timestampMs = validated.timestampMs,
+                    payload = validated.payload,
+                )
+            }
+
+            is ValidatedCompatReport.RuntimeFault -> {
+                compatRepository?.recordRuntimeFault(
+                    packageName = validated.packageName,
+                    processName = validated.processName,
+                    fastKey = validated.fastKey,
+                    timestampMs = validated.timestampMs,
+                    payload = validated.payload,
+                )
+                if (validated.payload.tripped && configRepository.currentSyncConfig().reportEvents) {
+                    val pkgLabel = TargetPackageLabels.displayName(validated.packageName)
+                    eventLogStore.add(
+                        message = "$pkgLabel Hook 单元 ${validated.payload.unitId} 运行异常已自动熔断（${validated.payload.errorClass.substringAfterLast('.')}）",
+                        direction = SyncDirection.SYSTEM,
+                        time = validated.timestampMs,
+                    )
+                }
+            }
+
+            is ValidatedCompatReport.CacheMiss -> {
+                compatScanScheduler?.schedulePackageScan(validated.packageName, force = false)
+                    ?: compatScanOrchestrator?.launchScanPackage(validated.packageName, force = false)
+            }
+        }
     }
 
     /** Re-evaluates wearing-state notification auto-mute when phone screen turns on or off. */

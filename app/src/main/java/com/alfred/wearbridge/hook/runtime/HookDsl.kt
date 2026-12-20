@@ -86,13 +86,30 @@ internal object HookDsl {
         logLabel: String,
         onReceive: (Context?, Intent?) -> Unit,
     ) {
+        registerExportedReceiverHandle(context, action, logLabel, onReceive)
+    }
+
+    /**
+     * Registers a dynamically exported receiver and returns the [BroadcastReceiver] handle so
+     * managed hook units can unregister it cleanly upon circuit-breaker rollback.
+     */
+    fun registerExportedReceiverHandle(
+        context: Context,
+        action: String,
+        logLabel: String,
+        onReceive: (Context?, Intent?) -> Unit,
+    ): BroadcastReceiver? {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 onReceive(ctx, intent)
             }
         }
-        safely("register $logLabel receiver") {
+        return try {
             context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_EXPORTED)
+            receiver
+        } catch (t: Throwable) {
+            HookLog.e("register $logLabel receiver failed", t)
+            null
         }
     }
 }

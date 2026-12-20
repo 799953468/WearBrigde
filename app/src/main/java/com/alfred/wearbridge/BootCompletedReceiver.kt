@@ -25,5 +25,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
         if (keepAliveConfig.enabled && keepAliveConfig.applyOnBoot) {
             container.keepAliveScheduler.scheduleBootApply()
         }
+
+        // Reconcile APK compatibility scan caches after device boot or WearBridge module update.
+        container.compatScanScheduler.ensurePeriodicSweep()
+        container.compatScanScheduler.scheduleStaleScan(force = false)
     }
 }

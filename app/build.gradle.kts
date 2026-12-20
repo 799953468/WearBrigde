@@ -31,6 +31,9 @@ android {
             ?.takeIf { it.isNotEmpty() }
         versionCode = overrideVersionCode ?: 11
         versionName = overrideVersionName ?: "0.9.0"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // Optional release signing, read from environment variables (used by GitHub Actions).
@@ -75,6 +78,8 @@ dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
     // Module-app side of the framework service: publishes the switches as remote preferences.
     implementation("io.github.libxposed:service:102.0.0")
+    // Companion-only static DEX scanner (never loaded inside hooked target processes).
+    implementation("org.luckypray:dexkit:2.0.2")
 
     testImplementation("junit:junit:4.13.2")
 

@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.compat.IncomingCompatReport
 import java.util.concurrent.Executors
 
 /**
@@ -17,6 +19,23 @@ class BridgeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val processor = WearBridgeApp.from(context).bridgeEventProcessor
         when (intent.action) {
+            BridgeActions.HOOK_COMPAT_REPORT -> {
+                // Capture Android 14+ broadcast sender identity synchronously BEFORE goAsync().
+                val incoming = IncomingCompatReport(
+                    reportTypeRaw = intent.getStringExtra(BridgeActions.EXTRA_COMPAT_REPORT_TYPE),
+                    packageName = intent.getStringExtra(BridgeActions.EXTRA_COMPAT_PACKAGE_NAME),
+                    processName = intent.getStringExtra(BridgeActions.EXTRA_COMPAT_PROCESS_NAME),
+                    fastKey = intent.getStringExtra(BridgeActions.EXTRA_COMPAT_FAST_KEY),
+                    versionCode = intent.getLongExtra(BridgeActions.EXTRA_COMPAT_VERSION_CODE, -1L),
+                    timestampMs = intent.getLongExtra(BridgeActions.EXTRA_COMPAT_TIMESTAMP_MS, 0L),
+                    payloadJson = intent.getStringExtra(BridgeActions.EXTRA_COMPAT_PAYLOAD_JSON),
+                    sentFromUid = sentFromUid,
+                    sentFromPackage = sentFromPackage,
+                )
+                runAsync {
+                    processor.onHookCompatReport(context, incoming)
+                }
+            }
             HealthBridgeContract.ACTION_HEALTH_DUMP_READY -> processor.onHealthDumpReady(intent)
             MediaBridgeContract.ACTION_CAMERA_COMMAND -> runAsync {
                 processor.onCameraCommand(intent)

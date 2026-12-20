@@ -7,6 +7,7 @@ import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.config.SyncConfig
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -18,6 +19,8 @@ object RemoteConfigPublisher {
     private const val TAG = "RemoteConfigPublisher"
 
     private val started = AtomicBoolean(false)
+
+    private val observers = CopyOnWriteArrayList<XposedServiceHelper.OnServiceListener>()
 
     @Volatile
     private var service: XposedService? = null
@@ -43,6 +46,13 @@ object RemoteConfigPublisher {
                 ModuleStatus.updateFromService(true, bound.apiVersion)
                 Log.i(TAG, "framework service bound, api=${bound.apiVersion}")
                 schedulePush()
+                for (observer in observers) {
+                    try {
+                        observer.onServiceBind(bound)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "service observer onServiceBind failed", t)
+                    }
+                }
             }
 
             override fun onServiceDied(dead: XposedService) {
@@ -50,6 +60,13 @@ object RemoteConfigPublisher {
                     service = null
                     ModuleStatus.updateFromService(false, 0)
                     Log.i(TAG, "framework service died")
+                    for (observer in observers) {
+                        try {
+                            observer.onServiceDied(dead)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "service observer onServiceDied failed", t)
+                        }
+                    }
                 }
             }
         })
@@ -58,6 +75,26 @@ object RemoteConfigPublisher {
 
     fun pushNow() {
         schedulePush()
+    }
+
+    /** Returns the currently bound [XposedService], if active. */
+    fun currentService(): XposedService? = service
+
+    /**
+     * Registers an additional [XposedServiceHelper.OnServiceListener] without overwriting
+     * `XposedServiceHelper`'s single static listener slot. Replays `onServiceBind` immediately
+     * if already bound.
+     */
+    fun addServiceObserver(observer: XposedServiceHelper.OnServiceListener) {
+        observers.addIfAbsent(observer)
+        val current = service
+        if (current != null) {
+            try {
+                observer.onServiceBind(current)
+            } catch (t: Throwable) {
+                Log.w(TAG, "service observer replay onServiceBind failed", t)
+            }
+        }
     }
 
     private fun schedulePush() {
