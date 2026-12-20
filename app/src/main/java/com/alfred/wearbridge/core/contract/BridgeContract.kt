@@ -35,6 +35,9 @@ object BridgeActions {
     /** Companion app / watch plugin -> `com.android.bluetooth` hook broadcast to announce watch battery. */
     const val BLUETOOTH_BATTERY_PUBLISH = "${PackageNames.MODULE}.ACTION_BLUETOOTH_BATTERY_PUBLISH"
 
+    /** Hooked process -> companion app broadcast reporting install summary, runtime faults, or cache miss. */
+    const val HOOK_COMPAT_REPORT = "${PackageNames.MODULE}.ACTION_HOOK_COMPAT_REPORT"
+
     const val EXTRA_SLEEPING = "sleeping"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_TIME = "time"
@@ -82,6 +85,15 @@ object BridgeActions {
     const val EXTRA_APK_STAGE = "apk_stage"
     const val EXTRA_APK_TRANSPORT = "apk_transport"
     const val EXTRA_APK_SUCCESS = "apk_success"
+
+    // Hook compatibility & scanner telemetry uplink extras (ACTION_HOOK_COMPAT_REPORT).
+    const val EXTRA_COMPAT_REPORT_TYPE = "extra_report_type"
+    const val EXTRA_COMPAT_PACKAGE_NAME = "extra_package_name"
+    const val EXTRA_COMPAT_PROCESS_NAME = "extra_process_name"
+    const val EXTRA_COMPAT_FAST_KEY = "extra_fast_key"
+    const val EXTRA_COMPAT_VERSION_CODE = "extra_version_code"
+    const val EXTRA_COMPAT_TIMESTAMP_MS = "extra_timestamp_ms"
+    const val EXTRA_COMPAT_PAYLOAD_JSON = "extra_payload_json"
 }
 
 /**

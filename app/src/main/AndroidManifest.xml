@@ -16,6 +16,7 @@
         <package android:name="com.samsung.android.app.watchmanager" />
         <package android:name="com.samsung.accessory" />
         <package android:name="com.samsung.android.samsungpay.gear" />
+        <package android:name="com.samsung.android.shealthmonitor" />
         <package android:name="com.sec.android.app.shealth" />
         <package android:name="com.mi.health" />
         <package android:name="com.android.deskclock" />
@@ -64,6 +65,7 @@
                 <action android:name="com.alfred.wearbridge.action.CAMERA_COMMAND" />
                 <action android:name="com.alfred.wearbridge.action.CAMERA_STATE_PUSH" />
                 <action android:name="com.alfred.wearbridge.action.RECORDER_FILE_RECEIVED" />
+                <action android:name="cn.com.nameidi.wearbridge.ACTION_HOOK_COMPAT_REPORT" />
             </intent-filter>
         </receiver>
 
