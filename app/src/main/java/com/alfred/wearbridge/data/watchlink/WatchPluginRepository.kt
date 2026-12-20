@@ -612,12 +612,11 @@ class WatchPluginRepository(
         ensureWatchdog()
 
         eventLogStore?.add(
-            message = "手表插件「${command?.title ?: "任务"}」${if (result.ok) "完成" else "失败"}：" +
-                result.title.ifBlank { result.summary },
+            message = "手表插件「${command?.title ?: "任务"}」已返回结果",
             direction = SyncDirection.WATCH_TO_PHONE,
             time = now,
         )
-        logger('I', "watch plugin result cmd=${command?.wire} ok=${result.ok} title=${result.title}")
+        logger('I', "watch plugin result received cmd=${command?.wire} id=${result.id} chars=${result.text.length}")
     }
 
     private fun rejectUnverifiedPeer(reason: String) {
