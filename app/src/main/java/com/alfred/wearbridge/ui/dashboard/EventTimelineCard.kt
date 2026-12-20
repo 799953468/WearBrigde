@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui.dashboard
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.data.telemetry.EventRecord
@@ -50,7 +52,7 @@ private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val dateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
 
 /**
- * Filterable live event timeline with direction badges, monospace timestamps,
+ * Filterable live event log with direction markers, tabular monospace timestamps,
  * full-log bottom sheet expansion, and clear-records confirmation.
  */
 @Composable
@@ -85,7 +87,7 @@ fun EventTimelineCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "联动事件时间线",
+                text = "联动事件日志",
                 style = type.cardTitle,
                 color = colors.inkPrimary,
             )
@@ -101,31 +103,37 @@ fun EventTimelineCard(
 
         Spacer(Modifier.height(10.dp))
 
-        // Direction filter capsules
+        // Crisp rectangular direction filter strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             EventFilter.entries.forEach { option ->
                 val selected = filter == option
-                val chipColor = colors.primary
                 Box(
                     modifier = Modifier
-                        .clip(WearBridgeTokens.PillShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(
                             if (selected) {
-                                chipColor.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+                                colors.primary.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
                             } else {
                                 colors.well
                             },
                         )
+                        .border(
+                            width = if (selected) 1.dp else WearBridgeTokens.HairlineBorder,
+                            color = if (selected) colors.primary else colors.cardBorder,
+                            shape = WearBridgeTokens.ChipShape,
+                        )
                         .clickable { filter = option }
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = option.label,
-                        style = type.chip,
-                        color = if (selected) chipColor else colors.inkSecondary,
+                        style = type.chip.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (selected) colors.primary else colors.inkSecondary,
                     )
                 }
             }
@@ -137,9 +145,9 @@ fun EventTimelineCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(WearBridgeTokens.TileShape)
-                    .background(colors.well.copy(alpha = 0.65f))
-                    .padding(16.dp),
+                    .clip(WearBridgeTokens.ChipShape)
+                    .background(colors.well.copy(alpha = 0.72f))
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
@@ -151,7 +159,7 @@ fun EventTimelineCard(
                     text = if (reportEventsEnabled) {
                         "手表睡眠、勿扰切换或闹钟同步触发后，记录会实时出现在这里。"
                     } else {
-                        "当前已关闭「记录同步事件」，开启后可在此追踪每次联动。"
+                        "当前已关闭「记录联动事件」，开启后可在此追踪每次联动。"
                     },
                     style = type.cardSummary,
                     color = colors.inkSecondary,
@@ -182,8 +190,9 @@ fun EventTimelineCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(WearBridgeTokens.PillShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(colors.well)
+                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                         .clickable { showAllSheet = true }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
@@ -254,7 +263,7 @@ private fun EventRow(record: EventRecord) {
         Box(
             modifier = Modifier
                 .padding(top = 6.dp)
-                .size(7.dp)
+                .size(6.5.dp)
                 .background(dotColor, CircleShape),
         )
         Spacer(Modifier.width(10.dp))

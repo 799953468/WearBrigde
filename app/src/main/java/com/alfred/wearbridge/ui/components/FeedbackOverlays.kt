@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-/** Floating progress pill displayed while a Root or Health background task is running. */
+/** Floating progress status strip displayed while a Root or Health background task is running. */
 @Composable
 fun BusyBanner(
     taskTitle: String?,
@@ -64,18 +64,18 @@ fun BusyBanner(
     ) {
         Row(
             modifier = Modifier
-                .clip(WearBridgeTokens.PillShape)
-                .background(colors.card)
-                .border(WearBridgeTokens.HairlineBorder, colors.primary.copy(alpha = 0.4f), WearBridgeTokens.PillShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .clip(WearBridgeTokens.ChipShape)
+                .background(colors.cockpitSurface)
+                .border(WearBridgeTokens.HairlineBorder, colors.cockpitAccent.copy(alpha = 0.55f), WearBridgeTokens.ChipShape)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+            InfiniteProgressIndicator(modifier = Modifier.size(15.dp))
             Text(
                 text = "正在执行：${taskTitle.orEmpty()}…",
                 style = WearBridgeTheme.typography.label,
-                color = colors.inkPrimary,
+                color = colors.cockpitInkPrimary,
             )
         }
     }
@@ -101,8 +101,9 @@ fun FailureDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 260.dp)
-                .clip(WearBridgeTokens.TileShape)
+                .clip(WearBridgeTokens.ChipShape)
                 .background(colors.well)
+                .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                 .verticalScroll(rememberScrollState())
                 .padding(12.dp),
         ) {
@@ -235,8 +236,9 @@ fun ReleaseNotesSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 240.dp)
-                        .clip(WearBridgeTokens.TileShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(colors.well)
+                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp),
                 ) {
@@ -270,7 +272,7 @@ fun ReleaseNotesSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(WearBridgeTokens.TileShape)
+                                .clip(WearBridgeTokens.ChipShape)
                                 .background(colors.well)
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,15 +307,15 @@ fun ReleaseNotesSheet(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(WearBridgeTokens.PillShape)
+                                        .height(5.dp)
+                                        .clip(WearBridgeTokens.MicroBadgeShape)
                                         .background(colors.divider),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                                             .fillMaxHeight()
-                                            .clip(WearBridgeTokens.PillShape)
+                                            .clip(WearBridgeTokens.MicroBadgeShape)
                                             .background(accentColor),
                                     )
                                 }
@@ -504,7 +506,7 @@ fun ScopeInfoSheet(
             ScopeEntries.forEachIndexed { index, entry ->
                 if (index > 0) {
                     HorizontalDivider(
-                        thickness = 0.5.dp,
+                        thickness = 0.6.dp,
                         color = colors.divider,
                     )
                 }
@@ -536,7 +538,7 @@ fun ScopeInfoSheet(
                         }
                         Spacer(Modifier.height(2.dp))
                         val pkgCompat = hookCompat.packageSummary(entry.pkg)
-                        val versionSuffix = pkgCompat?.versionName?.takeIf { pkgCompat.installed }?.let { " · v$it" }.orEmpty()
+                        val versionSuffix = pkgCompat?.versionName?.takeIf { pkgCompat.installed }?.let { " v$it" }.orEmpty()
                         Text(
                             text = "${entry.pkg}$versionSuffix",
                             style = type.monoMeta,
@@ -563,7 +565,7 @@ fun ScopeInfoSheet(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = entry.role,
                             style = type.caption,

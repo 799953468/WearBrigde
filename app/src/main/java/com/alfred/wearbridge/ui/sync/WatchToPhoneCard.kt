@@ -11,13 +11,13 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private val DndLevelOptions = DndLevel.entries.map { ChoiceOption(it, it.label) }
 
@@ -30,7 +30,7 @@ private val OffDelayOptions = SyncConfig.OFF_DELAY_CHOICES.map { ms ->
     ChoiceOption(ms, label)
 }
 
-/** Watch → Phone sync rules: triggers, DND level, off-delay debounce, and restore guard. */
+/** Watch -> Phone sync rules: triggers, DND level, off-delay debounce, and restore guard. */
 @Composable
 fun WatchToPhoneCard(
     config: SyncConfig,
@@ -44,7 +44,7 @@ fun WatchToPhoneCard(
 
     Column(modifier = modifier) {
         SectionHeader(
-            title = "手表 → 手机",
+            title = "手表到手机",
             badgeText = if (active) "已启用" else "已关闭",
             badgeContentColor = if (active) colors.primary else colors.inkTertiary,
             badgeContainerColor = if (active) colors.primaryContainer else colors.well,
@@ -99,7 +99,7 @@ fun WatchToPhoneCard(
                 },
             )
             CardDivider()
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "只关闭本模块开启的勿扰",
                 summary = if (config.onlyRestoreOwn) {
                     "睡眠前已手动开启、或睡眠中被修改过的勿扰保持不变"

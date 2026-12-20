@@ -20,6 +20,7 @@ import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.compat.compatStatePillColors
 import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ConfirmDialog
@@ -33,12 +34,11 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Unlock
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * Unlock & spoof suite grouped by target host app plus watch companion tools:
  * 1. Galaxy Wearable & Watch Plugin (3 switches)
- * 2. Samsung Health & Samsung Health Monitor (4 switches: region + SHM age gate + SHealth advanced)
+ * 2. Samsung Health & Samsung Health Monitor (4 switches)
  * 3. Samsung Pay / Smart Card (Gear) (2 switches + database repair tool)
  * 4. Watch Companion Ecosystem Tools (APK Installer, Voice Recorder, Camera Controller)
  * 5. DirtyFrag Watch Plugin (Wear OS Data Layer link)
@@ -79,7 +79,6 @@ fun UnlockSuiteSection(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Overview Pillar Header Card
         PillarHeaderCard(
             title = "三星生态功能解锁",
             subtitle = "解除非三星手机在穿戴插件、健康监测与智能卡上的机型与地区限制",
@@ -119,7 +118,7 @@ fun UnlockSuiteSection(
             val pluginCompat = state.hookCompat.packageSummary(pluginPkg)
             val pluginSubtitle = buildString {
                 append(pluginPkg)
-                pluginCompat?.versionName?.takeIf { pluginCompat.installed }?.let { append(" · v$it") }
+                pluginCompat?.versionName?.takeIf { pluginCompat.installed }?.let { append(" v$it") }
             }
             val pluginCompatPill = pluginCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
                 compatStatePillColors(it)
@@ -169,7 +168,7 @@ fun UnlockSuiteSection(
                     },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "重启手表插件并拉起 Wearable",
                     summary = if (rootOk) "让厂商伪装与穿戴解锁立即生效（Root）" else "需要 Root 权限",
                     enabled = canRoot,
@@ -185,7 +184,7 @@ fun UnlockSuiteSection(
             val healthSubtitle = buildString {
                 append(PackageNames.SHEALTH)
                 shealthCompat?.versionName?.takeIf { shealthCompat.installed }?.let { append(" v$it") }
-                append(" · ")
+                append(" / ")
                 append(PackageNames.SHM)
                 shmCompat?.versionName?.takeIf { shmCompat.installed }?.let { append(" v$it") }
             }
@@ -260,7 +259,7 @@ fun UnlockSuiteSection(
             val spayCompat = state.hookCompat.packageSummary(PackageNames.SPAY_GEAR)
             val spaySubtitle = buildString {
                 append(PackageNames.SPAY_GEAR)
-                spayCompat?.versionName?.takeIf { spayCompat.installed }?.let { append(" · v$it") }
+                spayCompat?.versionName?.takeIf { spayCompat.installed }?.let { append(" v$it") }
             }
             val spayAlertPill = spayCompat?.takeIf { it.installed && it.autoDisabledCount > 0 }?.let {
                 compatStatePillColors(it)
@@ -298,7 +297,7 @@ fun UnlockSuiteSection(
                     },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "初始化智能卡数据库（修复 5.x 闪退）",
                     summary = if (rootOk) {
                         "补建缺失的 inbox_message 表，保留现有卡片与账号（Root）"

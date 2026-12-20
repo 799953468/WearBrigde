@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,14 +21,13 @@ import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.InlineCallout
+import com.alfred.wearbridge.ui.components.InstrumentSwitch
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
+import com.alfred.wearbridge.ui.components.SegmentRail
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Alarm
 import top.yukonga.miuix.kmp.icon.extended.Info
@@ -39,10 +37,9 @@ import top.yukonga.miuix.kmp.icon.extended.VolumeOff
 private val SyncTabs = listOf("勿扰与睡眠", "时钟与日历")
 
 /**
- * Device Linkage Studio ("联动") screen with Miuix [TabRowWithContour] separating
- * independent pillars:
- * - Segment 0: Bidirectional DND, Sleep, Theater Mode & Wearing Auto-Mute (Indigo)
- * - Segment 1: Xiaomi DeskClock ↔ Galaxy Watch Alarms, Timers, World Clock & Calendar (Amber)
+ * Device Linkage Studio ("联动") screen with architectural [SegmentRail]:
+ * - Segment 0: Bidirectional DND, Sleep, Theater Mode & Wearing Auto-Mute
+ * - Segment 1: Xiaomi DeskClock <-> Galaxy Watch Alarms, Timers, World Clock & Calendar
  */
 @Composable
 fun SyncRulesScreen(
@@ -55,7 +52,6 @@ fun SyncRulesScreen(
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
-    val colors = WearBridgeTheme.colors
     val segment = selectedSegment.coerceIn(0, SyncTabs.lastIndex)
 
     PageContainer(
@@ -75,17 +71,10 @@ fun SyncRulesScreen(
         }
 
         item(key = "sync_segment_bar") {
-            TabRowWithContour(
+            SegmentRail(
                 tabs = SyncTabs,
-                selectedTabIndex = segment,
-                onTabSelected = onSelectSegment,
-                modifier = Modifier.fillMaxWidth(),
-                colors = TabRowDefaults.tabRowColors(
-                    backgroundColor = colors.well,
-                    contentColor = colors.inkSecondary,
-                    selectedBackgroundColor = colors.card,
-                    selectedContentColor = colors.primary,
-                ),
+                selectedIndex = segment,
+                onSelect = onSelectSegment,
             )
         }
 
@@ -169,7 +158,7 @@ private fun DndPillarHeader(
         accentContainer = if (config.syncEnabled) colors.primaryContainer else colors.well,
         borderActive = config.syncEnabled,
         trailing = {
-            Switch(
+            InstrumentSwitch(
                 checked = config.syncEnabled,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(syncEnabled = checked) })
@@ -184,35 +173,35 @@ private fun DndPillarHeader(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 MicroBadge(
-                    text = if (config.syncEnabled) "总开关 · 运行中" else "总开关 · 已暂停",
+                    text = if (config.syncEnabled) "总开关 运行中" else "总开关 已暂停",
                     contentColor = if (config.syncEnabled) colors.primary else colors.inkTertiary,
                     containerColor = if (config.syncEnabled) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
-                    text = if (w2pOn) "手表 → 手机 · 开启" else "手表 → 手机 · 关闭",
+                    text = if (w2pOn) "表→机 开启" else "表→机 关闭",
                     contentColor = if (w2pOn) colors.primary else colors.inkTertiary,
                     containerColor = if (w2pOn) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
-                    text = if (p2wOn) "手机 → 手表 · 开启" else "手机 → 手表 · 关闭",
+                    text = if (p2wOn) "机→表 开启" else "机→表 关闭",
                     contentColor = if (p2wOn) colors.primary else colors.inkTertiary,
                     containerColor = if (p2wOn) colors.primaryContainer else colors.well,
                 )
                 MicroBadge(
-                    text = "级别 · ${config.dndLevel.label}",
+                    text = config.dndLevel.label,
                     contentColor = colors.inkSecondary,
                     containerColor = colors.well,
                 )
                 if (config.theaterModeSync) {
                     MicroBadge(
-                        text = "影院联动 · 开",
+                        text = "影院联动",
                         contentColor = colors.primary,
                         containerColor = colors.primaryContainer,
                     )
                 }
                 if (config.wearingAutoMutePhone) {
                     MicroBadge(
-                        text = "戴表静音 · 开",
+                        text = "戴表静音",
                         contentColor = colors.primary,
                         containerColor = colors.primaryContainer,
                     )
@@ -241,7 +230,7 @@ private fun ClockCalendarSegment(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         PillarHeaderCard(
             title = "时钟与日历联动",
-            subtitle = "小米时钟 ↔ 手表闹钟 / 倒计时 / 世界时钟 · 日历中国节假日增强",
+            subtitle = "小米时钟与手表闹钟、倒计时、世界时钟双向同步，及日历中国节假日增强",
             icon = MiuixIcons.Alarm,
             accentColor = if (anyActive) colors.primary else colors.inkTertiary,
             accentContainer = if (anyActive) colors.primaryContainer else colors.well,

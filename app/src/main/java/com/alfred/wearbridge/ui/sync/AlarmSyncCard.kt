@@ -11,6 +11,7 @@ import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.InlineCallout
@@ -19,7 +20,6 @@ import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * Alarm Sync card: bridges Xiaomi DeskClock (`com.android.deskclock`) with Samsung Galaxy Watch's
@@ -91,7 +91,7 @@ fun AlarmSyncCard(
                 },
             )
             CardDivider()
-            ArrowPreference(
+            BridgeActionRow(
                 title = "立即全量同步闹钟到手表",
                 summary = if (config.alarmSync) {
                     "立即读取小米时钟闹钟并推送到手表"

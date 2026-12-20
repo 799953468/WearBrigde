@@ -9,12 +9,13 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /**
- * Unified single-accent theme palette layered on top of Miuix's color scheme.
+ * Chronometer Telemetry palette layered on top of Miuix's color scheme.
  *
- * Within any active theme (Light, Dark, or Monet), all feature pillars and active
- * indicators share one cohesive [primary] hue (with [primarySoft] as a softer same-hue
- * tone for secondary chart series and directional markers). [warning] and [danger] are
- * reserved strictly for abnormal status feedback.
+ * - Light: "Silver Dial & Deep Marine" — anodized aluminum ground (#ECEFF1), matte dial plates (#F8FAFB),
+ *   gunmetal hands (#141C24), and deep precision teal (#0F6E6E).
+ * - Dark: "Brushed Titanium & Luminous Teal" — matte titanium slate (#12161A), machined plates (#1A2026),
+ *   and luminous super-luminova teal (#3EC9C4).
+ * - Monet: dynamically derives all surfaces and instrument accents from the active wallpaper scheme.
  */
 @Immutable
 data class WearBridgeColors(
@@ -37,82 +38,117 @@ data class WearBridgeColors(
     val warningContainer: Color,
     val danger: Color,
     val dangerContainer: Color,
+    val cockpitSurface: Color,
+    val cockpitBorder: Color,
+    val cockpitInkPrimary: Color,
+    val cockpitInkSecondary: Color,
+    val cockpitAccent: Color,
+    val cockpitTrack: Color,
 )
 
-/** Light palette: "Porcelain & Cobalt Mist" (unified Cobalt accent). */
+/** Light palette: "Silver Dial & Deep Marine". */
 val LightWearBridgeColors = WearBridgeColors(
     isDark = false,
-    canvas = Color(0xFFF3F5F9),
-    card = Color(0xFFFFFFFF),
-    cardBorder = Color(0xFFE4E9F2),
-    cardTinted = Color(0xFFEEF3FC),
-    well = Color(0xFFE8EDF5),
-    primary = Color(0xFF2B6CF6),
+    canvas = Color(0xFFECEFF1),
+    card = Color(0xFFF9FBFC),
+    cardBorder = Color(0xFFD5DCE1),
+    cardTinted = Color(0xFFE4F0F0),
+    well = Color(0xFFE2E7EB),
+    primary = Color(0xFF0F6E6E),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE3ECFF),
-    onPrimaryContainer = Color(0xFF133B8F),
-    primarySoft = Color(0xFF8CB4FC),
-    inkPrimary = Color(0xFF0E1525),
-    inkSecondary = Color(0xFF546076),
-    inkTertiary = Color(0xFF8A95A8),
-    divider = Color(0xFFE6EBF3),
-    warning = Color(0xFFD97706),
-    warningContainer = Color(0xFFFEF3E2),
-    danger = Color(0xFFDC2626),
-    dangerContainer = Color(0xFFFEEAEA),
+    primaryContainer = Color(0xFFD6ECEC),
+    onPrimaryContainer = Color(0xFF0A4344),
+    primarySoft = Color(0xFF4F9D9D),
+    inkPrimary = Color(0xFF141C24),
+    inkSecondary = Color(0xFF4C5A66),
+    inkTertiary = Color(0xFF7B8994),
+    divider = Color(0xFFDBE1E6),
+    warning = Color(0xFFB86B14),
+    warningContainer = Color(0xFFF9ECD9),
+    danger = Color(0xFFC43737),
+    dangerContainer = Color(0xFFFBE6E6),
+    // Signature dark anodized instrument bezel for the primary Watch–Phone Cockpit
+    cockpitSurface = Color(0xFF172027),
+    cockpitBorder = Color(0xFF283640),
+    cockpitInkPrimary = Color(0xFFF2F6F8),
+    cockpitInkSecondary = Color(0xFF9AAAB6),
+    cockpitAccent = Color(0xFF42D1CB),
+    cockpitTrack = Color(0xFF26333D),
 )
 
-/** Dark palette: "Obsidian Nocturne" (unified Luminous Cobalt accent). */
+/** Dark palette: "Brushed Titanium & Luminous Teal". */
 val DarkWearBridgeColors = WearBridgeColors(
     isDark = true,
-    canvas = Color(0xFF0B0E14),
-    card = Color(0xFF141923),
-    cardBorder = Color(0xFF232B3B),
-    cardTinted = Color(0xFF1A2233),
-    well = Color(0xFF0F141E),
-    primary = Color(0xFF5B93FF),
-    onPrimary = Color(0xFF06132B),
-    primaryContainer = Color(0xFF1C3159),
-    onPrimaryContainer = Color(0xFFD3E3FF),
-    primarySoft = Color(0xFF3B63AD),
-    inkPrimary = Color(0xFFF0F4FA),
-    inkSecondary = Color(0xFF97A3B8),
-    inkTertiary = Color(0xFF606C82),
-    divider = Color(0xFF202838),
-    warning = Color(0xFFF59E0B),
-    warningContainer = Color(0xFF382A14),
-    danger = Color(0xFFF87171),
-    dangerContainer = Color(0xFF3B1A1D),
+    canvas = Color(0xFF12161A),
+    card = Color(0xFF1A2026),
+    cardBorder = Color(0xFF2A343E),
+    cardTinted = Color(0xFF1B2B2E),
+    well = Color(0xFF222A32),
+    primary = Color(0xFF3EC9C4),
+    onPrimary = Color(0xFF072122),
+    primaryContainer = Color(0xFF17383A),
+    onPrimaryContainer = Color(0xFFC5F2F0),
+    primarySoft = Color(0xFF2B8A88),
+    inkPrimary = Color(0xFFEBF0F4),
+    inkSecondary = Color(0xFF9AA8B4),
+    inkTertiary = Color(0xFF677682),
+    divider = Color(0xFF263039),
+    warning = Color(0xFFE5A03B),
+    warningContainer = Color(0xFF362815),
+    danger = Color(0xFFEB6767),
+    dangerContainer = Color(0xFF3A1D20),
+    cockpitSurface = Color(0xFF1E262E),
+    cockpitBorder = Color(0xFF32404D),
+    cockpitInkPrimary = Color(0xFFF2F6F8),
+    cockpitInkSecondary = Color(0xFF9BAAB6),
+    cockpitAccent = Color(0xFF42D1CB),
+    cockpitTrack = Color(0xFF2B3742),
 )
 
 /**
- * Derives a fully Monet-adapted [WearBridgeColors] from the active Miuix dynamic scheme
- * so every surface, primary accent, and tonal chart shade follows the wallpaper cohesively.
+ * Derives a Monet-adapted [WearBridgeColors] from the active Miuix dynamic scheme
+ * while preserving the Chronometer Telemetry contrast hierarchy.
  */
 fun monetWearBridgeColors(miuix: Colors, isDark: Boolean): WearBridgeColors {
     val base = if (isDark) DarkWearBridgeColors else LightWearBridgeColors
+    val cockpitBg = if (isDark) {
+        lerp(miuix.surfaceContainerHigh, Color(0xFF10151A), 0.35f)
+    } else {
+        lerp(miuix.onSurface, miuix.primary, 0.14f)
+    }
+    val cockpitAccent = if (isDark) {
+        miuix.primary
+    } else {
+        lerp(miuix.primary, Color.White, 0.38f)
+    }
     return base.copy(
         isDark = isDark,
         canvas = miuix.surface,
         card = miuix.surfaceContainer,
-        cardBorder = miuix.outline.copy(alpha = if (isDark) 0.55f else 0.7f),
+        cardBorder = miuix.outline.copy(alpha = if (isDark) 0.55f else 0.72f),
         cardTinted = miuix.tertiaryContainer,
         well = miuix.surfaceContainerHigh,
         primary = miuix.primary,
         onPrimary = miuix.onPrimary,
         primaryContainer = miuix.tertiaryContainer,
         onPrimaryContainer = miuix.onTertiaryContainer,
-        primarySoft = lerp(miuix.primary, miuix.surfaceContainer, if (isDark) 0.48f else 0.52f),
+        primarySoft = lerp(miuix.primary, miuix.surfaceContainer, if (isDark) 0.45f else 0.50f),
         inkPrimary = miuix.onSurface,
         inkSecondary = miuix.onSurfaceVariantSummary,
         inkTertiary = miuix.onSurfaceContainerVariant,
         divider = miuix.dividerLine,
         danger = miuix.error,
         dangerContainer = miuix.errorContainer,
+        cockpitSurface = cockpitBg,
+        cockpitBorder = lerp(cockpitBg, Color.White, 0.14f),
+        cockpitInkPrimary = Color(0xFFF3F6F8),
+        cockpitInkSecondary = Color(0xFFB5C2CC),
+        cockpitAccent = cockpitAccent,
+        cockpitTrack = lerp(cockpitBg, Color.White, 0.12f),
     )
 }
 
-/** Curated Miuix Light color scheme aligned with Porcelain & Cobalt Mist. */
+/** Curated Miuix Light color scheme aligned with Silver Dial & Deep Marine. */
 fun wearBridgeMiuixLightColors(): Colors = lightColorScheme(
     primary = LightWearBridgeColors.primary,
     onPrimary = LightWearBridgeColors.onPrimary,
@@ -130,7 +166,7 @@ fun wearBridgeMiuixLightColors(): Colors = lightColorScheme(
     surface = LightWearBridgeColors.canvas,
     onSurface = LightWearBridgeColors.inkPrimary,
     surfaceVariant = LightWearBridgeColors.card,
-    onSurfaceSecondary = LightWearBridgeColors.inkPrimary.copy(alpha = 0.82f),
+    onSurfaceSecondary = LightWearBridgeColors.inkPrimary.copy(alpha = 0.84f),
     onSurfaceVariantSummary = LightWearBridgeColors.inkSecondary,
     onSurfaceVariantActions = LightWearBridgeColors.inkTertiary,
     surfaceContainer = LightWearBridgeColors.card,
@@ -144,12 +180,12 @@ fun wearBridgeMiuixLightColors(): Colors = lightColorScheme(
     dividerLine = LightWearBridgeColors.divider,
 )
 
-/** Curated Miuix Dark color scheme aligned with Obsidian Nocturne. */
+/** Curated Miuix Dark color scheme aligned with Brushed Titanium & Luminous Teal. */
 fun wearBridgeMiuixDarkColors(): Colors = darkColorScheme(
     primary = DarkWearBridgeColors.primary,
-    onPrimary = Color.White,
+    onPrimary = DarkWearBridgeColors.onPrimary,
     primaryContainer = DarkWearBridgeColors.primary,
-    onPrimaryContainer = Color.White,
+    onPrimaryContainer = DarkWearBridgeColors.onPrimary,
     tertiaryContainer = DarkWearBridgeColors.primaryContainer,
     onTertiaryContainer = DarkWearBridgeColors.onPrimaryContainer,
     error = DarkWearBridgeColors.danger,
@@ -162,15 +198,15 @@ fun wearBridgeMiuixDarkColors(): Colors = darkColorScheme(
     surface = DarkWearBridgeColors.canvas,
     onSurface = DarkWearBridgeColors.inkPrimary,
     surfaceVariant = DarkWearBridgeColors.card,
-    onSurfaceSecondary = DarkWearBridgeColors.inkPrimary.copy(alpha = 0.85f),
+    onSurfaceSecondary = DarkWearBridgeColors.inkPrimary.copy(alpha = 0.86f),
     onSurfaceVariantSummary = DarkWearBridgeColors.inkSecondary,
     onSurfaceVariantActions = DarkWearBridgeColors.inkTertiary,
     surfaceContainer = DarkWearBridgeColors.card,
     onSurfaceContainer = DarkWearBridgeColors.inkPrimary,
     onSurfaceContainerVariant = DarkWearBridgeColors.inkTertiary,
-    surfaceContainerHigh = DarkWearBridgeColors.cardTinted,
+    surfaceContainerHigh = DarkWearBridgeColors.well,
     onSurfaceContainerHigh = DarkWearBridgeColors.inkSecondary,
-    surfaceContainerHighest = Color(0xFF212B3F),
+    surfaceContainerHighest = DarkWearBridgeColors.cardTinted,
     onSurfaceContainerHighest = DarkWearBridgeColors.inkPrimary,
     outline = DarkWearBridgeColors.cardBorder,
     dividerLine = DarkWearBridgeColors.divider,

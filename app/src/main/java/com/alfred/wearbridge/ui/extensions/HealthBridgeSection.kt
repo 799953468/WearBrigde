@@ -34,6 +34,7 @@ import com.alfred.wearbridge.presentation.BridgedHealthCategoryCatalog
 import com.alfred.wearbridge.presentation.HealthCategoryGroup
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
@@ -56,14 +57,12 @@ import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val QueueCategoryLabels: Map<String, String> =
     BridgedHealthCategoryCatalog.associate { it.key to it.label } + mapOf(
-        // Legacy snake_case fallbacks for pre-expansion queue_stats.json snapshots
         "active_stages" to "活动阶段",
         "mh_intensity" to "中高强度",
         "valid_stand" to "站立",
@@ -83,8 +82,9 @@ private data class PipelineModeBadge(
 )
 
 /**
- * Samsung Health → Mi Health data bridge studio:
- * - Rose [PillarHeaderCard] with upgraded 3-node pipeline, last auto-sync status, and quick silent sync CTA
+ * Samsung Health -> Mi Health data bridge studio:
+ * - Left-accent Instrument Header with 3-node pipeline, last auto-sync status, and quick silent sync CTA
+ * - 21-Category Health Bridge Matrix
  * - Background headless auto-sync configuration card
  * - Separated diagnostic & manual operation tools
  * - Inspectable queue & dump telemetry console
@@ -131,7 +131,6 @@ fun HealthBridgeSection(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Upgraded Rose 3-Node Pipeline Header Card
         PillarHeaderCard(
             title = "健康数据桥接",
             subtitle = "三星健康采集 ${state.totalHealthCategoryCount} 类手表数据，后台静默写入小米运动健康",
@@ -308,7 +307,7 @@ fun HealthBridgeSection(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 MicroBadge(
-                                    text = if (groupRecords > 0) "${items.size} 项 · $groupRecords 条" else "${items.size} 项",
+                                    text = if (groupRecords > 0) "${items.size} 项 / $groupRecords 条" else "${items.size} 项",
                                     contentColor = if (groupRecords > 0) colors.primary else colors.inkTertiary,
                                     containerColor = if (groupRecords > 0) colors.primaryContainer else colors.well,
                                 )
@@ -385,21 +384,21 @@ fun HealthBridgeSection(
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                ArrowPreference(
+                BridgeActionRow(
                     title = "立即静默同步",
                     summary = rootHint ?: "后台无打扰完成增量导出并写入小米运动健康",
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.RunHealthSyncNow) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "完整导出诊断数据",
                     summary = rootHint ?: "无头导出全部数据表 JSONL 与队列，供排查使用",
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.RequestHealthDump) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "重新推送队列到小米健康",
                     summary = rootHint ?: "无头唤醒小米健康后台进程并导入当前队列",
                     enabled = canRoot,
@@ -448,8 +447,8 @@ fun HealthBridgeSection(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "数据表 ${health.tableCount} 张 · 共 ${health.totalRows} 行" +
-                                (health.dumpSize?.let { " · 占用 $it" } ?: ""),
+                            text = "数据表 ${health.tableCount} 张，共 ${health.totalRows} 行" +
+                                (health.dumpSize?.let { "，占用 $it" } ?: ""),
                             style = type.caption,
                             color = colors.inkSecondary,
                         )
@@ -502,9 +501,9 @@ fun HealthBridgeSection(
                                 modifier = Modifier
                                     .padding(top = 10.dp)
                                     .fillMaxWidth()
-                                    .clip(WearBridgeTokens.TileShape)
+                                    .clip(WearBridgeTokens.ChipShape)
                                     .background(colors.well)
-                                    .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.TileShape)
+                                    .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                                     .padding(12.dp),
                             ) {
                                 Text(
@@ -548,14 +547,14 @@ private fun PipelineNode(
 
     Column(
         modifier = modifier
-            .clip(WearBridgeTokens.TileShape)
+            .clip(WearBridgeTokens.ChipShape)
             .background(if (highlighted) accentContainer.copy(alpha = if (colors.isDark) 0.55f else 0.72f) else colors.well)
             .border(
                 width = WearBridgeTokens.HairlineBorder,
-                color = if (highlighted) accentColor.copy(alpha = 0.32f) else colors.cardBorder,
-                shape = WearBridgeTokens.TileShape,
+                color = if (highlighted) accentColor.copy(alpha = 0.35f) else colors.cardBorder,
+                shape = WearBridgeTokens.ChipShape,
             )
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(

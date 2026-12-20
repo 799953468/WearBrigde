@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.ui.components.SectionHeader
@@ -38,7 +39,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * Visual 4-mode miniature UI swatch picker allowing 1-tap theme switching
- * right inside the System Environment tab.
+ * across Silver Dial Light, Brushed Titanium Dark, System, and Monet wallpaper palettes.
  */
 @Composable
 fun ThemePickerCard(
@@ -51,7 +52,7 @@ fun ThemePickerCard(
     Column(modifier = modifier) {
         SectionHeader(
             title = "外观与主题",
-            subtitle = "即刻预览浅色、星夜深色或壁纸莫奈取色",
+            subtitle = "即刻预览银灰浅色、钛黑深色或壁纸莫奈取色",
             badgeText = selected.label,
             badgeContentColor = colors.primary,
             badgeContainerColor = colors.primaryContainer,
@@ -85,23 +86,23 @@ private fun ThemeSwatchTile(
     val colors = WearBridgeTheme.colors
     val borderColor by animateColorAsState(
         targetValue = if (selected) colors.primary else colors.cardBorder,
-        animationSpec = WearBridgeTokens.gentleSpring(),
+        animationSpec = WearBridgeTokens.crispSpring(),
         label = "swatch_border",
     )
     val labelColor by animateColorAsState(
         targetValue = if (selected) colors.primary else colors.inkSecondary,
-        animationSpec = WearBridgeTokens.gentleSpring(),
+        animationSpec = WearBridgeTokens.crispSpring(),
         label = "swatch_label",
     )
 
     Column(
         modifier = modifier
-            .clip(WearBridgeTokens.TileShape)
-            .background(if (selected) colors.primaryContainer.copy(alpha = 0.35f) else colors.well.copy(alpha = 0.55f))
+            .clip(WearBridgeTokens.ChipShape)
+            .background(if (selected) colors.primaryContainer.copy(alpha = 0.40f) else colors.well.copy(alpha = 0.65f))
             .border(
                 width = if (selected) WearBridgeTokens.SelectedBorder else WearBridgeTokens.HairlineBorder,
                 color = borderColor,
-                shape = WearBridgeTokens.TileShape,
+                shape = WearBridgeTokens.ChipShape,
             )
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(8.dp),
@@ -110,9 +111,9 @@ private fun ThemeSwatchTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .border(0.5.dp, colors.cardBorder, RoundedCornerShape(10.dp)),
+                .height(44.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .border(0.6.dp, colors.cardBorder, RoundedCornerShape(6.dp)),
         ) {
             when (mode) {
                 ThemeMode.SYSTEM -> {
@@ -135,23 +136,26 @@ private fun ThemeSwatchTile(
                             .align(Alignment.Center)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(LightWearBridgeColors.primary),
+                            .background(LightWearBridgeColors.cockpitSurface)
+                            .border(1.5.dp, LightWearBridgeColors.cockpitAccent, CircleShape),
                     )
                 }
 
                 ThemeMode.LIGHT -> {
-                    MiniCardPreview(
+                    MiniInstrumentPreview(
                         bg = LightWearBridgeColors.canvas,
+                        cockpit = LightWearBridgeColors.cockpitSurface,
                         card = LightWearBridgeColors.card,
-                        accent = LightWearBridgeColors.primary,
+                        accent = LightWearBridgeColors.cockpitAccent,
                     )
                 }
 
                 ThemeMode.DARK -> {
-                    MiniCardPreview(
+                    MiniInstrumentPreview(
                         bg = DarkWearBridgeColors.canvas,
+                        cockpit = DarkWearBridgeColors.cockpitSurface,
                         card = DarkWearBridgeColors.card,
-                        accent = DarkWearBridgeColors.primary,
+                        accent = DarkWearBridgeColors.cockpitAccent,
                     )
                 }
 
@@ -171,9 +175,9 @@ private fun ThemeSwatchTile(
                         Box(
                             Modifier
                                 .align(Alignment.Center)
-                                .size(width = 26.dp, height = 12.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.85f)),
+                                .size(width = 24.dp, height = 10.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color.White.copy(alpha = 0.88f)),
                         )
                     }
                 }
@@ -189,7 +193,9 @@ private fun ThemeSwatchTile(
                 ThemeMode.DARK -> "深色"
                 ThemeMode.MONET -> "莫奈"
             },
-            style = WearBridgeTheme.typography.chip,
+            style = WearBridgeTheme.typography.chip.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
             color = labelColor,
             maxLines = 1,
         )
@@ -197,8 +203,9 @@ private fun ThemeSwatchTile(
 }
 
 @Composable
-private fun MiniCardPreview(
+private fun MiniInstrumentPreview(
     bg: Color,
+    cockpit: Color,
     card: Color,
     accent: Color,
 ) {
@@ -206,21 +213,38 @@ private fun MiniCardPreview(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
-            .padding(6.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .fillMaxWidth(0.55f)
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(accent),
-        )
+                .fillMaxWidth()
+                .height(16.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(cockpit)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .border(1.5.dp, accent, CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.6f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(Color.White.copy(alpha = 0.7f)),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(14.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .weight(1f)
+                .clip(RoundedCornerShape(4.dp))
                 .background(card),
         )
     }

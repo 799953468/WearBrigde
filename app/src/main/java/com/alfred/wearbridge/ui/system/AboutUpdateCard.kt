@@ -21,6 +21,7 @@ import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.VersionComparator
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
@@ -32,11 +33,10 @@ import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
- * About WearBridge card: sculpted brand emblem, build metadata, update checker,
- * 8-package LSPosed scope reference sheet trigger, and GitHub repository link.
+ * About WearBridge card: horological brand emblem, build metadata, update channel & checker,
+ * LSPosed scope reference sheet trigger, and GitHub repository link.
  */
 @Composable
 fun AboutUpdateCard(
@@ -100,7 +100,7 @@ fun AboutUpdateCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${PackageNames.MODULE}",
+                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) / ${PackageNames.MODULE}",
                             modifier = Modifier.weight(1f, fill = false),
                             style = type.monoMeta,
                             color = colors.inkTertiary,
@@ -132,7 +132,7 @@ fun AboutUpdateCard(
             CardDivider()
 
             val downloadState = update.download
-            ArrowPreference(
+            BridgeActionRow(
                 title = "检查更新",
                 summary = when {
                     update.isChecking -> "正在从 GitHub 获取${update.channel.label}最新版本…"
@@ -155,7 +155,7 @@ fun AboutUpdateCard(
                         }
                     }
 
-                    else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME} · ${update.channel.label}通道"
+                    else -> update.statusMessage ?: "当前 ${BuildConfig.VERSION_NAME} / ${update.channel.label}通道"
                 },
                 endActions = {
                     if (update.isChecking) {
@@ -221,7 +221,7 @@ fun AboutUpdateCard(
 
             CardDivider()
 
-            ArrowPreference(
+            BridgeActionRow(
                 title = "LSPosed 作用域清单",
                 summary = "查看 ${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名与功能说明（支持一键复制）",
                 onClick = onOpenScopeSheet,
@@ -229,7 +229,7 @@ fun AboutUpdateCard(
 
             CardDivider()
 
-            ArrowPreference(
+            BridgeActionRow(
                 title = "GitHub 仓库",
                 summary = PackageNames.REPO_URL,
                 onClick = { onAction(AppUiAction.OpenUrl(PackageNames.REPO_URL)) },

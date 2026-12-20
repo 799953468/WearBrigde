@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,8 +43,8 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * Interactive 7-day stacked bidirectional sync chart.
- * Tapping any day column highlights it and shows the exact Watch→Phone vs Phone→Watch split.
+ * Interactive 7-day stacked bidirectional sync telemetry bar chart.
+ * Tapping any day column highlights it and shows the exact Watch->Phone vs Phone->Watch split.
  */
 @Composable
 fun SyncTrendCard(
@@ -67,20 +68,20 @@ fun SyncTrendCard(
         ) {
             Column {
                 Text(
-                    text = "近 7 天联动趋势",
+                    text = "近 7 天联动统计",
                     style = type.cardTitle,
                     color = colors.inkPrimary,
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendDot(colors.primary, "手表 → 手机")
-                    LegendDot(colors.primarySoft, "手机 → 手表")
+                    LegendMark(colors.primary, "手表到手机")
+                    LegendMark(colors.primarySoft, "手机到手表")
                 }
             }
 
             if (focused != null) {
                 StatusPill(
-                    text = "${focused.label} ↗${focused.watchToPhone} ↙${focused.phoneToWatch}",
+                    text = "${focused.label} 表${focused.watchToPhone} / 机${focused.phoneToWatch}",
                     contentColor = colors.primary,
                     containerColor = colors.primaryContainer,
                 )
@@ -109,18 +110,19 @@ fun SyncTrendCard(
             todayColor = colors.primary,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp),
+                .height(148.dp),
         )
     }
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
+private fun LegendMark(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(7.dp)
-                .background(color, CircleShape),
+                .size(width = 8.dp, height = 4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(color),
         )
         Spacer(Modifier.width(5.dp))
         Text(
@@ -171,18 +173,18 @@ private fun TrendBarCanvas(
         val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
         val plotW = (size.width - side * 2).coerceAtLeast(1f)
         val slotW = plotW / count
-        val barW = minOf(slotW * 0.44f, 20.dp.toPx())
+        val barW = minOf(slotW * 0.42f, 18.dp.toPx())
         val baseY = topPad + plotH
         val maxTotal = days.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
 
-        // Subtle horizontal reference grid
+        // Precision horizontal reference rules
         for (i in 0..2) {
             val y = baseY - plotH * (i / 2f)
             drawLine(
-                color = gridColor.copy(alpha = if (i == 0) 0.9f else 0.45f),
+                color = gridColor.copy(alpha = if (i == 0) 0.95f else 0.5f),
                 start = Offset(side, y),
                 end = Offset(size.width - side, y),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = if (i == 0) 1.dp.toPx() else 0.75.dp.toPx(),
             )
         }
 
@@ -196,11 +198,11 @@ private fun TrendBarCanvas(
                     color = highlightBg,
                     topLeft = Offset(side + slotW * index + 2.dp.toPx(), 0f),
                     size = Size(slotW - 4.dp.toPx(), size.height),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                 )
             }
 
-            val dimAlpha = if (selectedIndex >= 0 && !isSelected) 0.45f else 1f
+            val dimAlpha = if (selectedIndex >= 0 && !isSelected) 0.42f else 1f
             val watchH = day.watchToPhone / maxTotal.toFloat() * plotH
             val phoneH = day.phoneToWatch / maxTotal.toFloat() * plotH
             var top = baseY
@@ -254,7 +256,7 @@ private fun TrendBarCanvas(
     }
 }
 
-/** Draws a stacked bar segment rounded only on top using modern [Path.quadraticTo]. */
+/** Draws a crisp architectural bar segment with subtle 2.5dp top bevel. */
 private fun DrawScope.drawBarSegment(
     cx: Float,
     top: Float,
@@ -264,7 +266,7 @@ private fun DrawScope.drawBarSegment(
     roundTop: Boolean,
 ) {
     val half = width / 2f
-    val radius = minOf(5.dp.toPx(), height, half)
+    val radius = minOf(2.5.dp.toPx(), height, half)
     if (!roundTop || radius <= 0f) {
         drawRect(color = color, topLeft = Offset(cx - half, top), size = Size(width, height))
         return

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
@@ -34,9 +35,8 @@ data class ChoiceOption<T>(
 )
 
 /**
- * Direct-manipulation single-select capsule chip group for DND level, off-delay,
- * and echo suppression window — keeps all choices immediately visible without
- * hiding them behind dropdown popups.
+ * Direct-manipulation single-select choice tiles for DND level, off-delay,
+ * echo suppression window, and cadence — crisp rectangular geometry with immediate visibility.
  */
 @Composable
 fun <T> ChoiceChipsRow(
@@ -53,7 +53,7 @@ fun <T> ChoiceChipsRow(
     val type = WearBridgeTheme.typography
     val contentAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.45f,
-        animationSpec = WearBridgeTokens.gentleSpring(),
+        animationSpec = WearBridgeTokens.crispSpring(),
         label = "choice_row_alpha",
     )
 
@@ -61,7 +61,7 @@ fun <T> ChoiceChipsRow(
         modifier = modifier
             .fillMaxWidth()
             .alpha(contentAlpha)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
         Text(
             text = title,
@@ -86,32 +86,32 @@ fun <T> ChoiceChipsRow(
                 val isSelected = option.value == selected
                 val bg by animateColorAsState(
                     targetValue = if (isSelected) {
-                        accentColor.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+                        accentColor.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
                     } else {
                         colors.well
                     },
-                    animationSpec = WearBridgeTokens.gentleSpring(),
+                    animationSpec = WearBridgeTokens.crispSpring(),
                     label = "chip_bg",
                 )
                 val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) accentColor else Color.Transparent,
-                    animationSpec = WearBridgeTokens.gentleSpring(),
+                    targetValue = if (isSelected) accentColor else colors.cardBorder,
+                    animationSpec = WearBridgeTokens.crispSpring(),
                     label = "chip_border",
                 )
                 val textColor by animateColorAsState(
                     targetValue = if (isSelected) accentColor else colors.inkSecondary,
-                    animationSpec = WearBridgeTokens.gentleSpring(),
+                    animationSpec = WearBridgeTokens.crispSpring(),
                     label = "chip_text",
                 )
 
                 Box(
                     modifier = Modifier
-                        .clip(WearBridgeTokens.PillShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(bg)
                         .border(
-                            width = if (isSelected) 1.25.dp else 0.dp,
+                            width = if (isSelected) 1.25.dp else WearBridgeTokens.HairlineBorder,
                             color = borderColor,
-                            shape = WearBridgeTokens.PillShape,
+                            shape = WearBridgeTokens.ChipShape,
                         )
                         .clickable(
                             enabled = enabled,
@@ -122,7 +122,9 @@ fun <T> ChoiceChipsRow(
                 ) {
                     Text(
                         text = option.label,
-                        style = type.chip,
+                        style = type.chip.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
                         color = textColor,
                     )
                 }

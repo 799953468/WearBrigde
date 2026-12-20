@@ -1,17 +1,21 @@
 package com.alfred.wearbridge.ui.system
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +36,8 @@ import com.alfred.wearbridge.data.keepalive.TargetKeepAliveStatus
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.BridgeActionRow
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
@@ -51,8 +57,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Background
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -65,10 +69,10 @@ private val keepAliveTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
 /**
  * Root Process Keep-Alive Guardian segment ("进程保活"):
- * - Emerald Guardian [PillarHeaderCard] with live running/OOM/frozen mini-stats and quick actions
- * - Process monitor card with scannable [MicroBadge] flags per target process
+ * - Left-accent Guardian Header with live running/OOM/frozen mini-stats and quick actions
+ * - Process monitor card with scannable flags per target process
  * - Guard policy configuration switches & cadence
- * - HyperOS / MIUI battery & autostart shortcuts directly beneath the guidance callout
+ * - HyperOS / MIUI battery & autostart shortcuts
  */
 @Composable
 fun KeepAliveCard(
@@ -91,14 +95,8 @@ fun KeepAliveCard(
     val (badgeText, badgeFg, badgeBg, badgeDot) = when {
         !rootOk -> Quad("需要 Root", colors.warning, colors.warningContainer, colors.warning)
         config.enabled && ka.frozenCount > 0 -> Quad("存在冻结", colors.warning, colors.warningContainer, colors.warning)
-        config.enabled && ka.totalCount > 0 && ka.allCoreRunning -> Quad(
-            "守护中 · ${ka.runningCount}/${ka.totalCount}",
-            colors.primary,
-            colors.primaryContainer,
-            colors.primary,
-        )
         config.enabled && ka.totalCount > 0 -> Quad(
-            "守护中 · ${ka.runningCount}/${ka.totalCount}",
+            "守护 ${ka.runningCount}/${ka.totalCount}",
             colors.primary,
             colors.primaryContainer,
             colors.primary,
@@ -122,10 +120,9 @@ fun KeepAliveCard(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Emerald Guardian Pillar Header Card
         PillarHeaderCard(
             title = "Root 进程保活",
-            subtitle = "Doze 白名单 · 活跃分组 · AppOps · OOM ${KeepAliveConfig.TARGET_OOM_ADJ} 防杀",
+            subtitle = "Doze 白名单 / 活跃分组 / AppOps / OOM ${KeepAliveConfig.TARGET_OOM_ADJ} 防杀",
             icon = MiuixIcons.Background,
             accentColor = headerAccent,
             accentContainer = headerContainer,
@@ -139,10 +136,11 @@ fun KeepAliveCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(WearBridgeTokens.TileShape)
+                            .height(IntrinsicSize.Min)
+                            .clip(WearBridgeTokens.ChipShape)
                             .background(colors.well)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         GuardianMiniStat(
@@ -151,11 +149,23 @@ fun KeepAliveCard(
                             valueColor = if (ka.allCoreRunning) colors.primary else colors.inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
+                        Box(
+                            modifier = Modifier
+                                .width(0.8.dp)
+                                .fillMaxHeight()
+                                .background(colors.divider),
+                        )
                         GuardianMiniStat(
                             label = "OOM 防杀",
                             value = "${ka.oomProtectedCount}/${ka.totalCount}",
                             valueColor = if (ka.oomProtectedCount > 0) colors.primary else colors.inkSecondary,
                             modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(0.8.dp)
+                                .fillMaxHeight()
+                                .background(colors.divider),
                         )
                         GuardianMiniStat(
                             label = "已冻结",
@@ -210,8 +220,8 @@ fun KeepAliveCard(
             SurfaceCard(
                 contentPadding = PaddingValues(16.dp),
                 borderColor = when {
-                    ka.frozenCount > 0 -> colors.warning.copy(alpha = 0.35f)
-                    config.enabled && ka.allCoreRunning -> colors.primary.copy(alpha = 0.3f)
+                    ka.frozenCount > 0 -> colors.warning.copy(alpha = 0.42f)
+                    config.enabled && ka.allCoreRunning -> colors.primary.copy(alpha = 0.30f)
                     else -> colors.cardBorder
                 },
             ) {
@@ -294,7 +304,7 @@ fun KeepAliveCard(
             SectionHeader(title = "守护策略配置")
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                SwitchPreference(
+                BridgeSwitchRow(
                     title = "启用 Root 进程保活",
                     summary = "自动配置 Doze 白名单、活跃分组、后台权限、MIUI 自启动并定时巡检加固",
                     checked = config.enabled,
@@ -303,7 +313,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                SwitchPreference(
+                BridgeSwitchRow(
                     title = "进程 OOM 防杀加固 (${KeepAliveConfig.TARGET_OOM_ADJ})",
                     summary = "将受保活进程 oom_score_adj 设为 ${KeepAliveConfig.TARGET_OOM_ADJ}，降低被 LMKD 回收概率",
                     checked = config.protectOom,
@@ -313,7 +323,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                SwitchPreference(
+                BridgeSwitchRow(
                     title = "手表插件掉线无头拉起",
                     summary = "巡检发现手表插件进程退出时，通过后台 Provider 静默唤醒，保障勿扰与闹钟响铃提醒",
                     checked = config.autoRevivePlugin,
@@ -323,7 +333,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                SwitchPreference(
+                BridgeSwitchRow(
                     title = "开机自动应用保活",
                     summary = "手机重启完成后自动恢复保活策略并重新注册守护任务",
                     checked = config.applyOnBoot,
@@ -333,7 +343,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                SwitchPreference(
+                BridgeSwitchRow(
                     title = "同时保活扩展关联应用",
                     summary = "额外覆盖已安装的三星健康、小米运动健康与系统时钟",
                     checked = config.includeExtendedApps,
@@ -357,14 +367,12 @@ fun KeepAliveCard(
             }
         }
 
-        // Guidance callout directly above HyperOS / MIUI Battery & Autostart shortcuts
         InlineCallout(
-            text = "手表插件常驻是勿扰联动与闹钟响铃推送到手表的前提。在 HyperOS / MIUI 上建议配合下方「省电策略 → 无限制」与「自启动管理」使用。",
+            text = "手表插件常驻是勿扰联动与闹钟响铃推送到手表的前提。在 HyperOS / MIUI 上建议配合下方「省电策略 -> 无限制」与「自启动管理」使用。",
             tone = CalloutTone.INFO,
             icon = MiuixIcons.Info,
         )
 
-        // HyperOS / MIUI System Battery & Autostart Entry Card
         Column {
             SectionHeader(
                 title = "系统省电与自启动",
@@ -375,7 +383,7 @@ fun KeepAliveCard(
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                ArrowPreference(
+                BridgeActionRow(
                     title = "一键加入电池白名单",
                     summary = rootHint ?: if (batteryOkCount == 2) {
                         "本应用与插件已在 Doze 白名单（可再次应用活跃分组）"
@@ -386,7 +394,7 @@ fun KeepAliveCard(
                     onClick = { onAction(AppUiAction.ApplyBatteryWhitelist) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "本应用省电策略",
                     summary = "在 HyperOS / MIUI 中选择「无限制」",
                     onClick = {
@@ -394,7 +402,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "手表插件省电策略",
                     summary = "插件无桌面图标，从此入口直接进入设置",
                     onClick = {
@@ -407,7 +415,7 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "自启动管理",
                     summary = "允许后台自启动以降低 HyperOS / MIUI 冻结延迟",
                     onClick = { onAction(AppUiAction.OpenAutostart) },
@@ -444,7 +452,7 @@ private fun GuardianMiniStat(
     ) {
         Text(
             text = value,
-            style = type.tileTitle,
+            style = type.metricCompact,
             color = valueColor,
             maxLines = 1,
         )
@@ -473,13 +481,13 @@ private fun TargetStatusRow(
             colors.warning,
         )
         status.isRunning && status.isOomProtected -> Quad(
-            "运行 · adj ${status.bestOomAdj}",
+            "运行 adj ${status.bestOomAdj}",
             colors.primary,
             colors.primaryContainer,
             colors.primary,
         )
         status.isRunning -> Quad(
-            "运行 · adj ${status.bestOomAdj ?: "?"}",
+            "运行 adj ${status.bestOomAdj ?: "?"}",
             colors.primary,
             colors.primaryContainer,
             colors.primary,

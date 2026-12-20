@@ -41,7 +41,7 @@ fun PhoneToWatchCard(
 
     Column(modifier = modifier) {
         SectionHeader(
-            title = "手机 → 手表",
+            title = "手机到手表",
             badgeText = if (config.phoneDndToWatch) "已启用" else "已关闭",
             badgeContentColor = if (config.phoneDndToWatch) colors.primary else colors.inkTertiary,
             badgeContainerColor = if (config.phoneDndToWatch) colors.primaryContainer else colors.well,

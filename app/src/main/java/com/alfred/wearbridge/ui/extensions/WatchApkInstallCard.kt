@@ -3,6 +3,7 @@ package com.alfred.wearbridge.ui.extensions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,8 +159,9 @@ fun WatchApkInstallCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(WearBridgeTokens.TileShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(colors.well)
+                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {

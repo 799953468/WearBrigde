@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -60,9 +58,8 @@ private val compatTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
  * Per-APK compatibility diagnostic & recovery sheet displaying:
  * - Target APK metadata (`packageName`, `versionName (longVersionCode)`, split count, scan mode,
  *   LSPosed scope state, last scan time)
- * - Quick actions (`重新扫描`, `请求作用域`, `重启应用`, `导出 JSON`, `复制摘要`)
+ * - Quick actions (`重新扫描`, `请求作用域`, `重启应用`, `导出诊断`, `复制摘要`)
  * - Expandable `HookUnit` -> per-`HookPoint` resolution table + collapsible `高级控制`
- *   (`重置熔断`, `FORCE_DISABLE`, and `ConfirmDialog`-guarded `FORCE_ENABLE`)
  * - Recent `RUNTIME_FAULT` stack tops
  */
 @Composable
@@ -93,7 +90,6 @@ fun ApkCompatDetailSheet(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Metadata header pills
                 Text(
                     text = pkg.packageName,
                     style = type.monoMeta,
@@ -156,7 +152,6 @@ fun ApkCompatDetailSheet(
                     null -> Unit
                 }
 
-                // Quick action chips
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -197,9 +192,8 @@ fun ApkCompatDetailSheet(
                     )
                 }
 
-                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
 
-                // HookUnit breakdown
                 Text(
                     text = "Hook 单元详情（${pkg.units.size}）",
                     style = type.label,
@@ -231,9 +225,8 @@ fun ApkCompatDetailSheet(
                     }
                 }
 
-                // Recent runtime faults
                 if (pkg.recentFaults.isNotEmpty()) {
-                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                    HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
                     Text(
                         text = "最近运行期异常（${pkg.recentFaults.size}）",
                         style = type.label,
@@ -244,9 +237,9 @@ fun ApkCompatDetailSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(WearBridgeTokens.TileShape)
+                                    .clip(WearBridgeTokens.ChipShape)
                                     .background(colors.well)
-                                    .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.25f), WearBridgeTokens.TileShape)
+                                    .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.30f), WearBridgeTokens.ChipShape)
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -256,7 +249,7 @@ fun ApkCompatDetailSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${fault.payload.unitId} · ${fault.payload.phase.name}",
+                                        text = "${fault.payload.unitId} / ${fault.payload.phase.name}",
                                         style = type.label,
                                         color = colors.inkPrimary,
                                         maxLines = 1,
@@ -280,8 +273,8 @@ fun ApkCompatDetailSheet(
                                     )
                                 }
                                 Text(
-                                    text = "${formatCompatTime(fault.timestampMs)} · proc=${fault.processName} · count=${fault.payload.failureCount}",
-                                    style = type.caption,
+                                    text = "${formatCompatTime(fault.timestampMs)} proc=${fault.processName} count=${fault.payload.failureCount}",
+                                    style = type.monoMeta,
                                     color = colors.inkTertiary,
                                 )
                             }
@@ -329,9 +322,9 @@ private fun UnitCompatExpandableCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(WearBridgeTokens.TileShape)
+            .clip(WearBridgeTokens.ChipShape)
             .background(colors.well)
-            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.TileShape)
+            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -417,7 +410,7 @@ private fun UnitCompatExpandableCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(WearBridgeTokens.TileShape)
+                                .clip(WearBridgeTokens.ChipShape)
                                 .background(colors.card)
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -443,7 +436,7 @@ private fun UnitCompatExpandableCard(
                                 if (m.name.isNotEmpty()) "${m.owner}#${m.name}${m.descriptor}" else m.owner
                             }
                             Text(
-                                text = "strategy=$strat · candidates=${rec.candidatesFound}" +
+                                text = "strategy=$strat candidates=${rec.candidatesFound}" +
                                     (memberSummary?.let { "\n$it" } ?: ""),
                                 style = type.monoMeta,
                                 color = colors.inkSecondary,
@@ -459,7 +452,6 @@ private fun UnitCompatExpandableCard(
                     }
                 }
 
-                // Collapsible Advanced Developer Controls
                 ActionChip(
                     text = if (showAdvanced) "收起高级控制" else "高级控制",
                     icon = if (showAdvanced) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,

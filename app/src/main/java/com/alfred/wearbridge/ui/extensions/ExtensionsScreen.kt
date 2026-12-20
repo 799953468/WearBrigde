@@ -5,23 +5,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Modifier
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.PageContainer
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.components.SegmentRail
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 
 private val ExtensionTabs = listOf("生态解锁", "健康桥接")
 
 /**
- * Ecosystem Studio ("生态") screen with Miuix [TabRowWithContour] switching smoothly
- * between the App-Grouped Unlock Suite (Cyan) and the Samsung Health → Mi Health Bridge (Rose).
+ * Ecosystem Studio ("生态") screen with [SegmentRail] switching smoothly
+ * between the App-Grouped Unlock Suite + Watch Tools and the Samsung Health -> Mi Health Bridge.
  */
 @Composable
 fun ExtensionsScreen(
@@ -33,7 +29,6 @@ fun ExtensionsScreen(
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
-    val colors = WearBridgeTheme.colors
     val segment = selectedSegment.coerceIn(0, ExtensionTabs.lastIndex)
 
     // Lazily load Health Bridge dump/queue summary when user visits the Health segment
@@ -53,17 +48,10 @@ fun ExtensionsScreen(
         scrollBehavior = scrollBehavior,
     ) {
         item(key = "segment_bar") {
-            TabRowWithContour(
+            SegmentRail(
                 tabs = ExtensionTabs,
-                selectedTabIndex = segment,
-                onTabSelected = onSelectSegment,
-                modifier = Modifier.fillMaxWidth(),
-                colors = TabRowDefaults.tabRowColors(
-                    backgroundColor = colors.well,
-                    contentColor = colors.inkSecondary,
-                    selectedBackgroundColor = colors.card,
-                    selectedContentColor = colors.primary,
-                ),
+                selectedIndex = segment,
+                onSelect = onSelectSegment,
             )
         }
 

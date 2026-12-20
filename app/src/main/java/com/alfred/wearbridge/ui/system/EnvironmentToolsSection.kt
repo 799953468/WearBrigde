@@ -13,6 +13,7 @@ import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
 import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SectionHeader
@@ -21,7 +22,6 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * Environment readiness overview, Galaxy Watch + LSPosed framework utilities,
@@ -59,7 +59,6 @@ fun EnvironmentToolsSection(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Readiness Pillar Header Card
         PillarHeaderCard(
             title = "运行环境与权限",
             subtitle = when {
@@ -99,7 +98,6 @@ fun EnvironmentToolsSection(
             },
         )
 
-        // Multi-version APK Compatibility Matrix
         HookCompatOverviewCard(
             compat = state.hookCompat,
             isModuleActive = state.isModuleActive,
@@ -107,7 +105,6 @@ fun EnvironmentToolsSection(
             onInspectPackage = onInspectCompatPackage,
         )
 
-        // Watch & Framework Utilities
         Column {
             SectionHeader(
                 title = "手表与框架工具",
@@ -116,27 +113,27 @@ fun EnvironmentToolsSection(
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                ArrowPreference(
+                BridgeActionRow(
                     title = "检查手表固件更新",
                     summary = rootHint ?: "直接唤起插件内置的手表固件检查页（Root）",
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.OpenWatchFirmwareUpdate) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "重启手表插件",
                     summary = rootHint ?: "停止插件并打开 Galaxy Wearable 重新拉起，让 Hook 重新加载（Root）",
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.RestartPlugin) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "打开 Galaxy Wearable",
                     summary = "查看手表连接状态或手动拉起插件",
                     onClick = { onAction(AppUiAction.OpenWearable) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "打开 LSPosed 管理器",
                     summary = rootHint ?: "查看模块激活状态、作用域与框架日志（Root）",
                     enabled = canRoot,
@@ -145,7 +142,6 @@ fun EnvironmentToolsSection(
             }
         }
 
-        // DND & Base Permissions
         Column {
             SectionHeader(
                 title = "勿扰与基础权限",
@@ -159,7 +155,7 @@ fun EnvironmentToolsSection(
             )
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                ArrowPreference(
+                BridgeActionRow(
                     title = "授予勿扰权限",
                     summary = rootHint ?: if (report[CheckItem.DND_PLUGIN] == true && report[CheckItem.DND_APP] == true) {
                         "本应用与手表插件均已授予（点按可重新授予）"
@@ -170,7 +166,7 @@ fun EnvironmentToolsSection(
                     onClick = { onAction(AppUiAction.GrantDndAccess) },
                 )
                 CardDivider()
-                ArrowPreference(
+                BridgeActionRow(
                     title = "系统勿扰权限设置",
                     summary = "无 Root 时可在此手动授予本应用勿扰权限",
                     onClick = { onAction(AppUiAction.OpenDndSettings) },

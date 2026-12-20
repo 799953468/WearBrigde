@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.InlineCallout
@@ -31,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -85,7 +85,7 @@ fun WifiSyncCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "启用 Wi-Fi 密码同步",
                 summary = "自动跳过企业网与临时热点，密码明文不落盘、不写入日志",
                 checked = config.wifiConfigSyncEnabled,

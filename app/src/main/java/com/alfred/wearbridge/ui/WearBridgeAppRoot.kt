@@ -35,7 +35,7 @@ import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.ApkCompatDetailSheet
 import com.alfred.wearbridge.ui.components.BusyBanner
 import com.alfred.wearbridge.ui.components.FailureDialog
-import com.alfred.wearbridge.ui.components.FloatingNavCapsule
+import com.alfred.wearbridge.ui.components.InstrumentBottomDock
 import com.alfred.wearbridge.ui.components.NavDestination
 import com.alfred.wearbridge.ui.components.ReleaseNotesSheet
 import com.alfred.wearbridge.ui.dashboard.DashboardScreen
@@ -52,7 +52,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Layers
@@ -63,19 +62,20 @@ import top.yukonga.miuix.kmp.icon.extended.Settings
 private enum class MainTab(
     val label: String,
     val title: String,
+    val subtitle: String,
     val icon: ImageVector,
 ) {
-    DASHBOARD("概览", "WearBridge", MiuixIcons.GridView),
-    LINK("联动", "设备联动", MiuixIcons.Link),
-    ECOLOGY("生态", "健康与解锁", MiuixIcons.Layers),
-    SYSTEM("系统", "系统与守护", MiuixIcons.Settings),
+    DASHBOARD("概览", "WearBridge", "Galaxy Watch 桥接仪表台", MiuixIcons.GridView),
+    LINK("联动", "设备联动", "勿扰、模式、闹钟与日历", MiuixIcons.Link),
+    ECOLOGY("生态", "生态与健康", "功能解锁、手表工具与 21 类健康桥接", MiuixIcons.Layers),
+    SYSTEM("系统", "系统与守护", "环境诊断、遥测与 Root 进程保活", MiuixIcons.Settings),
 }
 
 /**
  * Top-level Compose root orchestrating:
- * - Onboarding/Setup flow vs 4-tab FloatingNavCapsule main shell
- * - One-shot [AppUiEffect] handling (Snackbar, external Intents, Clipboard)
- * - Global overlays: [BusyBanner], [FailureDialog], [ReleaseNotesSheet]
+ * - Onboarding/Setup flow vs 4-tab InstrumentBottomDock main shell
+ * - One-shot [AppUiEffect] handling (Snackbar, external Intents, Clipboard, ShareFile)
+ * - Global overlays: [BusyBanner], [FailureDialog], [ReleaseNotesSheet], [ApkCompatDetailSheet]
  */
 @Composable
 fun WearBridgeAppRoot(
@@ -169,7 +169,7 @@ fun WearBridgeAppRoot(
             }
         }
 
-        // Global busy pill overlaid cleanly at the top center
+        // Global busy indicator overlaid cleanly at top center
         BusyBanner(
             taskTitle = state.busyTask,
             modifier = Modifier
@@ -239,17 +239,23 @@ private fun MainShell(
         }
     }
 
+    val topSubtitle = if (current == MainTab.DASHBOARD) {
+        when {
+            !state.isChecked -> "正在检测手表套件…"
+            state.isModuleActive -> "Galaxy Watch 桥接仪表台"
+            else -> "模块待激活"
+        }
+    } else {
+        current.subtitle
+    }
+
     Scaffold(
         topBar = {
-            if (current == MainTab.DASHBOARD) {
-                SmallTopAppBar(
-                    title = current.title,
-                    subtitle = when {
-                        !state.isChecked -> "正在检测手表套件…"
-                        state.isModuleActive -> "Galaxy Watch 全功能套件"
-                        else -> "模块待激活"
-                    },
-                    actions = {
+            SmallTopAppBar(
+                title = current.title,
+                subtitle = topSubtitle,
+                actions = {
+                    if (current == MainTab.DASHBOARD) {
                         IconButton(onClick = onOpenSetup) {
                             Box {
                                 Icon(
@@ -269,19 +275,13 @@ private fun MainShell(
                                 }
                             }
                         }
-                    },
-                    scrollBehavior = activeScroll,
-                )
-            } else {
-                TopAppBar(
-                    title = current.title,
-                    largeTitle = current.title,
-                    scrollBehavior = activeScroll,
-                )
-            }
+                    }
+                },
+                scrollBehavior = activeScroll,
+            )
         },
         bottomBar = {
-            FloatingNavCapsule(
+            InstrumentBottomDock(
                 destinations = destinations,
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it },

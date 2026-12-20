@@ -42,8 +42,6 @@ import top.yukonga.miuix.kmp.icon.extended.Share
 /**
  * Multi-version APK compatibility matrix card displaying per-APK scan status, LSPosed scope
  * coverage, dex-stripped reflection mode notice, and 1-tap rescan/diagnostic export controls.
- *
- * Used in System Seg 0 ([EnvironmentToolsSection]) and compactly as Group 4 on [SetupScreen].
  */
 @Composable
 fun HookCompatOverviewCard(
@@ -94,7 +92,7 @@ fun HookCompatOverviewCard(
     }
 
     val subtitle = if (compat.installedPackageCount > 0) {
-        "已检测到 ${compat.installedPackageCount}/${PackageNames.ALL_HOOK_SCOPES.size} 个作用域应用 · 点按查看详情与诊断"
+        "已检测到 ${compat.installedPackageCount}/${PackageNames.ALL_HOOK_SCOPES.size} 个作用域应用，点按查看详情与诊断"
     } else {
         "自动扫描目标 APK 符号兼容性，缺失或异常的 Hook 将自动禁用避免宿主闪退"
     }
@@ -178,7 +176,7 @@ private fun PackageCompatRow(
         !pkg.installed -> "未安装"
         pkg.versionName != null && pkg.longVersionCode != null ->
             "v${pkg.versionName} (${pkg.longVersionCode})" +
-                if (pkg.splitCount > 0) " · ${pkg.splitCount} splits" else ""
+                if (pkg.splitCount > 0) " / ${pkg.splitCount} splits" else ""
         pkg.versionName != null -> "v${pkg.versionName}"
         else -> "已安装"
     }
@@ -244,7 +242,7 @@ private fun PackageCompatRow(
                 Icon(
                     imageVector = MiuixIcons.ChevronForward,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                     tint = colors.inkTertiary,
                 )
             }

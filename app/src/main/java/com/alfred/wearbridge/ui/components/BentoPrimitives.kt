@@ -1,5 +1,7 @@
 package com.alfred.wearbridge.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,20 +14,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,11 +44,13 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
- * Elevated tonal card with a crisp hairline border and optional sink press feedback.
- * Replaces generic stock cards across the entire WearBridge UI.
+ * Clean machined surface container with hairline border and optional press sink feedback.
+ * Relies on tonal surface separation rather than decorative shadows or gradient washes.
  */
 @Composable
 fun SurfaceCard(
@@ -86,7 +95,8 @@ fun SurfaceCard(
 }
 
 /**
- * Tracked section title with optional subtitle, status badge pill, or trailing slot.
+ * Architectural section header with a slim left index bar, crisp title, optional subtitle,
+ * and right-aligned status tag or custom trailing slot.
  */
 @Composable
 fun SectionHeader(
@@ -104,7 +114,7 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -112,21 +122,21 @@ fun SectionHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.primary),
+                )
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f, fill = false),
                     style = type.sectionHeader,
-                    color = colors.inkSecondary,
+                    color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (badgeText != null) {
-                    StatusPill(
-                        text = badgeText,
-                        contentColor = badgeContentColor,
-                        containerColor = badgeContainerColor,
-                    )
-                }
             }
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
@@ -134,18 +144,186 @@ fun SectionHeader(
                     text = subtitle,
                     style = type.caption,
                     color = colors.inkTertiary,
+                    modifier = Modifier.padding(start = 11.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             trailing()
+        } else if (badgeText != null) {
+            Spacer(Modifier.width(8.dp))
+            StatusPill(
+                text = badgeText,
+                contentColor = badgeContentColor,
+                containerColor = badgeContainerColor,
+            )
         }
     }
 }
 
 /**
- * Compact capsule status badge with optional indicator dot or leading icon.
+ * Precision tactile toggle switch built purely with Compose primitives so thumb motion,
+ * track border, and disabled contrast stay consistent across Light, Dark, and Monet themes.
+ */
+@Composable
+fun InstrumentSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = WearBridgeTheme.colors
+    val trackBg by animateColorAsState(
+        targetValue = if (checked) colors.primary else colors.well,
+        animationSpec = WearBridgeTokens.crispSpring(),
+        label = "switch_track",
+    )
+    val trackBorder by animateColorAsState(
+        targetValue = if (checked) colors.primary else colors.cardBorder,
+        animationSpec = WearBridgeTokens.crispSpring(),
+        label = "switch_border",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = WearBridgeTokens.crispSpring(),
+        label = "switch_thumb",
+    )
+    val thumbColor = if (checked) colors.onPrimary else colors.card
+
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.42f)
+            .size(width = 44.dp, height = 24.dp)
+            .clip(WearBridgeTokens.PillShape)
+            .background(trackBg)
+            .border(1.dp, trackBorder, WearBridgeTokens.PillShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .padding(3.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(thumbColor),
+        )
+    }
+}
+
+/**
+ * Clean switch preference row replacing stock MIUI preference chrome with exact
+ * WearBridge typography, spacing, and tactile [InstrumentSwitch].
+ */
+@Composable
+fun BridgeSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    enabled: Boolean = true,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.50f)
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = type.cardTitle,
+                color = colors.inkPrimary,
+            )
+            if (!summary.isNullOrBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = summary,
+                    style = type.cardSummary,
+                    color = colors.inkSecondary,
+                )
+            }
+        }
+        InstrumentSwitch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+/**
+ * Clean interactive navigation / command row with optional end content and trailing chevron.
+ */
+@Composable
+fun BridgeActionRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    enabled: Boolean = true,
+    endActions: (@Composable () -> Unit)? = null,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.48f)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = type.cardTitle,
+                color = colors.inkPrimary,
+            )
+            if (!summary.isNullOrBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = summary,
+                    style = type.cardSummary,
+                    color = colors.inkSecondary,
+                )
+            }
+        }
+        if (endActions != null) {
+            endActions()
+        }
+        Icon(
+            imageVector = MiuixIcons.ChevronForward,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = colors.inkTertiary,
+        )
+    }
+}
+
+/**
+ * Crisp rectangular technical tag for live status and counts.
+ * Uses a restrained 6dp corner radius so status markers read like instrument labels rather than bubbles.
  */
 @Composable
 fun StatusPill(
@@ -158,23 +336,23 @@ fun StatusPill(
 ) {
     Row(
         modifier = modifier
-            .clip(WearBridgeTokens.PillShape)
+            .clip(WearBridgeTokens.MicroBadgeShape)
             .background(containerColor)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (dotColor != null) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(5.5.dp)
                     .background(dotColor, CircleShape),
             )
         } else if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(12.dp),
                 tint = contentColor,
             )
         }
@@ -189,7 +367,7 @@ fun StatusPill(
 }
 
 /**
- * Tactile capsule action button for contextual in-card actions (e.g. Restart plugin, Fix).
+ * Tactile machined button for contextual in-card actions (Restart plugin, Sync now, Check update).
  */
 @Composable
 fun ActionChip(
@@ -204,25 +382,31 @@ fun ActionChip(
     val colors = WearBridgeTheme.colors
     val container = when {
         prominent -> accentColor
-        else -> accentColor.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
+        else -> colors.well
     }
     val contentColor = if (prominent) {
-        if (accentColor.luminance() > 0.45f) Color(0xFF06132B) else Color.White
+        if (accentColor.luminance() > 0.45f) Color(0xFF072122) else Color.White
     } else {
-        accentColor
+        if (accentColor == colors.inkSecondary) colors.inkPrimary else accentColor
     }
-    val borderColor = if (prominent) Color.Transparent else accentColor.copy(alpha = 0.25f)
+    val borderColor = if (prominent) {
+        Color.Transparent
+    } else if (accentColor == colors.inkSecondary) {
+        colors.cardBorder
+    } else {
+        accentColor.copy(alpha = 0.35f)
+    }
 
     Row(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(WearBridgeTokens.PillShape)
+            .alpha(if (enabled) 1f else 0.42f)
+            .clip(WearBridgeTokens.ChipShape)
             .background(container)
-            .border(WearBridgeTokens.HairlineBorder, borderColor, WearBridgeTokens.PillShape)
+            .border(WearBridgeTokens.HairlineBorder, borderColor, WearBridgeTokens.ChipShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (icon != null) {
             Icon(
@@ -251,7 +435,7 @@ enum class CalloutTone {
 }
 
 /**
- * Tinted inline callout strip for contextual guidance, warnings, and embedded quick actions.
+ * Architectural left-rule notice block for guidance, warnings, and contextual actions.
  */
 @Composable
 fun InlineCallout(
@@ -265,19 +449,26 @@ fun InlineCallout(
 ) {
     val colors = WearBridgeTheme.colors
     val (accent, container) = when (tone) {
-        CalloutTone.INFO -> colors.primary to colors.primaryContainer.copy(alpha = 0.6f)
-        CalloutTone.SUCCESS -> colors.primary to colors.primaryContainer
-        CalloutTone.WARNING -> colors.warning to colors.warningContainer
-        CalloutTone.DANGER -> colors.danger to colors.dangerContainer
+        CalloutTone.INFO -> colors.primary to colors.card
+        CalloutTone.SUCCESS -> colors.primary to colors.primaryContainer.copy(alpha = if (colors.isDark) 0.55f else 0.7f)
+        CalloutTone.WARNING -> colors.warning to colors.warningContainer.copy(alpha = if (colors.isDark) 0.72f else 0.85f)
+        CalloutTone.DANGER -> colors.danger to colors.dangerContainer.copy(alpha = if (colors.isDark) 0.72f else 0.85f)
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(WearBridgeTokens.TileShape)
+            .clip(WearBridgeTokens.ChipShape)
             .background(container)
-            .border(WearBridgeTokens.HairlineBorder, accent.copy(alpha = 0.25f), WearBridgeTokens.TileShape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .drawBehind {
+                drawRect(
+                    color = accent,
+                    topLeft = Offset.Zero,
+                    size = Size(3.5.dp.toPx(), size.height),
+                )
+            }
+            .border(WearBridgeTokens.HairlineBorder, accent.copy(alpha = 0.28f), WearBridgeTokens.ChipShape)
+            .padding(start = 15.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -285,7 +476,7 @@ fun InlineCallout(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(17.dp),
                 tint = accent,
             )
         }
@@ -314,12 +505,12 @@ fun CardDivider(
 ) {
     HorizontalDivider(
         modifier = modifier.padding(horizontal = inset),
-        thickness = 0.5.dp,
+        thickness = 0.6.dp,
         color = WearBridgeTheme.colors.divider,
     )
 }
 
-/** Rounded-square pillar icon container with subtle tonal tint. */
+/** Clean squared-off icon housing for headers and notices. */
 @Composable
 fun IconBadge(
     icon: ImageVector,
@@ -345,7 +536,7 @@ fun IconBadge(
     }
 }
 
-/** Ultra-compact badge for process telemetry flags (e.g. Doze, standby bucket, OOM adj). */
+/** Ultra-compact rectangular technical tag for process flags and version tags. */
 @Composable
 fun MicroBadge(
     text: String,
@@ -355,7 +546,7 @@ fun MicroBadge(
 ) {
     Box(
         modifier = modifier
-            .clip(WearBridgeTokens.MicroBadgeShape)
+            .clip(RoundedCornerShape(5.dp))
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
@@ -370,7 +561,8 @@ fun MicroBadge(
 }
 
 /**
- * Interactive Bento capability tile for the 5-pillar Galaxy Watch suite on the Dashboard.
+ * Refined architectural capability module cell for the Dashboard matrix.
+ * Cuts duplicate badge/icon-box chrome in favor of a clean status line, crisp title, and live readout.
  */
 @Composable
 fun CapabilityTile(
@@ -389,25 +581,20 @@ fun CapabilityTile(
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
 
-    val pillFg = when {
+    val indicatorColor = when {
         statusWarning -> colors.warning
         statusActive -> accentColor
         else -> colors.inkTertiary
     }
-    val pillBg = when {
-        statusWarning -> colors.warningContainer
-        statusActive -> accentContainer
-        else -> colors.well
-    }
     val border = when {
-        statusWarning -> colors.warning.copy(alpha = 0.32f)
-        statusActive -> accentColor.copy(alpha = if (colors.isDark) 0.28f else 0.20f)
+        statusWarning -> colors.warning.copy(alpha = 0.42f)
+        statusActive -> colors.cardBorder
         else -> colors.cardBorder
     }
 
     SurfaceCard(
         modifier = modifier,
-        cornerRadius = WearBridgeTokens.TileRadius,
+        cornerRadius = WearBridgeTokens.CardRadius,
         borderColor = border,
         contentPadding = PaddingValues(WearBridgeTokens.TilePadding),
         onClick = onClick,
@@ -415,24 +602,33 @@ fun CapabilityTile(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            IconBadge(
-                icon = icon,
-                contentColor = if (statusActive || statusWarning) accentColor else colors.inkTertiary,
-                containerColor = if (statusActive || statusWarning) accentContainer else colors.well,
-                size = 34.dp,
-                iconSize = 18.dp,
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = if (statusActive || statusWarning) indicatorColor else colors.inkTertiary,
             )
-            Spacer(Modifier.weight(1f))
-            StatusPill(
-                text = statusText,
-                contentColor = pillFg,
-                containerColor = pillBg,
-                dotColor = if (statusActive || statusWarning) pillFg else null,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(indicatorColor, CircleShape),
+                )
+                Text(
+                    text = statusText,
+                    style = type.microBadge.copy(fontWeight = FontWeight.SemiBold),
+                    color = indicatorColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             text = title,
             style = type.tileTitle,
@@ -440,11 +636,11 @@ fun CapabilityTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = value,
             style = type.label.copy(fontWeight = FontWeight.SemiBold),
-            color = if (statusActive) accentColor else colors.inkSecondary,
+            color = if (statusWarning) colors.warning else if (statusActive) accentColor else colors.inkSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -460,8 +656,8 @@ fun CapabilityTile(
 }
 
 /**
- * Cohesive top overview/studio banner card used across feature tabs (DND, Alarm, Unlocks,
- * Health Bridge, System Environment, and Root Keep-Alive).
+ * Left-accent architectural instrument header for feature sections.
+ * Replaces repetitive gradient wash banners with a crisp status rail and structured layout.
  */
 @Composable
 fun PillarHeaderCard(
@@ -481,30 +677,24 @@ fun PillarHeaderCard(
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val washAlpha = if (colors.isDark) 0.14f else 0.08f
-    val border = if (borderActive) {
-        accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
-    } else {
-        colors.cardBorder
-    }
+    val railColor = if (borderActive) accentColor else colors.cardBorder
 
     SurfaceCard(
         modifier = modifier,
         cornerRadius = WearBridgeTokens.CardRadius,
-        borderColor = border,
+        borderColor = if (borderActive) accentColor.copy(alpha = if (colors.isDark) 0.35f else 0.25f) else colors.cardBorder,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = if (borderActive) washAlpha else 0f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .padding(16.dp),
+                .drawBehind {
+                    drawRect(
+                        color = railColor,
+                        topLeft = Offset.Zero,
+                        size = Size(4.dp.toPx(), size.height),
+                    )
+                }
+                .padding(start = 18.dp, end = 15.dp, top = 14.dp, bottom = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -515,8 +705,8 @@ fun PillarHeaderCard(
                     icon = icon,
                     contentColor = accentColor,
                     containerColor = accentContainer,
-                    size = 40.dp,
-                    iconSize = 20.dp,
+                    size = 38.dp,
+                    iconSize = 19.dp,
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(

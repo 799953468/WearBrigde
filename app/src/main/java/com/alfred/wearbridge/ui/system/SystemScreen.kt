@@ -7,30 +7,28 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.ScopeInfoSheet
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.components.SegmentRail
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 
 private val SystemTabs = listOf("系统环境", "进程保活")
 
 /**
- * System & Guardian Studio ("系统") screen with Miuix [TabRowWithContour]:
- * - Segment 0 ("系统环境"): Environment readiness, watch telemetry/focus, Root Wi-Fi sync, watch/LSPosed tools, DND/listener permissions, theme picker, About & Updates
- * - Segment 1 ("进程保活"): Root process keep-alive guardian, live process monitor, guard policy, and HyperOS/MIUI battery settings
+ * System & Guardian Studio ("系统") screen with [SegmentRail]:
+ * - Segment 0 ("系统环境"): Environment readiness, compat scanner, watch/LSPosed tools, DND permissions,
+ *   watch telemetry, Root Wi-Fi sync, theme picker, About & Updates
+ * - Segment 1 ("进程保活"): Root process keep-alive guardian, live process monitor, guard policy,
+ *   and HyperOS/MIUI battery settings
  */
 @Composable
 fun SystemScreen(
@@ -44,7 +42,6 @@ fun SystemScreen(
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
-    val colors = WearBridgeTheme.colors
     val segment = selectedSegment.coerceIn(0, SystemTabs.lastIndex)
     var showScopeSheet by remember { mutableStateOf(false) }
 
@@ -72,17 +69,10 @@ fun SystemScreen(
         },
     ) {
         item(key = "system_segment_bar") {
-            TabRowWithContour(
+            SegmentRail(
                 tabs = SystemTabs,
-                selectedTabIndex = segment,
-                onTabSelected = onSelectSegment,
-                modifier = Modifier.fillMaxWidth(),
-                colors = TabRowDefaults.tabRowColors(
-                    backgroundColor = colors.well,
-                    contentColor = colors.inkSecondary,
-                    selectedBackgroundColor = colors.card,
-                    selectedContentColor = colors.primary,
-                ),
+                selectedIndex = segment,
+                onSelect = onSelectSegment,
             )
         }
 

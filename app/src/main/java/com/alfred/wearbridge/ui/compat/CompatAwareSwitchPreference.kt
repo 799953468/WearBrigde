@@ -15,22 +15,20 @@ import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.data.compat.FeatureCompatUiSummary
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.compat.TargetPackageLabels
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
- * Compatibility-aware wrapper around Miuix [SwitchPreference].
+ * Compatibility-aware wrapper around [BridgeSwitchRow].
  *
- * - When the mapped feature is [HookAvailabilityState.AVAILABLE] (or not yet registered in Phase 1),
- *   renders identically to standard [SwitchPreference] with zero visual clutter.
+ * - When the mapped feature is [HookAvailabilityState.AVAILABLE] (or unregistered), renders cleanly.
  * - When [HookAvailabilityState.DEGRADED], keeps the switch interactive and appends a compact
- *   amber "部分降级" indicator with 1-tap inspection.
+ *   amber indicator with 1-tap inspection.
  * - When [HookAvailabilityState.INCOMPATIBLE_STATIC] or [HookAvailabilityState.RUNTIME_FAILED],
  *   disables the switch WITHOUT mutating the user's saved `SyncConfig` preference, shows the
- *   exact reason (`已自动禁用：<应用名> <版本号> 缺少 <原因>（原偏好已保留）` or `异常熔断`),
- *   and allows tapping to open [ApkCompatDetailSheet] for diagnostics/recovery.
+ *   exact reason, and allows tapping to open [ApkCompatDetailSheet] for diagnostics/recovery.
  */
 @Composable
 fun CompatAwareSwitchPreference(
@@ -57,7 +55,7 @@ fun CompatAwareSwitchPreference(
     val isRuntimeFailed = state == HookAvailabilityState.RUNTIME_FAILED
 
     if (!isDegraded && !isIncompatible && !isRuntimeFailed) {
-        SwitchPreference(
+        BridgeSwitchRow(
             title = title,
             summary = summary,
             checked = checked,
@@ -87,14 +85,14 @@ fun CompatAwareSwitchPreference(
         ?: "关键符号"
 
     val effectiveSummary = when {
-        isRuntimeFailed -> "运行异常已自动熔断：$rawReason · 点按下方查看详情或重置（原偏好已保留）"
+        isRuntimeFailed -> "运行异常已自动熔断：$rawReason（点按下方查看详情或重置，原偏好已保留）"
         isIncompatible -> "已自动禁用：$pkgLabel$versionStr 缺少 $rawReason（原偏好已保留）"
-        else -> "$summary · 部分降级：$rawReason"
+        else -> "$summary（部分降级：$rawReason）"
     }
     val switchEnabled = enabled && !isIncompatible && !isRuntimeFailed
 
     Column(modifier = modifier.fillMaxWidth()) {
-        SwitchPreference(
+        BridgeSwitchRow(
             title = title,
             summary = effectiveSummary,
             checked = checked,

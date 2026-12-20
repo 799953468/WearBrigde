@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.telemetry.WatchChargingState
@@ -26,6 +26,7 @@ import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
@@ -36,7 +37,6 @@ import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -111,7 +111,6 @@ fun WatchTelemetryCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            // Live telemetry preview header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -122,23 +121,23 @@ fun WatchTelemetryCard(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(WearBridgeTokens.TileShape)
+                                .clip(WearBridgeTokens.ChipShape)
                                 .background(batteryContainer)
                                 .border(
                                     WearBridgeTokens.HairlineBorder,
-                                    batteryAccent.copy(alpha = 0.28f),
-                                    WearBridgeTokens.TileShape,
+                                    batteryAccent.copy(alpha = 0.30f),
+                                    WearBridgeTokens.ChipShape,
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (telemetry.hasBatteryLevel) "${telemetry.batteryLevel}%" else "--",
-                                style = type.cardTitle.copy(fontWeight = FontWeight.Bold),
+                                style = type.metricValue,
                                 color = batteryAccent,
                                 maxLines = 1,
                             )
@@ -191,7 +190,7 @@ fun WatchTelemetryCard(
                                 if (telemetry.updatedAtMs > 0L) {
                                     add("更新于 ${formatTelemetryTime(telemetry.updatedAtMs)}")
                                 }
-                            }.joinToString(" · ")
+                            }.joinToString(" / ")
                             if (metaLine.isNotEmpty()) {
                                 Text(
                                     text = metaLine,
@@ -201,6 +200,25 @@ fun WatchTelemetryCard(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    }
+
+                    if (telemetry.hasBatteryLevel) {
+                        val levelFraction = (telemetry.batteryLevel / 100f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(WearBridgeTokens.MicroBadgeShape)
+                                .background(colors.well),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(levelFraction)
+                                    .fillMaxHeight()
+                                    .clip(WearBridgeTokens.MicroBadgeShape)
+                                    .background(batteryAccent),
+                            )
                         }
                     }
 
@@ -260,7 +278,7 @@ fun WatchTelemetryCard(
 
             CardDivider()
 
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "手表电量与 HyperOS 焦点通知",
                 summary = "采集手表电量、充电与佩戴状态，充电时推送澎湃 OS 实时焦点通知与超级岛",
                 checked = config.watchBatteryTelemetry,
@@ -271,7 +289,7 @@ fun WatchTelemetryCard(
 
             CardDivider()
 
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "满电提醒",
                 summary = "手表电量达到下方阈值或充电保护上限时推送高优提醒",
                 checked = config.watchFullChargeAlert,
@@ -297,7 +315,7 @@ fun WatchTelemetryCard(
 
             CardDivider()
 
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "蓝牙断连提醒",
                 summary = "手表与手机蓝牙连接断开时立即发出防丢通知提醒",
                 checked = config.watchDisconnectAlert,
@@ -308,7 +326,7 @@ fun WatchTelemetryCard(
 
             CardDivider()
 
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "系统蓝牙电量公告",
                 summary = "向系统蓝牙上报手表电量与充电状态，供蓝牙设置、状态栏与电量小部件显示（需勾选 com.android.bluetooth）",
                 checked = config.watchBluetoothBatteryBroadcast,
@@ -320,7 +338,7 @@ fun WatchTelemetryCard(
 
             CardDivider()
 
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "接入 HyperOS 融合设备控制中心",
                 summary = "将手表卡片与实时电量写入澎湃 OS 融合设备中心，点击卡片查看电量并跳转穿戴设置（需勾选 com.mi.health）",
                 checked = config.watchDeviceCenterBridge,

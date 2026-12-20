@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui.extensions
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -503,8 +503,9 @@ private fun WatchPluginUpdateSubSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(WearBridgeTokens.TileShape)
+                        .clip(WearBridgeTokens.ChipShape)
                         .background(colors.well)
+                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -535,14 +536,14 @@ private fun WatchPluginUpdateSubSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
-                                .clip(WearBridgeTokens.PillShape)
+                                .clip(WearBridgeTokens.MicroBadgeShape)
                                 .background(colors.divider),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                                     .fillMaxHeight()
-                                    .clip(WearBridgeTokens.PillShape)
+                                    .clip(WearBridgeTokens.MicroBadgeShape)
                                     .background(accentColor),
                             )
                         }
@@ -936,8 +937,9 @@ private fun LogPreviewBox(
     val type = WearBridgeTheme.typography
     val baseModifier = Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(10.dp))
+        .clip(WearBridgeTokens.ChipShape)
         .background(colors.well)
+        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
     val boxModifier = if (scrollable) {
         baseModifier
             .heightIn(max = 360.dp)

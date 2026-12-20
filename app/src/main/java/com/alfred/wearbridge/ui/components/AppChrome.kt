@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,14 +11,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -29,11 +33,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -42,7 +47,7 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-/** Descriptor for a top-level tab inside [FloatingNavCapsule]. */
+/** Descriptor for a top-level tab inside [InstrumentBottomDock]. */
 @Immutable
 data class NavDestination(
     val label: String,
@@ -51,59 +56,68 @@ data class NavDestination(
 )
 
 /**
- * Floating capsule bottom navigation bar built on Miuix's [FloatingNavigationBar]
- * with clear icon + Chinese label pills and an animated active capsule highlight.
+ * Grounded architectural bottom dock pinned flush to the viewport bottom.
+ * Replaces floating pill chrome with a precision top-edge active indicator bar.
  */
 @Composable
-fun FloatingNavCapsule(
+fun InstrumentBottomDock(
     destinations: List<NavDestination>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
 
-    FloatingNavigationBar(
-        modifier = modifier.padding(vertical = 6.dp),
-        color = colors.card,
-        cornerRadius = 28.dp,
-        horizontalOutSidePadding = 20.dp,
-        shadowElevation = if (colors.isDark) 6.dp else 4.dp,
-        showDivider = true,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.card)
+            .navigationBarsPadding(),
     ) {
+        HorizontalDivider(
+            thickness = WearBridgeTokens.HairlineBorder,
+            color = colors.cardBorder,
+        )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             destinations.forEachIndexed { index, dest ->
                 val selected = index == selectedIndex
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) {
-                        colors.primary.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = WearBridgeTokens.gentleSpring(),
-                    label = "nav_pill_bg",
-                )
                 val contentTint by animateColorAsState(
                     targetValue = if (selected) colors.primary else colors.inkTertiary,
-                    animationSpec = WearBridgeTokens.gentleSpring(),
-                    label = "nav_pill_tint",
+                    animationSpec = WearBridgeTokens.crispSpring(),
+                    label = "dock_tint",
+                )
+                val barColor by animateColorAsState(
+                    targetValue = if (selected) colors.primary else Color.Transparent,
+                    animationSpec = WearBridgeTokens.crispSpring(),
+                    label = "dock_bar",
                 )
 
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 66.dp)
-                        .clip(WearBridgeTokens.PillShape)
-                        .background(pillBg)
+                        .weight(1f)
+                        .fillMaxSize()
                         .clickable(
                             role = Role.Tab,
                             onClick = { onSelect(index) },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Top,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(28.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(barColor),
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Box {
                         Icon(
                             imageVector = dest.icon,
@@ -121,16 +135,87 @@ fun FloatingNavCapsule(
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = dest.label,
-                        style = WearBridgeTheme.typography.caption.copy(
+                        style = type.caption.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = contentTint,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Recessed architectural segmented rail for switching sub-views within a tab.
+ */
+@Composable
+fun SegmentRail(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val outerShape = RoundedCornerShape(11.dp)
+    val innerShape = RoundedCornerShape(8.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(outerShape)
+            .background(colors.well)
+            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, outerShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (selected) colors.card else Color.Transparent,
+                animationSpec = WearBridgeTokens.crispSpring(),
+                label = "segment_bg",
+            )
+            val border by animateColorAsState(
+                targetValue = if (selected) colors.cardBorder else Color.Transparent,
+                animationSpec = WearBridgeTokens.crispSpring(),
+                label = "segment_border",
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (selected) colors.primary else colors.inkSecondary,
+                animationSpec = WearBridgeTokens.crispSpring(),
+                label = "segment_text",
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(innerShape)
+                    .background(bg)
+                    .border(WearBridgeTokens.HairlineBorder, border, innerShape)
+                    .clickable(
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
+                    )
+                    .padding(vertical = 9.dp, horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = type.label.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -145,8 +230,7 @@ private val ChineseRefreshTexts = listOf(
 
 /**
  * Standard scrolling container for top-level tabs with Miuix spring overscroll,
- * haptic scroll-end feedback, optional pull-to-refresh, and bottom clearance for
- * the floating navigation capsule.
+ * haptic scroll-end feedback, optional pull-to-refresh, and clean bottom clearance.
  */
 @Composable
 fun PageContainer(
@@ -155,7 +239,7 @@ fun PageContainer(
     modifier: Modifier = Modifier,
     isRefreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
-    bottomExtraPadding: Dp = WearBridgeTokens.FloatingNavBottomClearance,
+    bottomExtraPadding: Dp = 20.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val listPadding = PaddingValues(

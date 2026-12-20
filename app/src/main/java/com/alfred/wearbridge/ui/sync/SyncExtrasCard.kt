@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
@@ -19,7 +20,6 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /** Event telemetry preferences and quick fallback-path sleep simulation strip. */
 @Composable
@@ -35,16 +35,16 @@ fun SyncExtrasCard(
         SectionHeader(title = "联动记录与提示")
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "记录联动事件",
-                summary = "在概览页时间线与趋势图中追踪每次状态联动",
+                summary = "在概览页日志与趋势图中追踪每次状态联动",
                 checked = config.reportEvents,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = checked) })
                 },
             )
             CardDivider()
-            SwitchPreference(
+            BridgeSwitchRow(
                 title = "切换勿扰时弹出提示",
                 summary = "后台自动切换勿扰时在手机屏幕弹出 Toast",
                 checked = config.syncToast,

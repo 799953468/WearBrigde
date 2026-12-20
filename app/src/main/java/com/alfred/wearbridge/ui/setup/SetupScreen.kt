@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -36,15 +37,14 @@ import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.InlineCallout
-import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.SectionHeader
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -63,7 +63,7 @@ import top.yukonga.miuix.kmp.icon.extended.Refresh
 
 /**
  * First-run Onboarding & Permission Readiness Wizard (also reachable anytime from
- * Dashboard TopBar or System → 权限向导).
+ * Dashboard TopBar or System -> 权限向导).
  */
 @Composable
 fun SetupScreen(
@@ -117,38 +117,47 @@ fun SetupScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.canvas)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .background(colors.card)
+                    .navigationBarsPadding(),
             ) {
-                if (state.isRootGranted && !report.allOk) {
-                    TextButton(
-                        text = if (state.busyTask != null) "正在执行 ${state.busyTask}…" else "Root 一键自动授权",
-                        onClick = { onAction(AppUiAction.FixAllWithRoot) },
-                        enabled = state.canRunRoot,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                HorizontalDivider(
+                    thickness = WearBridgeTokens.HairlineBorder,
+                    color = colors.cardBorder,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (!reviewing && !report.requiredOk) {
+                    if (state.isRootGranted && !report.allOk) {
                         TextButton(
-                            text = "暂时跳过",
-                            onClick = { showSkipConfirm = true },
-                            modifier = Modifier.weight(0.9f),
+                            text = if (state.busyTask != null) "正在执行 ${state.busyTask}…" else "Root 一键自动授权",
+                            onClick = { onAction(AppUiAction.FixAllWithRoot) },
+                            enabled = state.canRunRoot,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    TextButton(
-                        text = if (reviewing) "完成返回" else "开始使用",
-                        onClick = onComplete,
-                        enabled = reviewing || report.requiredOk,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1.3f),
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (!reviewing && !report.requiredOk) {
+                            TextButton(
+                                text = "暂时跳过",
+                                onClick = { showSkipConfirm = true },
+                                modifier = Modifier.weight(0.9f),
+                            )
+                        }
+                        TextButton(
+                            text = if (reviewing) "完成返回" else "开始使用",
+                            onClick = onComplete,
+                            enabled = reviewing || report.requiredOk,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1.3f),
+                        )
+                    }
                 }
             }
         },
@@ -160,23 +169,16 @@ fun SetupScreen(
             onRefresh = { onAction(AppUiAction.RefreshEnvironment) },
             bottomExtraPadding = 24.dp,
         ) {
-            // Welcome + Readiness Header
+            // Anodized instrument welcome header
             item(key = "welcome_hero") {
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.HeroRadius,
-                    borderColor = colors.primary.copy(alpha = if (colors.isDark) 0.30f else 0.22f),
+                    containerColor = colors.cockpitSurface,
+                    borderColor = colors.cockpitBorder,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            )
                             .padding(18.dp),
                     ) {
                         Row(
@@ -193,34 +195,53 @@ fun SetupScreen(
                                     Text(
                                         text = "WearBridge",
                                         style = type.heroTitle,
-                                        color = colors.inkPrimary,
+                                        color = colors.cockpitInkPrimary,
                                     )
                                     if (report.isChecked) {
-                                        StatusPill(
-                                            text = "${report.readyCount}/${report.totalCount} 通过",
-                                            contentColor = colors.primary,
-                                            containerColor = colors.primaryContainer,
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(WearBridgeTokens.MicroBadgeShape)
+                                                .background(colors.cockpitTrack)
+                                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.5.dp)
+                                                    .background(
+                                                        if (report.requiredOk) colors.cockpitAccent else colors.warning,
+                                                        CircleShape,
+                                                    ),
+                                            )
+                                            Text(
+                                                text = "${report.readyCount}/${report.totalCount} 通过",
+                                                style = type.microBadge.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.cockpitInkPrimary,
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "为小米等非三星安卓手机补全 Galaxy Watch 全套能力：双向联动、21 类健康桥接、相机/录音与穿戴解锁、Root 保活及 Wi-Fi 同步。",
                                     style = type.cardSummary,
-                                    color = colors.inkSecondary,
+                                    color = colors.cockpitInkSecondary,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.cockpitBorder)
+                        Spacer(Modifier.height(10.dp))
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            MicroBadge("勿扰 · 影院 · 静音", colors.primary, colors.primaryContainer)
-                            MicroBadge("闹钟 · 倒计时 · 日历", colors.primary, colors.primaryContainer)
-                            MicroBadge("21 类健康桥接", colors.primary, colors.primaryContainer)
-                            MicroBadge("解锁 · 录音 · 相机", colors.primary, colors.primaryContainer)
-                            MicroBadge("Root 保活 · Wi-Fi", colors.primary, colors.primaryContainer)
+                            SetupFeatureTag("勿扰与模式")
+                            SetupFeatureTag("时钟与日历")
+                            SetupFeatureTag("21 类健康桥接")
+                            SetupFeatureTag("解锁与手表工具")
+                            SetupFeatureTag("Root 保活与 Wi-Fi")
                         }
                     }
                 }
@@ -297,7 +318,7 @@ fun SetupScreen(
     ConfirmDialog(
         show = showSkipConfirm,
         title = "跳过环境检查？",
-        summary = "核心必需项未通过时，自动同步可能不会生效。你随时可以在「系统 → 权限向导」或概览页顶栏重新打开本页。",
+        summary = "核心必需项未通过时，自动同步可能不会生效。你随时可以在「系统 -> 权限向导」或概览页顶栏重新打开本页。",
         confirmText = "仍然跳过",
         onConfirm = {
             showSkipConfirm = false
@@ -305,6 +326,27 @@ fun SetupScreen(
         },
         onDismiss = { showSkipConfirm = false },
     )
+}
+
+@Composable
+private fun SetupFeatureTag(label: String) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(4.5.dp)
+                .background(colors.cockpitAccent, CircleShape),
+        )
+        Text(
+            text = label,
+            style = type.microBadge,
+            color = colors.cockpitInkSecondary,
+        )
+    }
 }
 
 @Composable
@@ -371,21 +413,21 @@ private fun CheckGroupCard(
                         checking && ok == null -> InfiniteProgressIndicator(modifier = Modifier.size(20.dp))
                         ok == true -> Row(
                             modifier = Modifier
-                                .clip(WearBridgeTokens.PillShape)
+                                .clip(WearBridgeTokens.MicroBadgeShape)
                                 .background(colors.primaryContainer)
                                 .border(
                                     WearBridgeTokens.HairlineBorder,
                                     colors.primary.copy(alpha = 0.25f),
-                                    WearBridgeTokens.PillShape,
+                                    WearBridgeTokens.MicroBadgeShape,
                                 )
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
                                 imageVector = MiuixIcons.Ok,
                                 contentDescription = "通过",
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(13.dp),
                                 tint = colors.primary,
                             )
                             Text(
