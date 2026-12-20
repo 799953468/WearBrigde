@@ -95,14 +95,14 @@ fun SurfaceCard(
 }
 
 /**
- * Architectural section header with a slim left index bar, crisp title, optional subtitle,
+ * Architectural section header with a slim left index bar, crisp single-line title,
  * and right-aligned status tag or custom trailing slot.
  */
 @Composable
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
+    @Suppress("UNUSED_PARAMETER") subtitle: String? = null,
     badgeText: String? = null,
     badgeContentColor: Color = WearBridgeTheme.colors.primary,
     badgeContainerColor: Color = WearBridgeTheme.colors.primaryContainer,
@@ -117,38 +117,26 @@ fun SectionHeader(
             .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.primary),
-                )
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = type.sectionHeader,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = type.caption,
-                    color = colors.inkTertiary,
-                    modifier = Modifier.padding(start = 11.dp),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(13.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.primary),
+            )
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = false),
+                style = type.sectionHeader,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))

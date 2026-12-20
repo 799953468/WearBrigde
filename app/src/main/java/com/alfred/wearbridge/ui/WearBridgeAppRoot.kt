@@ -62,13 +62,12 @@ import top.yukonga.miuix.kmp.icon.extended.Settings
 private enum class MainTab(
     val label: String,
     val title: String,
-    val subtitle: String,
     val icon: ImageVector,
 ) {
-    DASHBOARD("概览", "WearBridge", "Galaxy Watch 桥接仪表台", MiuixIcons.GridView),
-    LINK("联动", "设备联动", "勿扰、模式、闹钟与日历", MiuixIcons.Link),
-    ECOLOGY("生态", "生态与健康", "功能解锁、手表工具与 21 类健康桥接", MiuixIcons.Layers),
-    SYSTEM("系统", "系统与守护", "环境诊断、遥测与 Root 进程保活", MiuixIcons.Settings),
+    DASHBOARD("概览", "WearBridge", MiuixIcons.GridView),
+    LINK("联动", "设备联动", MiuixIcons.Link),
+    ECOLOGY("生态", "生态与健康", MiuixIcons.Layers),
+    SYSTEM("系统", "系统与守护", MiuixIcons.Settings),
 }
 
 /**
@@ -239,21 +238,10 @@ private fun MainShell(
         }
     }
 
-    val topSubtitle = if (current == MainTab.DASHBOARD) {
-        when {
-            !state.isChecked -> "正在检测手表套件…"
-            state.isModuleActive -> "Galaxy Watch 桥接仪表台"
-            else -> "模块待激活"
-        }
-    } else {
-        current.subtitle
-    }
-
     Scaffold(
         topBar = {
             SmallTopAppBar(
                 title = current.title,
-                subtitle = topSubtitle,
                 actions = {
                     if (current == MainTab.DASHBOARD) {
                         IconButton(onClick = onOpenSetup) {
