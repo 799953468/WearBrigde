@@ -92,14 +92,16 @@ class CameraProtocolCodecTest {
     fun parsesAndNormalizesTimerCountdownsToSupportedBuckets() {
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds(null))
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds("off"))
+        assertEquals(0, CameraProtocolCodec.parseTimerSeconds("disabled"))
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds("0s"))
-        assertEquals(3, CameraProtocolCodec.parseTimerSeconds("2"))
+        assertEquals(2, CameraProtocolCodec.parseTimerSeconds("2"))
         assertEquals(3, CameraProtocolCodec.parseTimerSeconds("3s"))
         assertEquals(5, CameraProtocolCodec.parseTimerSeconds("TIMER_5S"))
         assertEquals(10, CameraProtocolCodec.parseTimerSeconds("10"))
         assertEquals(10, CameraProtocolCodec.parseTimerSeconds("15s"))
 
-        assertEquals("off", CameraProtocolCodec.timerSecondsToProtocolValue(0))
+        assertEquals("0", CameraProtocolCodec.timerSecondsToProtocolValue(0))
+        assertEquals("2", CameraProtocolCodec.timerSecondsToProtocolValue(2))
         assertEquals("3", CameraProtocolCodec.timerSecondsToProtocolValue(3))
         assertEquals("5", CameraProtocolCodec.timerSecondsToProtocolValue(5))
         assertEquals("10", CameraProtocolCodec.timerSecondsToProtocolValue(10))
@@ -114,6 +116,9 @@ class CameraProtocolCodecTest {
         assertEquals(1.5, CameraProtocolCodec.stepZoom(1.0, increase = true), 0.001)
         assertEquals(1.0, CameraProtocolCodec.stepZoom(1.0, increase = false), 0.001)
         assertEquals("3.5", CameraProtocolCodec.formatZoom(3.52))
+        assertEquals(100, CameraProtocolCodec.zoomMultiplierToProtocolValue(1.0))
+        assertEquals(150, CameraProtocolCodec.zoomMultiplierToProtocolValue(1.5))
+        assertEquals(1000, CameraProtocolCodec.zoomMultiplierToProtocolValue(10.0))
 
         assertEquals("front", CameraProtocolCodec.resolveNextLensState("back", null))
         assertEquals("back", CameraProtocolCodec.resolveNextLensState("front", ""))
@@ -122,6 +127,7 @@ class CameraProtocolCodecTest {
 
         assertEquals("on", CameraProtocolCodec.normalizeFlashState("on", "off"))
         assertEquals("off", CameraProtocolCodec.normalizeFlashState("0", "auto"))
+        assertEquals("auto_off", CameraProtocolCodec.normalizeFlashState("auto", "off"))
         assertEquals("on", CameraProtocolCodec.normalizeFlashState(null, "off"))
     }
 
@@ -153,15 +159,24 @@ class CameraProtocolCodecTest {
         val statesJson = CameraProtocolCodec.buildCurrentStatesJson(
             modeName = "Photo",
             lensState = "back",
-            timerSeconds = 3,
+            timerSeconds = 2,
             flashState = "auto",
             zoomLevel = 2.0,
             isRecording = false,
         )
         assertTrue(statesJson.contains("\"modeName\":\"Photo\""))
+        assertTrue(statesJson.contains("\"isRecordingMode\":false"))
+        assertTrue(statesJson.contains("\"isSupported\":1"))
         assertTrue(statesJson.contains("\"lensState\":\"back\""))
-        assertTrue(statesJson.contains("\"timerState\":\"3\""))
-        assertTrue(statesJson.contains("\"zoomLevel\":2.0"))
-        assertTrue(statesJson.contains("\"isSupported\":true"))
+        assertTrue(statesJson.contains("\"flashState\":\"auto_off\""))
+        assertTrue(statesJson.contains("\"timerState\":\"2\""))
+        assertTrue(statesJson.contains("\"zoomLevel\":200"))
+        assertTrue(statesJson.contains("\"zoomMin\":100"))
+        assertTrue(statesJson.contains("\"zoomMax\":1000"))
+        assertTrue(statesJson.contains("\"zoomStep\":50"))
+        assertTrue(statesJson.contains("\"callStatus\":\"call_state_off\""))
+
+        val cameraStateJson = CameraProtocolCodec.buildCameraStateJson("Photo", isSupported = true, timestampMs = 123L)
+        assertTrue(cameraStateJson.contains("\"isSupported\":1"))
     }
 }

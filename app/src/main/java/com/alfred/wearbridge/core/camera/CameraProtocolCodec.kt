@@ -60,11 +60,17 @@ object CameraProtocolCodec {
         MediaBridgeContract.CMD_REQUEST_WFD_DISCONNECT,
     )
 
-    val SUPPORTED_TIMER_SECONDS: Set<Int> = setOf(0, 3, 5, 10)
+    val SUPPORTED_TIMER_SECONDS: Set<Int> = setOf(0, 2, 3, 5, 10)
 
     const val MIN_ZOOM_LEVEL: Double = 1.0
     const val MAX_ZOOM_LEVEL: Double = 10.0
     const val ZOOM_STEP: Double = 0.5
+    const val ZOOM_PROTOCOL_SCALE: Int = 100
+    const val MIN_ZOOM_PROTOCOL: Int = 100
+    const val MAX_ZOOM_PROTOCOL: Int = 1000
+    const val ZOOM_STEP_PROTOCOL: Int = 50
+    const val DEFAULT_PREVIEW_WIDTH: Int = 480
+    const val DEFAULT_PREVIEW_HEIGHT: Int = 640
 
     /** Returns `true` when [msgId] should be bridged to WearBridge's phone camera controller. */
     fun isBridgedCommand(msgId: String?): Boolean = msgId != null && msgId in BRIDGED_COMMANDS
@@ -114,51 +120,85 @@ object CameraProtocolCodec {
         "{\"msgId\":\"${escapeJson(msgId)}\",\"value\":$value}"
 
     /**
-     * Encodes the `on-set-current-states` JSON snapshot sent to the watch so its UI enables
-     * shutter, timer, mode switch, zoom, and lens controls cleanly.
+     * Encodes the `on-set-current-states` JSON snapshot matching Samsung Watch Camera Controller
+     * `com.samsung.android.watch.cameracontroller.model.message.CurrentStates` (v5.0.00.31).
+     *
+     * Key type constraints enforced by the watch app's Gson deserialization:
+     * - `isSupported`, `zoomLevel`, `zoomMin`, `zoomMax`, `zoomStep`, `timeStamp`,
+     *   `previewWidth`, `previewHeight`, `orientation`, `isStorageAvailable` MUST be JSON ints
+     *   (zoom values are percentage-scaled: `1.0x == 100`, `10.0x == 1000`).
+     * - `timerState` MUST be one of `"0"`, `"2"`, `"3"`, `"5"`, `"10"` (never `"off"`, which
+     *   triggers NPE / `NumberFormatException` in `ResourceUtil` / `PreviewViewModel`).
+     * - `isRecordingMode` (not `isRecording`) is boolean.
      */
     fun buildCurrentStatesJson(
         modeName: String = "Photo",
         lensState: String = "back",
         timerSeconds: Int = 0,
-        flashState: String = "auto",
+        flashState: String = "off",
         zoomLevel: Double = 1.0,
         isRecording: Boolean = false,
     ): String {
         val normalizedTimer = normalizeTimerSeconds(timerSeconds)
         val timerToken = timerSecondsToProtocolValue(normalizedTimer)
-        val clampedZoom = clampZoomLevel(zoomLevel)
+        val normalizedFlash = normalizeFlashState(flashState, current = "off")
+        val zoomProtocol = zoomMultiplierToProtocolValue(zoomLevel)
         return buildString {
             append('{')
             append("\"modeName\":\"").append(escapeJson(modeName)).append("\",")
-            append("\"isSupported\":true,")
+            append("\"isRecordingMode\":").append(isRecording).append(',')
+            append("\"isSupported\":1,")
             append("\"lensState\":\"").append(escapeJson(lensState)).append("\",")
+            append("\"flashState\":\"").append(escapeJson(normalizedFlash)).append("\",")
             append("\"timerState\":\"").append(timerToken).append("\",")
-            append("\"flashState\":\"").append(escapeJson(flashState)).append("\",")
-            append("\"zoomLevel\":").append(formatZoom(clampedZoom)).append(',')
-            append("\"minZoom\":").append(formatZoom(MIN_ZOOM_LEVEL)).append(',')
-            append("\"maxZoom\":").append(formatZoom(MAX_ZOOM_LEVEL)).append(',')
-            append("\"isRecording\":").append(isRecording)
+            append("\"zoomLevel\":").append(zoomProtocol).append(',')
+            append("\"zoomMin\":").append(MIN_ZOOM_PROTOCOL).append(',')
+            append("\"zoomMax\":").append(MAX_ZOOM_PROTOCOL).append(',')
+            append("\"zoomStep\":").append(ZOOM_STEP_PROTOCOL).append(',')
+            append("\"timeStamp\":0,")
+            append("\"previewWidth\":").append(DEFAULT_PREVIEW_WIDTH).append(',')
+            append("\"previewHeight\":").append(DEFAULT_PREVIEW_HEIGHT).append(',')
+            append("\"orientation\":0,")
+            append("\"callStatus\":\"call_state_off\",")
+            append("\"isStorageAvailable\":1,")
+            append("\"supportNewTimerConcept\":false,")
+            append("\"isStorageFull\":false,")
+            append("\"supportSingletakeVideoSnapshot\":false,")
+            append("\"motionPhotoState\":\"off\",")
+            append("\"motionPhotoSupportedMode\":false,")
+            append("\"supportMotionPhotoAuto\":false,")
+            append("\"supportFlashType\":\"notSupport\",")
+            append("\"switchCameraAvailable\":true,")
+            append("\"unavailableTemporarily\":\"\",")
+            append("\"resizableMode\":false")
             append('}')
         }
     }
 
-    /** Encodes `on-set-camera-state` payload expected by `AidlStubBinder.java:371`. */
+    /** Encodes `on-set-special-states` payload enabling watch zoom bezel/button controls. */
+    fun buildSpecialStatesZoomJson(): String =
+        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\"}"
+
+    /** Encodes `on-set-camera-state` payload expected by `AidlStubBinder.java:371` (`isSupported` is int `0`/`1`). */
     fun buildCameraStateJson(
         modeName: String,
         isSupported: Boolean = true,
         timestampMs: Long,
-    ): String =
-        "{\"modeName\":\"${escapeJson(modeName)}\",\"isSupported\":$isSupported,\"timestamp\":$timestampMs}"
+    ): String {
+        val supportedFlag = if (isSupported) 1 else 0
+        return "{\"modeName\":\"${escapeJson(modeName)}\",\"isSupported\":$supportedFlag,\"timestamp\":$timestampMs}"
+    }
 
     /**
      * Parses watch timer strings (`"off"`, `"0"`, `"2"`, `"3"`, `"3s"`, `"5"`, `"5s"`, `"10"`, `"10s"`,
-     * `"TIMER_3S"`, etc.) into one of the supported Tier A countdown durations: `0`, `3`, `5`, or `10` seconds.
+     * `"TIMER_5S"`, etc.) into one of the supported Tier A countdown durations: `0`, `2`, `3`, `5`, or `10` seconds.
      */
     fun parseTimerSeconds(raw: String?): Int {
         if (raw.isNullOrBlank()) return 0
         val normalized = raw.trim().lowercase()
-        if (normalized == "off" || normalized == "none" || normalized == "0" || normalized == "0s") {
+        if (normalized == "off" || normalized == "none" || normalized == "disabled" ||
+            normalized == "0" || normalized == "0s" || normalized == "-1"
+        ) {
             return 0
         }
         val digits = normalized.filter { it.isDigit() }
@@ -166,20 +206,30 @@ object CameraProtocolCodec {
         return normalizeTimerSeconds(parsed)
     }
 
-    /** Maps any integer duration to the nearest supported Tier A countdown bucket (0, 3, 5, 10s). */
+    /** Maps any integer duration to the nearest supported watch timer bucket (`0`, `2`, `3`, `5`, `10`s). */
     fun normalizeTimerSeconds(seconds: Int): Int = when {
         seconds <= 0 -> 0
-        seconds <= 3 -> 3
+        seconds <= 2 -> 2
+        seconds == 3 -> 3
         seconds <= 5 -> 5
         else -> 10
     }
 
+    /**
+     * Encodes timer seconds into the numeric string token expected by watch `ResourceUtil.mTimerResourceMap`
+     * (`"0"`, `"2"`, `"3"`, `"5"`, `"10"`).
+     */
     fun timerSecondsToProtocolValue(seconds: Int): String = when (normalizeTimerSeconds(seconds)) {
-        0 -> "off"
+        0 -> "0"
+        2 -> "2"
         3 -> "3"
         5 -> "5"
         else -> "10"
     }
+
+    /** Converts a zoom multiplier (e.g. `1.5x`) into the watch's percentage-scaled integer (`150`). */
+    fun zoomMultiplierToProtocolValue(level: Double): Int =
+        (clampZoomLevel(level) * ZOOM_PROTOCOL_SCALE).roundToInt()
 
     /** Parses a watch zoom level string and clamps it within `[MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL]`. */
     fun parseZoomLevel(raw: String?, fallback: Double = MIN_ZOOM_LEVEL): Double {
@@ -218,15 +268,16 @@ object CameraProtocolCodec {
         }
     }
 
-    /** Normalizes flash state (`"off"`, `"on"`, `"auto"`). */
-    fun normalizeFlashState(requested: String?, current: String = "auto"): String {
+    /** Normalizes flash state to watch `Constants.FlashState` tokens (`"off"`, `"on"`, `"auto_off"`, `"auto_on"`). */
+    fun normalizeFlashState(requested: String?, current: String = "off"): String {
         return when (requested?.trim()?.lowercase()) {
             "off", "0" -> "off"
             "on", "1" -> "on"
-            "auto", "2" -> "auto"
+            "auto_on" -> "auto_on"
+            "auto", "auto_off", "2" -> "auto_off"
             else -> when (current.lowercase()) {
                 "off" -> "on"
-                "on" -> "auto"
+                "on" -> "auto_off"
                 else -> "off"
             }
         }

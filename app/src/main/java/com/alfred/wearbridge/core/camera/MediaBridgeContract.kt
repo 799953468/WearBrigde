@@ -84,6 +84,8 @@ object MediaBridgeContract {
     const val EVT_ON_RESUME_RECORDING = "on-resume-recording"
     const val EVT_ON_SET_CURRENT_STATES = "on-set-current-states"
     const val EVT_ON_SET_CAMERA_STATE = "on-set-camera-state"
+    const val EVT_ON_SET_SPECIAL_STATES = "on-set-special-states"
+    const val EVT_ON_PRESENTATION_INITIALIZED = "on-presentation-initialized"
     const val EVT_ON_SET_TIMER_STATE = "on-set-timer-state"
     const val EVT_ON_TIMER_START = "on_timer_start"
     const val EVT_ON_CANCEL_TIMER = "on-cancel-timer"

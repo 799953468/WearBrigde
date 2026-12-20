@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 data class CameraControllerState(
     val modeName: String = "Photo",
     val lensState: String = "back",
-    val flashState: String = "auto",
+    val flashState: String = "off",
     val timerSeconds: Int = 0,
     val zoomLevel: Double = CameraProtocolCodec.MIN_ZOOM_LEVEL,
     val isRecording: Boolean = false,
@@ -128,7 +128,16 @@ class CameraBridgeController internal constructor(
                 val snap = state
                 launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
                 broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
+                // Cancel the watch's 30s WFD mirroring timeout and hide the connecting spinner
+                // before pushing CurrentStates (ServiceConnection delays ON_PRESENTATION_INITIALIZED by 200ms).
+                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED, "")
+                safeSleep(PRESENTATION_SETTLE_MS)
                 pushCurrentStates(targetPlugin)
+                broadcastStatePush(
+                    targetPlugin,
+                    MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
+                    CameraProtocolCodec.buildSpecialStatesZoomJson(),
+                )
             }
 
             MediaBridgeContract.CMD_REQUEST_SWITCH_TO_PHOTO -> {
@@ -204,7 +213,7 @@ class CameraBridgeController internal constructor(
                 broadcastStatePush(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
-                    CameraProtocolCodec.formatZoom(nextZoom),
+                    CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
                 )
             }
 
@@ -216,7 +225,7 @@ class CameraBridgeController internal constructor(
                 broadcastStatePush(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
-                    CameraProtocolCodec.formatZoom(nextZoom),
+                    CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
                 )
             }
 
@@ -228,7 +237,7 @@ class CameraBridgeController internal constructor(
                 broadcastStatePush(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
-                    CameraProtocolCodec.formatZoom(nextZoom),
+                    CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
                 )
             }
 
@@ -275,7 +284,7 @@ class CameraBridgeController internal constructor(
         if (timerSec > 0) {
             val generation = activeTimerGeneration.incrementAndGet()
             timerCancelled.set(false)
-            broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_TIMER_START, timerSec.toString())
+            broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_TIMER_START, "")
             val totalMs = timerSec * 1000L
             var elapsed = 0L
             while (elapsed < totalMs) {
@@ -377,6 +386,7 @@ class CameraBridgeController internal constructor(
         internal const val CMD_LAUNCH_XIAOMI_CAMERA_COMPONENT =
             "am start -n ${MediaBridgeContract.XIAOMI_CAMERA_ACTIVITY}"
 
+        private const val PRESENTATION_SETTLE_MS = 250L
         private const val MODE_SWITCH_SETTLE_MS = 600L
         private const val TIMER_POLL_SLICE_MS = 200L
         private const val THUMBNAIL_POLL_ATTEMPTS = 8

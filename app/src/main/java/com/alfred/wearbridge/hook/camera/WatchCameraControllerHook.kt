@@ -654,10 +654,19 @@ internal object WatchCameraControllerHook {
         if (!isEnabled()) return
         val sc = resolveServiceConnection(context, cl) ?: return
         when (command) {
-            MediaBridgeContract.EVT_ON_SET_SUPPORTED,
-            MediaBridgeContract.EVT_ON_SUPPORT_PHOTO_VIDEO_MODE_CHANGE,
-            -> {
+            MediaBridgeContract.EVT_ON_SET_SUPPORTED -> {
                 sendBooleanMessageToWatch(sc, command, value.equals("true", ignoreCase = true))
+            }
+            MediaBridgeContract.EVT_ON_SUPPORT_PHOTO_VIDEO_MODE_CHANGE -> {
+                sendStringMessageToWatch(sc, command, null)
+            }
+            MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL -> {
+                val zoom = value?.toDoubleOrNull()
+                if (zoom != null) {
+                    sendDoubleMessageToWatch(sc, command, zoom)
+                } else {
+                    sendStringMessageToWatch(sc, command, value?.takeIf { it.isNotEmpty() })
+                }
             }
             else -> {
                 val payload = value?.takeIf { it.isNotEmpty() }
@@ -696,10 +705,10 @@ internal object WatchCameraControllerHook {
                 null,
             )
             sendBooleanMessageToWatch(sc, MediaBridgeContract.EVT_ON_SET_SUPPORTED, true)
-            sendBooleanMessageToWatch(
+            sendStringMessageToWatch(
                 sc,
                 MediaBridgeContract.EVT_ON_SUPPORT_PHOTO_VIDEO_MODE_CHANGE,
-                true,
+                null,
             )
         }
     }
@@ -825,6 +834,18 @@ internal object WatchCameraControllerHook {
                 "sendMessageToConsumer",
                 String::class.java,
                 Int::class.javaPrimitiveType!!,
+            )
+            method.invoke(sc, msgId, value)
+        }
+    }
+
+    private fun sendDoubleMessageToWatch(sc: Any, msgId: String, value: Double) {
+        safely("sendMessageToConsumer(String, Double) $msgId") {
+            val method = Reflect.findMethodExact(
+                sc.javaClass,
+                "sendMessageToConsumer",
+                String::class.java,
+                Double::class.javaPrimitiveType!!,
             )
             method.invoke(sc, msgId, value)
         }

@@ -56,19 +56,21 @@ class CameraBridgeControllerTest {
         assertEquals("Photo", launchedMode)
         assertTrue(shellCommands.any { it.contains("com.android.camera") && it.contains("STILL_IMAGE_CAMERA") })
         assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_CAMERA_STARTED })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED })
         assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES })
 
-        // 2. Configure 3-second timer.
-        controller.executeCommandSync(MediaBridgeContract.CMD_SET_TIMER_STATE, "3s", PackageNames.PLUGIN)
-        assertEquals(3, controller.currentState().timerSeconds)
-        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_TIMER_STATE && it.second == "3" })
+        // 2. Configure 2-second timer (watch classic cycle: 0 -> 2 -> 5 -> 10).
+        controller.executeCommandSync(MediaBridgeContract.CMD_SET_TIMER_STATE, "2", PackageNames.PLUGIN)
+        assertEquals(2, controller.currentState().timerSeconds)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_TIMER_STATE && it.second == "2" })
 
-        // 3. Take picture -> waits 3000ms, triggers KEYCODE_CAMERA (27), pushes thumbnail back.
+        // 3. Take picture -> waits 2000ms, triggers KEYCODE_CAMERA (27), pushes thumbnail back.
         shellCommands.clear()
         sleptDurations.clear()
         controller.executeCommandSync(MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE, "", PackageNames.PLUGIN)
-        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_TIMER_START && it.second == "3" })
-        assertTrue(sleptDurations.sum() >= 3_000L)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_TIMER_START && it.second == "" })
+        assertTrue(sleptDurations.sum() >= 2_000L)
         assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_CAMERA))
         assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_PICTURE_TAKEN })
         assertEquals(1, pushedThumbnails.size)
@@ -124,10 +126,12 @@ class CameraBridgeControllerTest {
         controller.executeCommandSync(MediaBridgeContract.CMD_INCREASE_ZOOM_VALUE, "", PackageNames.PLUGIN)
         assertEquals(1.5, controller.currentState().zoomLevel, 0.001)
         assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_ZOOM_IN))
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL && it.second == "150" })
 
         controller.executeCommandSync(MediaBridgeContract.CMD_SET_ZOOM_LEVEL, "1.0", PackageNames.PLUGIN)
         assertEquals(1.0, controller.currentState().zoomLevel, 0.001)
         assertTrue(shellCommands.contains(CameraBridgeController.CMD_KEYEVENT_ZOOM_OUT))
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL && it.second == "100" })
 
         // Lens toggle launches front camera and notifies watch.
         controller.executeCommandSync(MediaBridgeContract.CMD_SET_LENS_STATE, "", PackageNames.PLUGIN)
