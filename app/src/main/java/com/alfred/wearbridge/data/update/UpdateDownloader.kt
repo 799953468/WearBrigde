@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 
 /** Live state of an in-app APK update download and install lifecycle. */
@@ -69,12 +70,18 @@ class UpdateDownloader(
     private val connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val filePrefix: String = DEFAULT_FILE_PREFIX,
 ) {
-    constructor(context: Context) : this(
-        updatesDir = File(context.applicationContext.cacheDir, UPDATES_DIR_NAME),
+    constructor(
+        context: Context,
+        dirName: String = UPDATES_DIR_NAME,
+        filePrefix: String = DEFAULT_FILE_PREFIX,
+    ) : this(
+        updatesDir = File(context.applicationContext.cacheDir, dirName),
+        filePrefix = filePrefix,
     )
 
-    fun apkFileForTag(tag: String): File = File(updatesDir, apkFileNameForTag(tag))
+    fun apkFileForTag(tag: String): File = File(updatesDir, apkFileNameForTag(tag, filePrefix))
 
     /**
      * Returns an already-downloaded APK for [info] if present, valid ZIP/APK magic, and matching
@@ -310,6 +317,9 @@ class UpdateDownloader(
 
     companion object {
         const val UPDATES_DIR_NAME = "updates"
+        const val WATCH_PLUGIN_UPDATES_DIR_NAME = "watch_plugin_updates"
+        const val DEFAULT_FILE_PREFIX = "WearBridge"
+        const val WATCH_PLUGIN_FILE_PREFIX = "WearDirtyFrag"
         private const val PART_SUFFIX = ".part"
         private const val BUFFER_SIZE = 16 * 1024
         private const val CONNECT_TIMEOUT_MS = 15_000
@@ -320,9 +330,29 @@ class UpdateDownloader(
 
         private val SAFE_TAG_REGEX = Regex("[^A-Za-z0-9._-]")
 
-        fun apkFileNameForTag(tag: String): String {
+        fun apkFileNameForTag(tag: String, filePrefix: String = DEFAULT_FILE_PREFIX): String {
             val cleaned = tag.trim().replace(SAFE_TAG_REGEX, "_").ifBlank { "latest" }
-            return "WearBridge-$cleaned.apk"
+            val safePrefix = filePrefix.trim().replace(SAFE_TAG_REGEX, "_").ifBlank { DEFAULT_FILE_PREFIX }
+            return "$safePrefix-$cleaned.apk"
+        }
+
+        /** Computes lowercase SHA-256 hex digest for [file], or `null` on I/O failure. */
+        fun computeSha256Hex(file: File): String? {
+            if (!file.isFile) return null
+            return try {
+                val md = MessageDigest.getInstance("SHA-256")
+                val buf = ByteArray(BUFFER_SIZE)
+                FileInputStream(file).use { input ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        if (read > 0) md.update(buf, 0, read)
+                    }
+                }
+                md.digest().joinToString("") { "%02x".format(it) }
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         /** Verifies the standard PKZIP local file header (`PK\x03\x04`) required by all APK files. */

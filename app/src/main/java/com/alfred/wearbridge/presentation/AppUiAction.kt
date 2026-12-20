@@ -103,6 +103,9 @@ sealed interface AppUiAction {
     data object RefreshWatchPlugin : AppUiAction
     data class RunWatchPluginCommand(val command: WatchPluginCommand) : AppUiAction
     data object ClearWatchPluginResult : AppUiAction
+    data class CheckWatchPluginUpdate(val manual: Boolean = true) : AppUiAction
+    data class InstallWatchPluginUpdate(val forceRedownload: Boolean = false) : AppUiAction
+    data object CancelWatchPluginDownload : AppUiAction
 
     data object ClearEventLogs : AppUiAction
     data object ClearSyncStats : AppUiAction

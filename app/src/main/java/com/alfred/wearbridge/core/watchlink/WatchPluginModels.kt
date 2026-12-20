@@ -32,6 +32,8 @@ data class WatchPluginUiState(
     val connected: Boolean = false,
     val model: String = "",
     val sdk: Int = 0,
+    val appVersion: String = "",
+    val appVersionCode: Int = 0,
     val executing: Boolean = false,
     val isRefreshing: Boolean = false,
     val activeCommand: WatchPluginCommand? = null,

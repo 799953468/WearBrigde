@@ -399,6 +399,8 @@ class WatchPluginRepository(
                 verifiedCertFingerprint = credentials.shortCertFingerprint,
                 model = model,
                 sdk = if (hello.sdk > 0) hello.sdk else state.sdk,
+                appVersion = hello.appVersion.trim().ifBlank { state.appVersion },
+                appVersionCode = if (hello.appVersionCode > 0) hello.appVersionCode else state.appVersionCode,
                 statusText = if (state.executing) {
                     "正在执行「${state.activeCommand?.title ?: "任务"}」…"
                 } else {

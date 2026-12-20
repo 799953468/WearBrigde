@@ -13,6 +13,7 @@ data class UpdateInfo(
     val apkDownloadUrl: String? = null,
     val apkFileName: String? = null,
     val apkSizeBytes: Long? = null,
+    val apkSha256: String? = null,
 ) {
     /**
      * Direct APK download URL for in-app downloading.
@@ -112,6 +113,7 @@ object VersionComparator {
         apkDownloadUrl: String? = null,
         apkFileName: String? = null,
         apkSizeBytes: Long? = null,
+        apkSha256: String? = null,
     ): UpdateCheckResult {
         val trimmedTag = tag.trim()
         if (trimmedTag.isEmpty()) return UpdateCheckResult.Failed("响应缺少版本号")
@@ -128,6 +130,7 @@ object VersionComparator {
                 apkDownloadUrl = apkDownloadUrl?.trim()?.takeIf { it.isNotEmpty() },
                 apkFileName = apkFileName?.trim()?.takeIf { it.isNotEmpty() },
                 apkSizeBytes = apkSizeBytes?.takeIf { it > 0L },
+                apkSha256 = apkSha256?.trim()?.lowercase()?.takeIf { it.length == 64 },
             ),
         )
     }

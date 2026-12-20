@@ -20,6 +20,7 @@ import com.alfred.wearbridge.data.telemetry.SyncStatus
 import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateInfo
+import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 
 /** Environment readiness snapshot plus active refresh flag. */
 data class EnvironmentState(
@@ -96,6 +97,73 @@ val BridgedHealthCategoryCatalog: List<HealthCategoryItem> = listOf(
     HealthCategoryItem(HealthCategory.ABNORMAL_ALERT, "异常告警", HealthCategoryGroup.SLEEP_AND_ALERTS),
 )
 
+/** Live download / verification / watch-push lifecycle for the DirtyFrag watch plugin APK. */
+sealed interface WatchPluginInstallPhase {
+    data object Idle : WatchPluginInstallPhase
+
+    data class Downloading(
+        val tag: String,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = -1L,
+        val bytesPerSecond: Long = 0L,
+    ) : WatchPluginInstallPhase {
+        val progress: Float?
+            get() = if (totalBytes > 0L) {
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+
+        val percent: Int?
+            get() = progress?.let { (it * 100f).toInt().coerceIn(0, 100) }
+    }
+
+    data class Verifying(val tag: String) : WatchPluginInstallPhase
+
+    data class ReadyToPush(
+        val tag: String,
+        val filePath: String,
+        val fileSizeBytes: Long,
+    ) : WatchPluginInstallPhase
+
+    data class Pushing(
+        val tag: String,
+        val transport: WatchApkTransport = WatchApkTransport.UNKNOWN,
+        val detail: String = "正在推送手表插件到手表…",
+    ) : WatchPluginInstallPhase
+
+    data class Pushed(
+        val tag: String,
+        val detail: String,
+        val pushedAtMs: Long,
+    ) : WatchPluginInstallPhase
+
+    data class Failed(
+        val tag: String,
+        val message: String,
+        val canRetryPushOnly: Boolean = false,
+    ) : WatchPluginInstallPhase
+}
+
+/** Update check & one-tap watch installation state for `WearDirtyFrag-Release`. */
+data class WatchPluginUpdateState(
+    val isChecking: Boolean = false,
+    val hasChecked: Boolean = false,
+    val installedVersion: String? = null,
+    val versionSource: WatchPluginVersionSource = WatchPluginVersionSource.UNKNOWN,
+    val latestRelease: UpdateInfo? = null,
+    val hasUpdate: Boolean = false,
+    val usedPrereleaseFallback: Boolean = false,
+    val statusMessage: String? = null,
+    val installPhase: WatchPluginInstallPhase = WatchPluginInstallPhase.Idle,
+) {
+    val isBusy: Boolean
+        get() = isChecking ||
+            installPhase is WatchPluginInstallPhase.Downloading ||
+            installPhase is WatchPluginInstallPhase.Verifying ||
+            installPhase is WatchPluginInstallPhase.Pushing
+}
+
 /** GitHub release check status, selected update channel, download state, and banner dismissal flag. */
 data class UpdateState(
     val channel: UpdateChannel = UpdateChannel.STABLE,
@@ -136,6 +204,7 @@ data class AppUiState(
     val keepAlive: KeepAliveState = KeepAliveState(),
     val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
     val watchPlugin: WatchPluginUiState = WatchPluginUiState(),
+    val watchPluginUpdate: WatchPluginUpdateState = WatchPluginUpdateState(),
     val wifiSync: WifiSyncUiState = WifiSyncUiState(),
     val watchApkInstall: WatchApkInstallUiState = WatchApkInstallUiState(),
     val hookCompat: HookCompatUiState = HookCompatUiState(),

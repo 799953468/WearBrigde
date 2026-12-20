@@ -43,6 +43,8 @@ object WatchLinkProtocol {
         val phoneNonce: String,
         val ts: Long,
         val sig: String,
+        val appVersion: String = "",
+        val appVersionCode: Int = 0,
     )
 
     data class Bye(
@@ -192,6 +194,8 @@ object WatchLinkProtocol {
             phoneNonce = obj.string("pn", ""),
             ts = obj.long("ts", 0L),
             sig = obj.string("sig", ""),
+            appVersion = obj.string("appVer", "").trim(),
+            appVersionCode = obj.int("appCode", 0),
         )
     }
 

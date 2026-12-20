@@ -41,6 +41,12 @@ object PackageNames {
     const val RELEASES_API_URL = "https://api.github.com/repos/799953468/WearBrigde/releases/latest"
     const val RELEASES_ATOM_URL = "$REPO_URL/releases.atom"
 
+    const val WATCH_PLUGIN_REPO_URL = "https://github.com/799953468/WearDirtyFrag-Release"
+    const val WATCH_PLUGIN_RELEASES_URL = "$WATCH_PLUGIN_REPO_URL/releases"
+    const val WATCH_PLUGIN_RELEASES_API_URL =
+        "https://api.github.com/repos/799953468/WearDirtyFrag-Release/releases?per_page=20"
+    const val WATCH_PLUGIN_RELEASES_ATOM_URL = "$WATCH_PLUGIN_REPO_URL/releases.atom"
+
     /** All packages declared in META-INF/xposed/scope.list. */
     val ALL_HOOK_SCOPES: List<String> = listOf(
         PLUGIN,

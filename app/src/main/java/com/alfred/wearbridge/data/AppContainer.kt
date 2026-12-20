@@ -41,6 +41,7 @@ import com.alfred.wearbridge.data.telemetry.WatchTelemetryStore
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInstaller
 import com.alfred.wearbridge.data.update.UpdateRepository
+import com.alfred.wearbridge.data.update.WatchPluginUpdateRepository
 import com.alfred.wearbridge.data.watchlink.WatchPluginRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 import io.github.libxposed.service.XposedService
@@ -148,6 +149,12 @@ class AppContainer(
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
     val updateDownloader: UpdateDownloader = UpdateDownloader(appContext)
     val updateInstaller: UpdateInstaller = UpdateInstaller(appContext)
+    val watchPluginUpdateRepository: WatchPluginUpdateRepository = WatchPluginUpdateRepository(appContext)
+    val watchPluginUpdateDownloader: UpdateDownloader = UpdateDownloader(
+        context = appContext,
+        dirName = UpdateDownloader.WATCH_PLUGIN_UPDATES_DIR_NAME,
+        filePrefix = UpdateDownloader.WATCH_PLUGIN_FILE_PREFIX,
+    )
 
     // Strong references prevent listener GC.
     private val screenStateReceiver = object : BroadcastReceiver() {

@@ -41,6 +41,7 @@ data class ReleaseCandidate(
     val apkDownloadUrl: String? = null,
     val apkFileName: String? = null,
     val apkSizeBytes: Long? = null,
+    val apkSha256: String? = null,
 ) {
     val isEffectivePrerelease: Boolean
         get() = prerelease || VersionComparator.isPrerelease(tag)
@@ -287,6 +288,7 @@ class UpdateRepository(
                 apkDownloadUrl = best.apkDownloadUrl,
                 apkFileName = best.apkFileName,
                 apkSizeBytes = best.apkSizeBytes,
+                apkSha256 = best.apkSha256,
             )
         }
 
@@ -294,21 +296,31 @@ class UpdateRepository(
             val name: String,
             val url: String,
             val sizeBytes: Long?,
+            val sha256: String?,
+        )
+
+        private val bodyApkSha256Regex = Regex(
+            """APK\s+SHA-?256[^\r\n`]*`([0-9a-fA-F]{64})`""",
+            RegexOption.IGNORE_CASE,
         )
 
         private fun mapToCandidate(obj: Map<*, *>): ReleaseCandidate {
             val assets = obj["assets"] as? List<*>
+            val body = (obj["body"] as? String).orEmpty()
             val apkAsset = extractApkAsset(assets)
+            val resolvedSha256 = apkAsset?.sha256
+                ?: bodyApkSha256Regex.find(body)?.groupValues?.getOrNull(1)?.lowercase()
             return ReleaseCandidate(
                 tag = (obj["tag_name"] as? String).orEmpty().trim(),
                 htmlUrl = (obj["html_url"] as? String).orEmpty().trim(),
-                body = (obj["body"] as? String).orEmpty(),
+                body = body,
                 publishedAt = (obj["published_at"] as? String).orEmpty().trim(),
                 draft = obj["draft"] as? Boolean ?: false,
                 prerelease = obj["prerelease"] as? Boolean ?: false,
                 apkDownloadUrl = apkAsset?.url,
                 apkFileName = apkAsset?.name,
                 apkSizeBytes = apkAsset?.sizeBytes,
+                apkSha256 = resolvedSha256,
             )
         }
 
@@ -320,9 +332,16 @@ class UpdateRepository(
                 val url = (map["browser_download_url"] as? String)?.trim().orEmpty()
                 val contentType = (map["content_type"] as? String)?.trim().orEmpty()
                 val sizeBytes = (map["size"] as? Number)?.toLong()?.takeIf { it > 0L }
+                val rawDigest = (map["digest"] as? String)?.trim().orEmpty()
+                val sha256 = rawDigest
+                    .removePrefix("sha256:")
+                    .removePrefix("SHA256:")
+                    .trim()
+                    .lowercase()
+                    .takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
                 val isApk = name.endsWith(".apk", ignoreCase = true) ||
                     contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
-                if (isApk && url.isNotEmpty()) ParsedApkAsset(name, url, sizeBytes) else null
+                if (isApk && url.isNotEmpty()) ParsedApkAsset(name, url, sizeBytes, sha256) else null
             }
             if (apkAssets.isEmpty()) return null
             return apkAssets.firstOrNull { !it.name.contains("debug", ignoreCase = true) }

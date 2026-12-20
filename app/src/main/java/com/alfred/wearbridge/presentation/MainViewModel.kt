@@ -46,7 +46,13 @@ import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateCheckResult
 import com.alfred.wearbridge.data.update.UpdateDownloadResult
 import com.alfred.wearbridge.data.update.UpdateDownloadState
+import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
+import com.alfred.wearbridge.data.update.VersionComparator
+import com.alfred.wearbridge.data.update.WatchPluginApkVerification
+import com.alfred.wearbridge.data.update.WatchPluginUpdateCheckResult
+import com.alfred.wearbridge.data.update.WatchPluginUpdateRepository
+import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 import com.alfred.wearbridge.data.wifi.WifiSyncStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,6 +105,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val updateDownloader = container.updateDownloader
     private val updateInstaller = container.updateInstaller
+    private val watchPluginUpdateRepository = container.watchPluginUpdateRepository
+    private val watchPluginUpdateDownloader = container.watchPluginUpdateDownloader
     private val systemGateway = container.systemGateway
     private val compatRepository = container.compatRepository
     private val compatScanOrchestrator = container.compatScanOrchestrator
@@ -109,6 +117,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _wifiSyncing = MutableStateFlow(false)
     private val _stagedWatchApk = MutableStateFlow<StagedWatchApk?>(null)
     private val _stagingWatchApk = MutableStateFlow(false)
+    private val _watchPluginUpdate = MutableStateFlow(
+        watchPluginUpdateRepository.knownVersion().let { known ->
+            WatchPluginUpdateState(
+                installedVersion = known.version,
+                versionSource = known.source,
+            )
+        },
+    )
     private val _update = MutableStateFlow(
         UpdateState(channel = updateRepository.currentChannel()),
     )
@@ -116,10 +132,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
     private var keepAliveRefreshJob: Job? = null
     private var watchApkTimeoutJob: Job? = null
+    private var watchPluginCheckJob: Job? = null
+    private var watchPluginInstallJob: Job? = null
+    private var watchPluginDownloadCancelFlag: AtomicBoolean = AtomicBoolean(false)
+    private var activeWatchPluginPush: ActiveWatchPluginPush? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var updateDownloadCancelFlag: AtomicBoolean = AtomicBoolean(false)
     private var pendingInstallAfterPermission: Boolean = false
+
+    private data class ActiveWatchPluginPush(
+        val tag: String,
+        val version: String,
+        val startedAtMs: Long,
+    )
 
     private val _effects = MutableSharedFlow<AppUiEffect>(extraBufferCapacity = 16)
     val effects: SharedFlow<AppUiEffect> = _effects.asSharedFlow()
@@ -146,6 +172,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val watchApkInstall: WatchApkInstallUiState,
         val hookCompat: HookCompatUiState,
         val watchPlugin: WatchPluginUiState,
+        val watchPluginUpdate: WatchPluginUpdateState,
     )
 
     private val persistedFlow = combine(
@@ -195,19 +222,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         wifiStatus.toUiState(isSyncing = wifiSyncing)
     }
 
+    private val watchPluginCombinedFlow = combine(
+        watchPluginRepository.state,
+        _watchPluginUpdate,
+    ) { plugin, pluginUpdate -> plugin to pluginUpdate }
+
     private val companionFlow = combine(
         watchTelemetryStore.state,
         wifiSyncFlow,
         watchApkFlow,
         compatRepository.state,
-        watchPluginRepository.state,
-    ) { watchTelemetry, wifiSync, watchApkInstall, hookCompat, watchPlugin ->
+        watchPluginCombinedFlow,
+    ) { watchTelemetry, wifiSync, watchApkInstall, hookCompat, (watchPlugin, watchPluginUpdate) ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiSync,
             watchApkInstall = watchApkInstall,
             hookCompat = hookCompat,
             watchPlugin = watchPlugin,
+            watchPluginUpdate = watchPluginUpdate,
         )
     }
 
@@ -230,6 +263,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = keepAlive,
             watchTelemetry = companion.watchTelemetry,
             watchPlugin = companion.watchPlugin,
+            watchPluginUpdate = companion.watchPluginUpdate,
             wifiSync = companion.wifiSync,
             watchApkInstall = companion.watchApkInstall,
             hookCompat = companion.hookCompat,
@@ -251,6 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepAlive = _keepAlive.value,
             watchTelemetry = watchTelemetryStore.state.value,
             watchPlugin = watchPluginRepository.state.value,
+            watchPluginUpdate = _watchPluginUpdate.value,
             wifiSync = wifiSyncRepository.status.value.toUiState(isSyncing = false),
             watchApkInstall = watchApkRepository.status.value.toUiState(
                 transferMode = watchApkRepository.currentTransferMode(),
@@ -264,6 +299,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         maybeAutoCheckUpdate()
+        observeWatchPluginVersion()
+        observeWatchPluginPushStatus()
         val cachedTelemetry = watchTelemetryStore.current()
         if (cachedTelemetry.hasBatteryLevel || cachedTelemetry.updatedAtMs > 0L) {
             watchExternalPublishers.publish(
@@ -505,6 +542,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (error != null) emitMessage(error, isError = true)
             }
             AppUiAction.ClearWatchPluginResult -> watchPluginRepository.clearLastResult()
+            is AppUiAction.CheckWatchPluginUpdate -> checkWatchPluginUpdate(manual = action.manual)
+            is AppUiAction.InstallWatchPluginUpdate -> installWatchPluginUpdate(
+                forceRedownload = action.forceRedownload,
+            )
+            AppUiAction.CancelWatchPluginDownload -> cancelWatchPluginDownload()
 
             AppUiAction.ClearEventLogs -> {
                 eventLogStore.clear()
@@ -885,6 +927,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             download = UpdateDownloadState.Idle,
         )
         checkUpdate(manual = true, channel = channel)
+        if (_watchPluginUpdate.value.hasChecked) {
+            checkWatchPluginUpdate(manual = false, channel = channel)
+        }
     }
 
     private fun checkUpdate(
@@ -1326,6 +1371,504 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val label = packageName?.let { "${TargetPackageLabels.displayName(it)} 诊断摘要" } ?: "兼容性诊断摘要"
             _effects.tryEmit(AppUiEffect.CopyToClipboard(label = label, text = bundle.markdownSummary))
         }
+    }
+
+    private fun observeWatchPluginVersion() {
+        viewModelScope.launch {
+            watchPluginRepository.state.collect { pluginState ->
+                val reported = VersionComparator.normalizeVersion(pluginState.appVersion)
+                if (reported.isEmpty()) return@collect
+                watchPluginUpdateRepository.recordLiveWatchVersion(reported)
+                _watchPluginUpdate.update { current ->
+                    val latest = current.latestRelease
+                    val hasUpdate = latest == null || VersionComparator.isNewer(latest.version, reported)
+                    val statusMessage = if (latest != null) {
+                        formatWatchPluginUpdateStatus(
+                            latest = latest,
+                            installedVersion = reported,
+                            hasUpdate = hasUpdate,
+                        )
+                    } else {
+                        current.statusMessage
+                    }
+                    current.copy(
+                        installedVersion = reported,
+                        versionSource = WatchPluginVersionSource.LIVE_WATCH,
+                        hasUpdate = latest != null && hasUpdate,
+                        statusMessage = statusMessage,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeWatchPluginPushStatus() {
+        viewModelScope.launch {
+            watchApkRepository.status.collect { status ->
+                val activePush = activeWatchPluginPush ?: return@collect
+                if (status.lastAtMs > 0L && status.lastAtMs < activePush.startedAtMs) {
+                    return@collect
+                }
+                when (status.stage) {
+                    WatchApkPushStage.SENDING -> {
+                        _watchPluginUpdate.update { current ->
+                            current.copy(
+                                installPhase = WatchPluginInstallPhase.Pushing(
+                                    tag = activePush.tag,
+                                    transport = status.lastTransport,
+                                    detail = status.lastMessage.ifBlank { "正在向手表推送手表插件 ${activePush.tag}…" },
+                                ),
+                            )
+                        }
+                    }
+
+                    WatchApkPushStage.SENT -> {
+                        if (status.lastSuccess == true) {
+                            activeWatchPluginPush = null
+                            watchPluginUpdateRepository.recordPushedVersion(activePush.version)
+                            val known = watchPluginUpdateRepository.knownVersion()
+                            val detail = status.lastMessage.ifBlank {
+                                "手表插件 ${activePush.tag} 已推送至手表，请在手表屏幕点击「安装」确认"
+                            }
+                            _watchPluginUpdate.update { current ->
+                                val latest = current.latestRelease
+                                val hasUpdate = latest != null && (
+                                    known.version == null ||
+                                        VersionComparator.isNewer(latest.version, known.version)
+                                    )
+                                current.copy(
+                                    installedVersion = known.version,
+                                    versionSource = known.source,
+                                    hasUpdate = hasUpdate,
+                                    statusMessage = if (latest != null) {
+                                        formatWatchPluginUpdateStatus(
+                                            latest = latest,
+                                            installedVersion = known.version,
+                                            hasUpdate = hasUpdate,
+                                        )
+                                    } else {
+                                        current.statusMessage
+                                    },
+                                    installPhase = WatchPluginInstallPhase.Pushed(
+                                        tag = activePush.tag,
+                                        detail = detail,
+                                        pushedAtMs = status.lastAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                    ),
+                                )
+                            }
+                            emitMessage(detail)
+                        }
+                    }
+
+                    WatchApkPushStage.FAILED -> {
+                        activeWatchPluginPush = null
+                        val reason = status.lastMessage.ifBlank { "推送手表插件到手表失败" }
+                        _watchPluginUpdate.update { current ->
+                            current.copy(
+                                installPhase = WatchPluginInstallPhase.Failed(
+                                    tag = activePush.tag,
+                                    message = reason,
+                                    canRetryPushOnly = true,
+                                ),
+                            )
+                        }
+                    }
+
+                    WatchApkPushStage.IDLE -> {
+                        activeWatchPluginPush = null
+                        _watchPluginUpdate.update { current ->
+                            if (current.installPhase is WatchPluginInstallPhase.Pushing) {
+                                current.copy(installPhase = WatchPluginInstallPhase.Idle)
+                            } else {
+                                current
+                            }
+                        }
+                    }
+
+                    WatchApkPushStage.STAGING -> Unit
+                }
+            }
+        }
+    }
+
+    private fun checkWatchPluginUpdate(
+        manual: Boolean,
+        channel: UpdateChannel = _update.value.channel,
+    ) {
+        if (_watchPluginUpdate.value.isChecking && watchPluginCheckJob?.isActive == true) return
+        _watchPluginUpdate.update {
+            it.copy(
+                isChecking = true,
+                statusMessage = if (manual) "正在检测手表插件更新…" else it.statusMessage,
+            )
+        }
+        watchPluginCheckJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                watchPluginUpdateRepository.check(channel = channel)
+            }
+            watchPluginUpdateRepository.markChecked()
+            when (result) {
+                is WatchPluginUpdateCheckResult.Resolved -> {
+                    val latest = result.latest
+                    val currentPhase = _watchPluginUpdate.value.installPhase
+                    val nextPhase = when {
+                        currentPhase is WatchPluginInstallPhase.Downloading && currentPhase.tag == latest.tag ->
+                            currentPhase
+
+                        currentPhase is WatchPluginInstallPhase.Pushing && currentPhase.tag == latest.tag ->
+                            currentPhase
+
+                        currentPhase is WatchPluginInstallPhase.Pushed && currentPhase.tag == latest.tag ->
+                            currentPhase
+
+                        else -> withContext(Dispatchers.IO) {
+                            resolveCachedWatchPluginPhase(latest)
+                        }
+                    }
+                    val statusText = formatWatchPluginUpdateStatus(
+                        latest = latest,
+                        installedVersion = result.installedVersion,
+                        hasUpdate = result.hasUpdate,
+                    )
+                    _watchPluginUpdate.update {
+                        it.copy(
+                            isChecking = false,
+                            hasChecked = true,
+                            installedVersion = result.installedVersion,
+                            versionSource = result.versionSource,
+                            latestRelease = latest,
+                            hasUpdate = result.hasUpdate,
+                            usedPrereleaseFallback = result.usedPrereleaseFallback,
+                            statusMessage = statusText,
+                            installPhase = nextPhase,
+                        )
+                    }
+                    if (manual) emitMessage(statusText)
+                }
+
+                WatchPluginUpdateCheckResult.NoReleaseFound -> {
+                    val msg = "手表插件仓库暂无已发布版本"
+                    _watchPluginUpdate.update {
+                        it.copy(
+                            isChecking = false,
+                            hasChecked = true,
+                            latestRelease = null,
+                            hasUpdate = false,
+                            usedPrereleaseFallback = false,
+                            statusMessage = msg,
+                        )
+                    }
+                    if (manual) emitMessage(msg)
+                }
+
+                is WatchPluginUpdateCheckResult.Failed -> {
+                    val msg = "手表插件检测失败：${result.message}"
+                    _watchPluginUpdate.update {
+                        it.copy(
+                            isChecking = false,
+                            hasChecked = true,
+                            statusMessage = msg,
+                        )
+                    }
+                    if (manual) emitMessage(msg, isError = true)
+                }
+            }
+        }
+    }
+
+    private fun resolveCachedWatchPluginPhase(info: UpdateInfo): WatchPluginInstallPhase {
+        val cached = watchPluginUpdateDownloader.findCachedApk(info) ?: return WatchPluginInstallPhase.Idle
+        return when (WatchPluginUpdateRepository.verifyDownloadedApk(cached, info)) {
+            WatchPluginApkVerification.Valid -> WatchPluginInstallPhase.ReadyToPush(
+                tag = info.tag,
+                filePath = cached.absolutePath,
+                fileSizeBytes = cached.length(),
+            )
+
+            is WatchPluginApkVerification.Invalid -> {
+                cached.delete()
+                WatchPluginInstallPhase.Idle
+            }
+        }
+    }
+
+    private fun installWatchPluginUpdate(forceRedownload: Boolean) {
+        if (watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {
+            emitMessage("当前正在向手表推送安装包，请等待完成", isError = true)
+            return
+        }
+        val currentPhase = _watchPluginUpdate.value.installPhase
+        if (!forceRedownload &&
+            (currentPhase is WatchPluginInstallPhase.Downloading ||
+                currentPhase is WatchPluginInstallPhase.Verifying ||
+                currentPhase is WatchPluginInstallPhase.Pushing) &&
+            watchPluginInstallJob?.isActive == true
+        ) {
+            return
+        }
+
+        cancelWatchPluginDownload(silent = true)
+        val cancelFlag = AtomicBoolean(false)
+        watchPluginDownloadCancelFlag = cancelFlag
+
+        watchPluginInstallJob = viewModelScope.launch {
+            val info = _watchPluginUpdate.value.latestRelease ?: run {
+                _watchPluginUpdate.update {
+                    it.copy(isChecking = true, statusMessage = "正在获取手表插件最新版本…")
+                }
+                val checked = withContext(Dispatchers.IO) {
+                    watchPluginUpdateRepository.check(channel = _update.value.channel)
+                }
+                watchPluginUpdateRepository.markChecked()
+                when (checked) {
+                    is WatchPluginUpdateCheckResult.Resolved -> {
+                        val statusText = formatWatchPluginUpdateStatus(
+                            latest = checked.latest,
+                            installedVersion = checked.installedVersion,
+                            hasUpdate = checked.hasUpdate,
+                        )
+                        _watchPluginUpdate.update {
+                            it.copy(
+                                isChecking = false,
+                                hasChecked = true,
+                                installedVersion = checked.installedVersion,
+                                versionSource = checked.versionSource,
+                                latestRelease = checked.latest,
+                                hasUpdate = checked.hasUpdate,
+                                usedPrereleaseFallback = checked.usedPrereleaseFallback,
+                                statusMessage = statusText,
+                            )
+                        }
+                        checked.latest
+                    }
+
+                    WatchPluginUpdateCheckResult.NoReleaseFound -> {
+                        val msg = "手表插件仓库暂无可安装版本"
+                        _watchPluginUpdate.update {
+                            it.copy(isChecking = false, hasChecked = true, statusMessage = msg)
+                        }
+                        emitMessage(msg, isError = true)
+                        return@launch
+                    }
+
+                    is WatchPluginUpdateCheckResult.Failed -> {
+                        val msg = "获取手表插件版本失败：${checked.message}"
+                        _watchPluginUpdate.update {
+                            it.copy(isChecking = false, hasChecked = true, statusMessage = msg)
+                        }
+                        emitMessage(msg, isError = true)
+                        return@launch
+                    }
+                }
+            }
+
+            if (forceRedownload) {
+                withContext(Dispatchers.IO) { watchPluginUpdateDownloader.clearApkForTag(info.tag) }
+            } else {
+                val cached = withContext(Dispatchers.IO) {
+                    watchPluginUpdateDownloader.findCachedApk(info)?.takeIf { file ->
+                        WatchPluginUpdateRepository.verifyDownloadedApk(file, info) is WatchPluginApkVerification.Valid
+                    }
+                }
+                if (cached != null) {
+                    stageAndPushWatchPlugin(cached, info)
+                    return@launch
+                }
+            }
+
+            _watchPluginUpdate.update {
+                it.copy(
+                    installPhase = WatchPluginInstallPhase.Downloading(
+                        tag = info.tag,
+                        downloadedBytes = 0L,
+                        totalBytes = info.apkSizeBytes ?: -1L,
+                        bytesPerSecond = 0L,
+                    ),
+                )
+            }
+
+            val downloadResult = withContext(Dispatchers.IO) {
+                watchPluginUpdateDownloader.download(
+                    info = info,
+                    isCancelled = { cancelFlag.get() || !isActive },
+                    onProgress = { downloaded, total, bytesPerSecond ->
+                        if (!cancelFlag.get()) {
+                            _watchPluginUpdate.update { state ->
+                                state.copy(
+                                    installPhase = WatchPluginInstallPhase.Downloading(
+                                        tag = info.tag,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total,
+                                        bytesPerSecond = bytesPerSecond,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+
+            when (downloadResult) {
+                is UpdateDownloadResult.Success -> {
+                    _watchPluginUpdate.update {
+                        it.copy(installPhase = WatchPluginInstallPhase.Verifying(info.tag))
+                    }
+                    val verification = withContext(Dispatchers.IO) {
+                        WatchPluginUpdateRepository.verifyDownloadedApk(downloadResult.file, info)
+                    }
+                    when (verification) {
+                        WatchPluginApkVerification.Valid -> {
+                            stageAndPushWatchPlugin(downloadResult.file, info)
+                        }
+
+                        is WatchPluginApkVerification.Invalid -> {
+                            withContext(Dispatchers.IO) { downloadResult.file.delete() }
+                            _watchPluginUpdate.update {
+                                it.copy(
+                                    installPhase = WatchPluginInstallPhase.Failed(
+                                        tag = info.tag,
+                                        message = verification.reason,
+                                    ),
+                                )
+                            }
+                            emitMessage(verification.reason, isError = true)
+                        }
+                    }
+                }
+
+                UpdateDownloadResult.Cancelled -> {
+                    _watchPluginUpdate.update { state ->
+                        if (state.installPhase is WatchPluginInstallPhase.Downloading) {
+                            state.copy(installPhase = WatchPluginInstallPhase.Idle)
+                        } else {
+                            state
+                        }
+                    }
+                }
+
+                is UpdateDownloadResult.Failed -> {
+                    _watchPluginUpdate.update {
+                        it.copy(
+                            installPhase = WatchPluginInstallPhase.Failed(
+                                tag = info.tag,
+                                message = downloadResult.message,
+                            ),
+                        )
+                    }
+                    emitMessage("手表插件下载失败：${downloadResult.message}", isError = true)
+                }
+            }
+        }
+    }
+
+    private suspend fun stageAndPushWatchPlugin(apkFile: File, info: UpdateInfo) {
+        val preferredName = info.apkFileName?.takeIf { it.isNotBlank() }
+            ?: UpdateDownloader.apkFileNameForTag(
+                tag = info.tag,
+                filePrefix = UpdateDownloader.WATCH_PLUGIN_FILE_PREFIX,
+            )
+        val stageResult = withContext(Dispatchers.IO) {
+            watchApkRepository.stageApkFromFile(apkFile, preferredFileName = preferredName)
+        }
+        val staged = when (stageResult) {
+            is WatchApkStageResult.Ready -> stageResult.apk
+            is WatchApkStageResult.Invalid -> {
+                _watchPluginUpdate.update {
+                    it.copy(
+                        installPhase = WatchPluginInstallPhase.Failed(
+                            tag = info.tag,
+                            message = stageResult.reason,
+                        ),
+                    )
+                }
+                emitMessage(stageResult.reason, isError = true)
+                return
+            }
+        }
+
+        if (staged.packageName != PackageNames.MODULE) {
+            val reason = "手表插件应用标识不匹配（${staged.packageName}）"
+            withContext(Dispatchers.IO) { apkFile.delete() }
+            _watchPluginUpdate.update {
+                it.copy(
+                    installPhase = WatchPluginInstallPhase.Failed(
+                        tag = info.tag,
+                        message = reason,
+                    ),
+                )
+            }
+            emitMessage(reason, isError = true)
+            return
+        }
+
+        val mode = watchApkRepository.currentTransferMode()
+        val pushStartedAt = System.currentTimeMillis()
+        activeWatchPluginPush = ActiveWatchPluginPush(
+            tag = info.tag,
+            version = info.version,
+            startedAtMs = pushStartedAt,
+        )
+        _watchPluginUpdate.update {
+            it.copy(
+                installPhase = WatchPluginInstallPhase.Pushing(
+                    tag = info.tag,
+                    transport = if (mode.preferWifiDirect) {
+                        WatchApkTransport.WIFI_DIRECT
+                    } else {
+                        WatchApkTransport.BLUETOOTH
+                    },
+                    detail = "正在向手表插件下发 ${info.tag}…",
+                ),
+            )
+        }
+
+        val pushResult = withContext(Dispatchers.IO) {
+            watchApkRepository.pushStagedApk(staged = staged, mode = mode)
+        }
+        emitMessage(pushResult.message, isError = !pushResult.ok)
+        if (pushResult.ok) {
+            scheduleWatchApkTimeout(staged)
+        } else {
+            activeWatchPluginPush = null
+            _watchPluginUpdate.update {
+                it.copy(
+                    installPhase = WatchPluginInstallPhase.Failed(
+                        tag = info.tag,
+                        message = pushResult.message,
+                        canRetryPushOnly = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun cancelWatchPluginDownload(silent: Boolean = false) {
+        watchPluginDownloadCancelFlag.set(true)
+        watchPluginInstallJob?.cancel()
+        watchPluginInstallJob = null
+        val wasDownloading = _watchPluginUpdate.value.installPhase is WatchPluginInstallPhase.Downloading
+        if (wasDownloading) {
+            _watchPluginUpdate.update { it.copy(installPhase = WatchPluginInstallPhase.Idle) }
+            if (!silent) emitMessage("已取消下载手表插件")
+        }
+    }
+
+    private fun formatWatchPluginUpdateStatus(
+        latest: UpdateInfo,
+        installedVersion: String?,
+        hasUpdate: Boolean,
+    ): String = when {
+        installedVersion == null -> {
+            val badge = if (latest.isPrerelease) "测试版 " else ""
+            "最新版本 ${badge}${latest.tag}，可直接下载并安装到手表"
+        }
+
+        hasUpdate -> {
+            val badge = if (latest.isPrerelease) "测试版 " else ""
+            "发现手表插件更新 ${badge}${latest.tag}（当前 v$installedVersion）"
+        }
+
+        else -> "手表插件已是最新版本（v$installedVersion）"
     }
 
     private fun emitMessage(message: String, isError: Boolean = false) {

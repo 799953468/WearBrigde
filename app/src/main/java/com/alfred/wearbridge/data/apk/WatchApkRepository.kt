@@ -83,7 +83,7 @@ class WatchApkRepository(
         val stageDir = File(ctx.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
         val tempFile = File(stageDir, "staging_${nowMs()}.tmp")
 
-        try {
+        return try {
             val copiedBytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output, bufferSize = 32 * 1024).also { output.flush() }
@@ -95,53 +95,99 @@ class WatchApkRepository(
                 return WatchApkStageResult.Invalid("所选文件为空，无法推送")
             }
 
-            if (!UpdateDownloader.hasZipHeader(tempFile)) {
-                tempFile.delete()
-                return WatchApkStageResult.Invalid("文件格式无效，请选择标准 .apk 安装包")
-            }
-
-            val pm = ctx.packageManager
-            val archiveInfo = parseArchiveInfo(pm, tempFile)
-            if (archiveInfo == null || archiveInfo.packageName.isNullOrBlank()) {
-                tempFile.delete()
-                return WatchApkStageResult.Invalid("APK 解析失败，文件可能已损坏或并非有效安装包")
-            }
-
-            val pkgName = archiveInfo.packageName.orEmpty()
-            val versionName = archiveInfo.versionName?.trim().orEmpty()
-            val versionCode = archiveInfo.longVersionCode
-            val appLabel = resolveAppLabel(pm, archiveInfo, tempFile).ifBlank { pkgName }
-            val safeFileName = WatchApkFileNamePolicy.sanitizeFileName(rawDisplayName, pkgName)
-
-            // Keep only the latest staged APK in cacheDir/watch_apks/.
-            stageDir.listFiles()?.forEach { existing ->
-                if (existing.absolutePath != tempFile.absolutePath) {
-                    existing.delete()
-                }
-            }
-
-            val finalFile = File(stageDir, safeFileName)
-            if (finalFile.exists()) finalFile.delete()
-            if (!tempFile.renameTo(finalFile)) {
-                tempFile.copyTo(finalFile, overwrite = true)
-                tempFile.delete()
-            }
-
-            return WatchApkStageResult.Ready(
-                StagedWatchApk(
-                    displayName = appLabel,
-                    packageName = pkgName,
-                    versionName = versionName,
-                    versionCode = versionCode,
-                    sizeBytes = finalFile.length(),
-                    stagedFileName = finalFile.name,
-                    stagedFilePath = finalFile.absolutePath,
-                ),
-            )
+            finalizeStagedTempFile(ctx, stageDir, tempFile, rawDisplayName)
         } catch (t: Throwable) {
             tempFile.delete()
-            return WatchApkStageResult.Invalid("读取安装包失败：${t.message ?: t.javaClass.simpleName}")
+            WatchApkStageResult.Invalid("读取安装包失败：${t.message ?: t.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * Copies a locally downloaded APK [sourceFile] into `cacheDir/watch_apks/`, verifies ZIP &
+     * Android archive metadata, and returns a [StagedWatchApk] ready for FileProvider sharing.
+     * Must run off the main thread.
+     */
+    fun stageApkFromFile(
+        sourceFile: File,
+        preferredFileName: String? = null,
+    ): WatchApkStageResult {
+        val ctx = context?.applicationContext
+            ?: return WatchApkStageResult.Invalid("应用上下文不可用")
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+            return WatchApkStageResult.Invalid("本地安装包不存在或为空，请重新下载")
+        }
+
+        val stageDir = File(ctx.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
+        val tempFile = File(stageDir, "staging_${nowMs()}.tmp")
+
+        return try {
+            val copiedBytes = sourceFile.inputStream().use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024).also { output.flush() }
+                }
+            }
+            if (copiedBytes <= 0L || !tempFile.isFile) {
+                tempFile.delete()
+                return WatchApkStageResult.Invalid("安装包复制失败，无法推送")
+            }
+
+            val rawName = preferredFileName?.takeIf { it.isNotBlank() } ?: sourceFile.name
+            finalizeStagedTempFile(ctx, stageDir, tempFile, rawName)
+        } catch (t: Throwable) {
+            tempFile.delete()
+            WatchApkStageResult.Invalid("读取安装包失败：${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    private fun finalizeStagedTempFile(
+        ctx: Context,
+        stageDir: File,
+        tempFile: File,
+        rawDisplayName: String?,
+    ): WatchApkStageResult {
+        if (!UpdateDownloader.hasZipHeader(tempFile)) {
+            tempFile.delete()
+            return WatchApkStageResult.Invalid("文件格式无效，请选择标准 .apk 安装包")
+        }
+
+        val pm = ctx.packageManager
+        val archiveInfo = parseArchiveInfo(pm, tempFile)
+        if (archiveInfo == null || archiveInfo.packageName.isNullOrBlank()) {
+            tempFile.delete()
+            return WatchApkStageResult.Invalid("APK 解析失败，文件可能已损坏或并非有效安装包")
+        }
+
+        val pkgName = archiveInfo.packageName.orEmpty()
+        val versionName = archiveInfo.versionName?.trim().orEmpty()
+        val versionCode = archiveInfo.longVersionCode
+        val appLabel = resolveAppLabel(pm, archiveInfo, tempFile).ifBlank { pkgName }
+        val safeFileName = WatchApkFileNamePolicy.sanitizeFileName(rawDisplayName, pkgName)
+
+        // Keep only the latest staged APK in cacheDir/watch_apks/.
+        stageDir.listFiles()?.forEach { existing ->
+            if (existing.absolutePath != tempFile.absolutePath) {
+                existing.delete()
+            }
+        }
+
+        val finalFile = File(stageDir, safeFileName)
+        if (finalFile.exists()) finalFile.delete()
+        if (!tempFile.renameTo(finalFile)) {
+            tempFile.copyTo(finalFile, overwrite = true)
+            tempFile.delete()
+        }
+
+        return WatchApkStageResult.Ready(
+            StagedWatchApk(
+                displayName = appLabel,
+                packageName = pkgName,
+                versionName = versionName,
+                versionCode = versionCode,
+                sizeBytes = finalFile.length(),
+                stagedFileName = finalFile.name,
+                stagedFilePath = finalFile.absolutePath,
+            ),
+        )
     }
 
     /** Removes any locally staged APK cache files. */

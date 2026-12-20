@@ -43,7 +43,7 @@ class WatchLinkProtocolTest {
     @Test
     fun parseHelloAndBye_decodeAuthFields() {
         val full = WatchLinkProtocol.parseHello(
-            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"ROOT","id":"req-7","model":"SM-L350","sdk":37,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
+            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"ROOT","id":"req-7","model":"SM-L350","sdk":37,"appVer":"2.0.0-beta.1","appCode":3,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
         )
         assertNotNull(full)
         assertEquals(2, full!!.version)
@@ -52,6 +52,8 @@ class WatchLinkProtocolTest {
         assertEquals("req-7", full.id)
         assertEquals("SM-L350", full.model)
         assertEquals(37, full.sdk)
+        assertEquals("2.0.0-beta.1", full.appVersion)
+        assertEquals(3, full.appVersionCode)
         assertEquals(cert, full.cert)
         assertEquals("wn12345678901234", full.watchNonce)
         assertEquals("pn12345678901234", full.phoneNonce)
