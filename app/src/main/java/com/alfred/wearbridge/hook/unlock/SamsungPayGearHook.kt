@@ -3,7 +3,11 @@ package com.alfred.wearbridge.hook.unlock
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.compat.ManagedHookModule
+import com.alfred.wearbridge.hook.compat.ResolvedHookContext
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -81,6 +85,161 @@ internal object SamsungPayGearHook {
                 !(frame.className == SPAY_COMMON_UTILS && frame.methodName == hookedMethod)
         } ?: return false
         return caller.className.substringBefore('$') in spayNonSamsungPassthroughClasses
+    }
+
+    val managedModules: List<ManagedHookModule> = listOf(
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SPAY_DEVICE_UNLOCK
+            override fun install(context: ResolvedHookContext) = installDeviceUnlockManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SPAY_UPDATE_BYPASS
+            override fun install(context: ResolvedHookContext) = installUpdateBypassManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SPAY_ACCOUNT_FIX
+            override fun install(context: ResolvedHookContext) = installAccountFixManaged(context)
+        },
+    )
+
+    private fun installDeviceUnlockManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+        val commonMethod = context.requireMethod("spay_common_is_samsung")
+        context.hookExecutable(
+            pointId = "spay_common_is_samsung",
+            origin = commonMethod,
+            onBefore = {
+                if (shouldUseRealDevice(Throwable().stackTrace, commonMethod.name)) {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                } else {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(true)
+                }
+            },
+        )
+        var installed = 1
+
+        val validityMethod = context.optionalMethod("spay_validity_is_samsung")
+            ?: if (context.usingFallback) {
+                Reflect.loadClassOrNull(SPAY_VALIDITY, cl)?.let { cls ->
+                    runOrNull { Reflect.findMethodExact(cls, "isSamsungDevice") }
+                }
+            } else {
+                null
+            }
+        if (validityMethod != null) {
+            context.hookExecutable(
+                pointId = "spay_validity_is_samsung",
+                origin = validityMethod,
+                onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(true) },
+            )
+            installed++
+        }
+        HookLog.i("Samsung Pay gear device checks unlocked ($installed/2, caller-aware, managed)")
+    }
+
+    private fun installUpdateBypassManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+        val getUpdates = context.optionalMethod("update_get_available")
+            ?: (if (context.usingFallback) {
+                Reflect.findMatchingMethod(Reflect.loadClass(UPDATE_MANAGER, cl)) {
+                    it.name == "getAvailableUpdates" && Modifier.isStatic(it.modifiers) && it.parameterCount == 2
+                }
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("SpayUpdateManager.getAvailableUpdates not resolved")
+        val onSuccess = context.optionalMethod("results_listener_on_success")
+            ?: (if (context.usingFallback) {
+                Reflect.loadClass(RESULTS_LISTENER, cl).methods.firstOrNull {
+                    it.name == "onSuccess" && it.parameterCount == 3
+                }?.apply { isAccessible = true }
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("ResultsListener.onSuccess not resolved")
+        val baseNoticeCtor = context.optionalCtor("base_notice_ctor")
+            ?: (if (context.usingFallback) {
+                Reflect.findConstructorExact(Reflect.loadClass(BASE_NOTICE, cl))
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("AppVersionTableFetcher.Notice.<init>() not resolved")
+        val noticeCtor = context.optionalCtor("notice_ctor")
+            ?: (if (context.usingFallback) {
+                val baseCls = Reflect.loadClass(BASE_NOTICE, cl)
+                Reflect.findConstructorExact(Reflect.loadClass(NOTICE, cl), baseCls)
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("SpayUpdateManager.Notice.<init>(BaseNotice) not resolved")
+
+        context.hookExecutable(
+            pointId = "update_get_available",
+            origin = getUpdates,
+            onBefore = { chain ->
+                val notice = noticeCtor.newInstance(baseNoticeCtor.newInstance())
+                onSuccess.invoke(chain.args[1], false, null, notice)
+                CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+            },
+        )
+        HookLog.i("Samsung Pay gear update check disabled (managed)")
+    }
+
+    private fun installAccountFixManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+        val countryIsoMethod = context.optionalMethod("sa_country_iso_selector")
+        var installed = 0
+
+        context.optionalMethod("sa_select_region")?.let { selectRegion ->
+            context.hookExecutable(
+                pointId = "sa_select_region",
+                origin = selectRegion,
+                onBefore = {
+                    val host = resolveAuthServerHost(cl, countryIsoMethod)
+                    if (host != null) {
+                        CircuitBreakerEngine.BeforeResult.ShortCircuit(host)
+                    } else {
+                        CircuitBreakerEngine.BeforeResult.Proceed
+                    }
+                },
+            )
+            installed++
+        }
+
+        val requestAccessToken = context.requireMethod("sa_non_sec_request_token")
+        val hasAccountMethod = context.requireMethod("sa_non_sec_has_account")
+        val cachedIdMethod = context.requireMethod("sa_non_sec_cached_id")
+        val refreshMethod = context.optionalMethod("sa_non_sec_refresh")
+        val notifyMethod = context.requireMethod("sa_non_sec_notify")
+        val prefReadMethod = context.optionalMethod("sa_pref_read_token")
+        val mainHandler = Handler(Looper.getMainLooper())
+
+        context.hookExecutable(
+            pointId = "sa_non_sec_request_token",
+            origin = requestAccessToken,
+            onAfter = { chain, result ->
+                val manager = chain.thisObject ?: return@hookExecutable result
+                val hasAccount = hasAccountMethod.invoke(manager) as? Boolean == true
+                val cachedLoginId = cachedIdMethod.invoke(manager) as? String
+                if (hasAccount && !cachedLoginId.isNullOrEmpty()) {
+                    val refreshToken = readRefreshToken(cl, prefReadMethod)
+                    if (!refreshToken.isNullOrEmpty() && refreshMethod != null) {
+                        HookLog.i("Samsung Pay gear refreshing cached SA token via ${refreshMethod.name}()")
+                        refreshMethod.invoke(manager)
+                    } else {
+                        HookLog.i("Samsung Pay gear completing SA check with cached token")
+                        mainHandler.post {
+                            safely("pay gear sa cached complete") {
+                                notifyMethod.invoke(manager, -1, MSG_GET_ACCESS_TOKEN, Bundle())
+                            }
+                        }
+                    }
+                }
+                result
+            },
+        )
+        installed++
+        HookLog.i("Samsung Pay gear account fixes installed ($installed/2, managed)")
     }
 
     fun installDeviceUnlock(target: HookTarget) {
@@ -226,7 +385,10 @@ internal object SamsungPayGearHook {
      * prefers `MetaManager.getInstance().getDomainResponseData().getAuthServerUrl()` from the
      * active SaSDK checkDomain response, and falls back to `CountryISOSelector.b() == CN`.
      */
-    private fun resolveAuthServerHost(cl: ClassLoader): String? {
+    private fun resolveAuthServerHost(
+        cl: ClassLoader,
+        countryIsoMethod: java.lang.reflect.Method? = null,
+    ): String? {
         val sdkHost = runOrNull {
             val metaCls = Reflect.loadClass(SA_SDK_META_MANAGER, cl)
             val meta = Reflect.callStaticMethod(metaCls, "getInstance") ?: return@runOrNull null
@@ -237,19 +399,30 @@ internal object SamsungPayGearHook {
         if (sdkHost != null) return sdkHost
 
         val isChina = runOrNull {
-            val isoCls = Reflect.loadClass(COUNTRY_ISO_SELECTOR, cl)
-            val current = Reflect.callStaticMethod(isoCls, "b") as? Enum<*>
+            val current = if (countryIsoMethod != null) {
+                countryIsoMethod.invoke(null) as? Enum<*>
+            } else {
+                val isoCls = Reflect.loadClass(COUNTRY_ISO_SELECTOR, cl)
+                Reflect.callStaticMethod(isoCls, "b") as? Enum<*>
+            }
             current?.name.equals("CN", ignoreCase = true)
         } == true
         return if (isChina) CN_AUTH_SERVER else null
     }
 
-    private fun readRefreshToken(cl: ClassLoader): String? = runOrNull {
+    private fun readRefreshToken(
+        cl: ClassLoader,
+        prefReadMethod: java.lang.reflect.Method? = null,
+    ): String? = runOrNull {
         val prefCls = Reflect.loadClass(SA_PREF, cl)
         val pref = Reflect.callStaticMethod(prefCls, "a") ?: return@runOrNull null
         val keyTypeCls = Reflect.loadClass(ABS_PROP_KEY_TYPE, cl)
         val stringKeyType = Reflect.getStaticObjectField(keyTypeCls, "c") ?: return@runOrNull null
-        Reflect.callMethod(pref, "h", "", "samsung_account_refresh_token", stringKeyType) as? String
+        if (prefReadMethod != null && prefReadMethod.parameterCount == 3) {
+            prefReadMethod.invoke(pref, "", "samsung_account_refresh_token", stringKeyType) as? String
+        } else {
+            Reflect.callMethod(pref, "h", "", "samsung_account_refresh_token", stringKeyType) as? String
+        }
     }
 
     internal fun normalizeHost(raw: String?): String? {

@@ -14,6 +14,7 @@ import com.alfred.wearbridge.core.compat.ScanMode
 import com.alfred.wearbridge.core.compat.UnitEvaluationInput
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.hook.camera.WatchCameraControllerHook
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -21,6 +22,10 @@ import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import com.alfred.wearbridge.hook.unlock.SHealthRegionHook
+import com.alfred.wearbridge.hook.unlock.SamsungPayGearHook
+import com.alfred.wearbridge.hook.unlock.ShmRegionHook
+import com.alfred.wearbridge.hook.unlock.SupportApiGuardHook
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -176,7 +181,7 @@ internal class HookOrchestrator(
         val control = loader.readUnitControl(target.packageName, unit.unitId)
         val scannedUnit = manifest?.units?.get(unit.unitId)
         val cacheHit = manifest != null && scannedUnit != null
-        val useFallback = !cacheHit || manifest?.scanMode == ScanMode.REFLECT_ONLY_FALLBACK
+        val useFallback = !cacheHit || manifest.scanMode == ScanMode.REFLECT_ONLY_FALLBACK
         val userEnabled = WearBridgeHookCatalog.isSwitchEnabled(unit.configSwitchKey, config)
 
         val decision = HookAvailabilityPolicy.evaluateEffectiveState(
@@ -319,7 +324,20 @@ internal class HookOrchestrator(
     }
 
     companion object {
-        val shared: HookOrchestrator by lazy { HookOrchestrator() }
+        internal fun defaultManagedModules(): List<ManagedHookModule> = buildList {
+            add(SupportApiGuardHook.managedModule)
+            add(WatchCameraControllerHook.managedModule)
+            addAll(SHealthRegionHook.managedModules)
+            addAll(ShmRegionHook.managedModules)
+            addAll(SamsungPayGearHook.managedModules)
+        }
+
+        val shared: HookOrchestrator by lazy {
+            HookOrchestrator(
+                registry = WearBridgeHookCatalog.registry,
+                modules = defaultManagedModules(),
+            )
+        }
 
         private fun defaultCurrentApplication(): Application? = runOrNull {
             val activityThreadCls = Class.forName("android.app.ActivityThread")

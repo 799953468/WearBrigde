@@ -149,11 +149,12 @@ data class ExactSymbolTarget(
     val isStatic: Boolean? = null,
 )
 
-/** Version-bounded R8 symbol mapping entry (only fires inside `[minVersionCode, maxVersionCode]`). */
+/** Version-bounded R8 symbol mapping entry (only fires inside `[minVersionCode, maxVersionCode]` and optional [versionNamePrefix]). */
 data class VersionProfileEntry(
     val packageName: String? = null,
-    val minVersionCode: Long,
-    val maxVersionCode: Long,
+    val minVersionCode: Long = 0L,
+    val maxVersionCode: Long = Long.MAX_VALUE,
+    val versionNamePrefix: String? = null,
     val target: ExactSymbolTarget,
 )
 
@@ -514,7 +515,7 @@ class HookSpecRegistry(
                 "EXACT:${strategy.target.owner}#${strategy.target.name}:${strategy.target.descriptor}:${strategy.target.isStatic}"
             is ResolutionStrategy.VersionProfiledMap ->
                 "VPROF:" + strategy.profiles.joinToString(";") { p ->
-                    "${p.packageName.orEmpty()}[${p.minVersionCode}..${p.maxVersionCode}]=" +
+                    "${p.packageName.orEmpty()}[${p.minVersionCode}..${p.maxVersionCode}:${p.versionNamePrefix.orEmpty()}]=" +
                         "${p.target.owner}#${p.target.name}:${p.target.descriptor}:${p.target.isStatic}"
                 }
             is ResolutionStrategy.DexStructuralSignature ->

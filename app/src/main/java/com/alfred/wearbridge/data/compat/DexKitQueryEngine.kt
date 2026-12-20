@@ -170,7 +170,7 @@ class DexKitQueryEngine : DexQueryEngine {
                 matcher.addUsingString(str, StringMatchType.Contains)
             }
             for (fieldType in signature.fieldTypes) {
-                matcher.addFieldForType(fieldType, StringMatchType.Equals)
+                matcher.addFieldForType(toDexKitTypeName(fieldType), StringMatchType.Equals)
             }
             if (signature.minFieldCount > 0) {
                 matcher.fieldCount(signature.minFieldCount, Int.MAX_VALUE)
@@ -206,7 +206,7 @@ class DexKitQueryEngine : DexQueryEngine {
             }
 
             if (!signature.returnType.isNullOrBlank()) {
-                matcher.returnType(signature.returnType, StringMatchType.Equals)
+                matcher.returnType(toDexKitTypeName(signature.returnType), StringMatchType.Equals)
             } else if (!signature.returnTypeSuffix.isNullOrBlank()) {
                 matcher.returnType(signature.returnTypeSuffix, StringMatchType.EndsWith)
             }
@@ -215,7 +215,7 @@ class DexKitQueryEngine : DexQueryEngine {
             if (paramSpecs != null) {
                 matcher.paramCount(paramSpecs.size)
                 if (paramSpecs.none { it == "?" }) {
-                    matcher.paramTypes(paramSpecs)
+                    matcher.paramTypes(paramSpecs.map(::toDexKitTypeName))
                 }
             }
 
@@ -226,10 +226,10 @@ class DexKitQueryEngine : DexQueryEngine {
                 matcher.addUsingNumber(num)
             }
             for (invoked in signature.invokedMethods) {
-                matcher.addInvoke(invoked)
+                applyMethodRef(invoked, asCaller = false, target = matcher)
             }
             for (caller in signature.callerMethods) {
-                matcher.addCaller(caller)
+                applyMethodRef(caller, asCaller = true, target = matcher)
             }
 
             val query = FindMethod.create().matcher(matcher)
@@ -266,7 +266,7 @@ class DexKitQueryEngine : DexQueryEngine {
                 matcher.declaredClass(effectiveOwner, StringMatchType.Equals)
             }
             if (!signature.returnType.isNullOrBlank()) {
-                matcher.type(signature.returnType, StringMatchType.Equals)
+                matcher.type(toDexKitTypeName(signature.returnType), StringMatchType.Equals)
             } else if (!signature.returnTypeSuffix.isNullOrBlank()) {
                 matcher.type(signature.returnTypeSuffix, StringMatchType.EndsWith)
             }
@@ -309,17 +309,32 @@ class DexKitQueryEngine : DexQueryEngine {
             for (i in paramSpecs.indices) {
                 val expected = paramSpecs[i]
                 if (expected == "?") continue
-                if (actual[i] != expected && !matchesDescriptorOrBinary(actual[i], expected)) {
+                val normalized = toDexKitTypeName(expected)
+                if (actual[i] != expected && actual[i] != normalized) {
                     return false
                 }
             }
             return true
         }
 
-        private fun matchesDescriptorOrBinary(actualBinaryName: String, expected: String): Boolean {
-            if (!expected.startsWith("L") || !expected.endsWith(";")) return false
-            val expectedBinary = expected.substring(1, expected.length - 1).replace('/', '.')
-            return actualBinaryName == expectedBinary
+        private fun applyMethodRef(ref: String, asCaller: Boolean, target: MethodMatcher) {
+            if ("->" in ref) {
+                if (asCaller) target.addCaller(ref) else target.addInvoke(ref)
+                return
+            }
+            val refMatcher = MethodMatcher.create()
+            val hashIdx = ref.indexOf('#')
+            if (hashIdx > 0) {
+                val owner = ref.substring(0, hashIdx)
+                val name = ref.substring(hashIdx + 1)
+                refMatcher.declaredClass(owner, StringMatchType.Equals)
+                if (name.isNotBlank()) {
+                    refMatcher.name(name, StringMatchType.Equals)
+                }
+            } else {
+                refMatcher.declaredClass(ref, StringMatchType.Equals)
+            }
+            if (asCaller) target.addCaller(refMatcher) else target.addInvoke(refMatcher)
         }
 
         private fun matchesDeclaringClassConstraints(
@@ -338,7 +353,10 @@ class DexKitQueryEngine : DexQueryEngine {
             if (signature.minFieldCount > 0 && meta.fieldCount < signature.minFieldCount) return false
             if (signature.fieldTypes.isNotEmpty()) {
                 val allPresent = signature.fieldTypes.all { req ->
-                    req in meta.fieldTypeBinaryNames || req in meta.fieldTypeDescriptors
+                    val normalized = toDexKitTypeName(req)
+                    req in meta.fieldTypeBinaryNames ||
+                        req in meta.fieldTypeDescriptors ||
+                        normalized in meta.fieldTypeBinaryNames
                 }
                 if (!allPresent) return false
             }
@@ -441,6 +459,29 @@ class DexKitQueryEngine : DexQueryEngine {
 
         @Volatile
         private var nativeLoadError: String? = null
+
+        /** Normalizes JVM type descriptors (e.g. `Z`, `Landroid/content/Context;`, `[[B`) to DexKit Java names. */
+        internal fun toDexKitTypeName(spec: String): String {
+            if (spec.isEmpty()) return spec
+            var dims = 0
+            while (dims < spec.length && spec[dims] == '[') dims++
+            val base = spec.substring(dims)
+            val resolvedBase = when {
+                base == "Z" -> "boolean"
+                base == "B" -> "byte"
+                base == "C" -> "char"
+                base == "S" -> "short"
+                base == "I" -> "int"
+                base == "J" -> "long"
+                base == "F" -> "float"
+                base == "D" -> "double"
+                base == "V" -> "void"
+                base.startsWith("L") && base.endsWith(";") ->
+                    base.substring(1, base.length - 1).replace('/', '.')
+                else -> base
+            }
+            return if (dims == 0) resolvedBase else resolvedBase + "[]".repeat(dims)
+        }
 
         private fun ensureNativeLibraryLoaded(): String? {
             if (nativeLoaded.get()) return nativeLoadError

@@ -2,7 +2,12 @@ package com.alfred.wearbridge.hook.unlock
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.compat.ManagedHookModule
+import com.alfred.wearbridge.hook.compat.ResolvedHookContext
+import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -94,6 +99,159 @@ internal object SHealthRegionHook {
         HEALTH_CONNECT_RECEIVER_CLASS,
     )
 
+    val managedModules: List<ManagedHookModule> = listOf(
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHEALTH_CHINA_ACCOUNT
+            override fun install(context: ResolvedHookContext) = installChinaAccountManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHEALTH_GMS_TRANSPORT
+            override fun install(context: ResolvedHookContext) = installGmsTransportManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHEALTH_FLAVOR_UTIL
+            override fun install(context: ResolvedHookContext) = installFlavorUtilManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHEALTH_CSC_REPO
+            override fun install(context: ResolvedHookContext) = installCscChinaRepoManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHEALTH_HEALTH_CONNECT
+            override fun install(context: ResolvedHookContext) = installHealthConnectManaged(context)
+        },
+    )
+
+    private fun installChinaAccountManaged(context: ResolvedHookContext) {
+        val method = context.requireMethod("china_account_predicate")
+        context.hookExecutable(
+            pointId = "china_account_predicate",
+            origin = method,
+            onAfter = { _, _ -> false },
+        )
+        HookLog.i(
+            "Samsung Health account region forced non-CN " +
+                "(${method.declaringClass.name}.${method.name})",
+        )
+    }
+
+    private fun installGmsTransportManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+        val listenerMethod = context.optionalMethod("wear_os_listener_close")
+        val helperClass = listenerMethod?.parameterTypes?.getOrNull(2)
+            ?: Reflect.loadClassOrNull(WEAR_OS_LISTENER_CLASS, cl)?.let { resolveGmsWearableHelper(it) }
+            ?: throw ClassNotFoundException("GmsWearableHelper not resolved from WearOsListenerService")
+        val method = findTransportUnavailableMethod(helperClass)
+            ?: throw NoSuchMethodException("GmsWearableHelper availability check not found in ${helperClass.name}")
+        val contextField = findContextField(helperClass)
+            ?: throw NoSuchFieldException("GmsWearableHelper context field not found in ${helperClass.name}")
+
+        context.hookExecutable(
+            pointId = "wear_os_listener_close",
+            origin = method,
+            onAfter = { chain, rawResult ->
+                val originalBlocked = (rawResult as? Boolean) ?: true
+                if (!originalBlocked) {
+                    false
+                } else {
+                    val receiver = chain.thisObject
+                    val hostCtx = receiver?.let { runOrNull { contextField.get(it) as? Context } }
+                    if (hostCtx == null) {
+                        true
+                    } else {
+                        val gmsEnabled = isPackageEnabled(hostCtx.packageManager, GMS_PACKAGE)
+                        shouldReportTransportUnavailable(originalBlocked = true, gmsEnabled = gmsEnabled)
+                    }
+                }
+            },
+        )
+        HookLog.i(
+            "Samsung Health GMS wearable transport fallback installed " +
+                "(${helperClass.name}.${method.name})",
+        )
+    }
+
+    private fun installFlavorUtilManaged(context: ResolvedHookContext) {
+        val method = context.optionalMethod("flavor_is_china_apk")
+            ?: (if (context.usingFallback) {
+                Reflect.loadClassOrNull(FLAVOR_UTIL_CLASS, context.target.classLoader)
+                    ?.let(::findFlavorIsChinaApkMethod)
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("FlavorUtil.isChinaApk() not resolved")
+
+        context.hookExecutable(
+            pointId = "flavor_is_china_apk",
+            origin = method,
+            onBefore = {
+                if (!isAdvancedUnlockEnabled() || shouldPreserveRealChinaApk(Throwable().stackTrace)) {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                } else {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(false)
+                }
+            },
+        )
+        HookLog.i(
+            "Samsung Health FlavorUtil.isChinaApk caller-aware bypass installed " +
+                "(preserves AccountOperation/RemotePreferencesHelper/SyncStatusProvider sync integrity)",
+        )
+    }
+
+    private fun installCscChinaRepoManaged(context: ResolvedHookContext) {
+        val method = context.optionalMethod("csc_is_china_device")
+            ?: (if (context.usingFallback) {
+                Reflect.loadClassOrNull(CSC_CHINA_REPO_CLASS, context.target.classLoader)
+                    ?.let(::findCscChinaDeviceMethod)
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("CscChinaRepository.isChinaDevice() not resolved")
+
+        context.hookExecutable(
+            pointId = "csc_is_china_device",
+            origin = method,
+            onBefore = {
+                if (isAdvancedUnlockEnabled()) {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(false)
+                } else {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                }
+            },
+        )
+        HookLog.i("Samsung Health CscChinaRepository.isChinaDevice -> false (non-Samsung SEM safe)")
+    }
+
+    private fun installHealthConnectManaged(context: ResolvedHookContext) {
+        val method = context.requireMethod("base_flavor_gate")
+        val resolvedCallers = context.callerAllowlist("health_connect_caller") + HEALTH_CONNECT_RECEIVER_CLASS
+        val hookedClass = method.declaringClass.name
+        val hookedMethod = method.name
+
+        context.hookExecutable(
+            pointId = "base_flavor_gate",
+            origin = method,
+            onBefore = {
+                if (isAdvancedUnlockEnabled() &&
+                    shouldUnlockHealthConnect(
+                        stackTrace = Throwable().stackTrace,
+                        hookedClass = hookedClass,
+                        hookedMethod = hookedMethod,
+                        allowedCallers = resolvedCallers,
+                    )
+                ) {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(false)
+                } else {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                }
+            },
+        )
+        HookLog.i(
+            "Samsung Health HealthConnect gate unlocked " +
+                "($hookedClass.$hookedMethod, callers=${resolvedCallers.size})",
+        )
+    }
+
     fun install(target: HookTarget) {
         if (target.packageName != PackageNames.SHEALTH) return
 
@@ -115,9 +273,9 @@ internal object SHealthRegionHook {
         }
     }
 
-    private fun isAdvancedUnlockEnabled(): Boolean = runOrNull {
-        HookRuntime.remotePreferences().getBoolean(KEY_UNLOCK_SHEALTH_ADVANCED, true)
-    } ?: true
+    private fun isAdvancedUnlockEnabled(): Boolean = HookConfig.current().let {
+        it.shealthRegionUnlock && it.unlockSHealthAdvanced
+    }
 
     private fun installChinaAccountBypass(cl: ClassLoader): Method {
         val method = findChinaAccountPredicate(cl)
@@ -271,11 +429,23 @@ internal object SHealthRegionHook {
         return flavorSyncIntegrityPrefixes.any { outerClass.startsWith(it) }
     }
 
-    internal fun shouldUnlockHealthConnect710(stackTrace: Array<StackTraceElement>): Boolean {
-        val caller = findImmediateHostCaller(stackTrace, BASE_FLAVOR_710_CLASS, BASE_FLAVOR_710_METHOD)
-            ?: return false
-        return caller.className.substringBefore('$') in healthConnect710Callers
+    internal fun shouldUnlockHealthConnect(
+        stackTrace: Array<StackTraceElement>,
+        hookedClass: String,
+        hookedMethod: String,
+        allowedCallers: Set<String>,
+    ): Boolean {
+        val caller = findImmediateHostCaller(stackTrace, hookedClass, hookedMethod) ?: return false
+        return caller.className.substringBefore('$') in allowedCallers
     }
+
+    internal fun shouldUnlockHealthConnect710(stackTrace: Array<StackTraceElement>): Boolean =
+        shouldUnlockHealthConnect(
+            stackTrace = stackTrace,
+            hookedClass = BASE_FLAVOR_710_CLASS,
+            hookedMethod = BASE_FLAVOR_710_METHOD,
+            allowedCallers = healthConnect710Callers,
+        )
 
     private fun findChinaAccountPredicate(cl: ClassLoader): Method? {
         for ((className, methodName) in CHINA_ACCOUNT_PREDICATE_CANDIDATES) {

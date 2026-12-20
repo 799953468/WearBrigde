@@ -14,7 +14,11 @@ import android.os.Handler
 import android.os.Looper
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.compat.ManagedHookModule
+import com.alfred.wearbridge.hook.compat.ResolvedHookContext
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -22,6 +26,7 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.lang.reflect.Constructor
 import java.lang.reflect.Modifier
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -87,6 +92,17 @@ internal object WatchCameraControllerHook {
     @Volatile
     private var hostPackageName: String = PackageNames.PLUGIN
 
+    @Volatile
+    private var resolvedNodeManagerCtor: Constructor<*>? = null
+
+    val managedModule: ManagedHookModule = object : ManagedHookModule {
+        override val unitId: String = WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER
+
+        override fun install(context: ResolvedHookContext) {
+            installManaged(context)
+        }
+    }
+
     private val worker = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "WearBridge-WatchCamCtrl").apply { isDaemon = true }
     }
@@ -120,6 +136,189 @@ internal object WatchCameraControllerHook {
             ensureReceiverRegistered(ctx, cl)
         }
         HookLog.i("watch camera controller hooks installed in ${target.processName}")
+    }
+
+    /**
+     * Declarative managed install backed by [ResolvedHookContext] and DexKit-resolved
+     * `CamCtrlEnableSender` OOBE lambdas (`sender_lambda_disable` -> `sender_lambda_enable`),
+     * avoiding brittle Kotlin synthetic `$lambda$0` / `$lambda$1` renumbering across plugin builds.
+     */
+    internal fun installManaged(context: ResolvedHookContext) {
+        val target = context.target
+        if (!PackageNames.isWatchPlugin(target.packageName)) return
+        if (target.processName != target.packageName) return
+
+        hostPackageName = target.packageName
+        val cl = target.classLoader
+        resolvedNodeManagerCtor = context.optionalCtor("node_manager_ctor")
+
+        // 1. SupportApi capability flags (all REQUIRED -> fail-fast & atomic rollback if unbound).
+        context.hookExecutable(
+            pointId = "support_is_watch",
+            origin = context.requireMethod("support_is_watch"),
+            onBefore = {
+                if (isEnabled()) {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(true)
+                } else {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                }
+            },
+        )
+        context.hookExecutable(
+            pointId = "support_oneui_version",
+            origin = context.requireMethod("support_oneui_version"),
+            onAfter = { _, original ->
+                if (isEnabled()) {
+                    val v = (original as? Int) ?: 0
+                    if (v > 0) v else MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION
+                } else {
+                    original
+                }
+            },
+        )
+        context.hookExecutable(
+            pointId = "support_is_samsung",
+            origin = context.requireMethod("support_is_samsung"),
+            onBefore = {
+                if (isEnabled()) {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(true)
+                } else {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                }
+            },
+        )
+
+        // 2. CamCtrlEnableSender.sendMessage + DexKit-resolved OOBE disable -> enable lambda redirect.
+        context.hookExecutable(
+            pointId = "sender_send_message",
+            origin = context.requireMethod("sender_send_message"),
+            onBefore = { chain ->
+                val ctx = chain.args.getOrNull(0) as? Context
+                if (ctx != null) {
+                    captureContext(ctx)
+                    ensureReceiverRegistered(ctx, cl)
+                }
+                if (isEnabled()) {
+                    applySupportApiOneUiVersion(cl)
+                }
+                CircuitBreakerEngine.BeforeResult.Proceed
+            },
+        )
+
+        val disableLambda = context.requireMethod("sender_lambda_disable")
+        val enableLambda = context.requireMethod("sender_lambda_enable")
+        context.hookExecutable(
+            pointId = "sender_lambda_disable",
+            origin = disableLambda,
+            onBefore = { chain ->
+                if (!isEnabled()) return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+                val ctx = chain.args.getOrNull(0) as? Context
+                    ?: return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+                val task = chain.args.getOrNull(1)
+                    ?: return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+                applySupportApiOneUiVersion(cl)
+                HookLog.i(
+                    "camera controller: redirecting /camera_controller_oobe from app_disable " +
+                        "to OneUI ${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION_STR} " +
+                        "(${enableLambda.declaringClass.simpleName}.${enableLambda.name})",
+                )
+                enableLambda.invoke(null, ctx, task)
+                CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+            },
+        )
+
+        // 3. Optional CameraControllerCompanion.initialize.
+        context.optionalMethod("companion_initialize")?.let { method ->
+            context.hookExecutable(
+                pointId = "companion_initialize",
+                origin = method,
+                onBefore = { chain ->
+                    val ctx = chain.args.getOrNull(0) as? Context
+                    if (ctx != null) {
+                        captureContext(ctx)
+                        ensureReceiverRegistered(ctx, cl)
+                    }
+                    if (isEnabled()) {
+                        applySupportApiOneUiVersion(cl)
+                    }
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                },
+            )
+        }
+
+        // 4. Optional ServiceConnection.initialization.
+        context.optionalMethod("service_conn_init")?.let { method ->
+            context.hookExecutable(
+                pointId = "service_conn_init",
+                origin = method,
+                onAfter = { chain, result ->
+                    chain.thisObject?.let { sc ->
+                        serviceConnectionRef.set(sc)
+                        (runOrNull { Reflect.callMethod(sc, "getMContext") as? Context })?.let { ctx ->
+                            captureContext(ctx)
+                            ensureReceiverRegistered(ctx, cl)
+                        }
+                    }
+                    result
+                },
+            )
+        }
+
+        // 5. Required ServiceConnection.parseReceivedMessageFromConsumer.
+        context.hookExecutable(
+            pointId = "service_conn_parse_msg",
+            origin = context.requireMethod("service_conn_parse_msg"),
+            onBefore = { chain ->
+                val sc = chain.thisObject
+                if (sc != null) {
+                    serviceConnectionRef.set(sc)
+                }
+                val ctx = (sc?.let { runOrNull { Reflect.callMethod(it, "getMContext") as? Context } })
+                    ?: resolveContext(cl)
+                if (ctx != null) {
+                    captureContext(ctx)
+                    ensureReceiverRegistered(ctx, cl)
+                    if (sc != null) {
+                        ensureNodeManagerInitialized(sc, ctx, cl)
+                    }
+                }
+
+                if (!isEnabled()) return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+
+                val msgId = chain.args.getOrNull(0) as? String
+                    ?: return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+                val value = (chain.args.getOrNull(1) as? String).orEmpty()
+
+                if (CameraProtocolCodec.isUnsafeWfdCommand(msgId)) {
+                    HookLog.i("camera controller: swallowed unsupported WFD command $msgId")
+                    return@hookExecutable CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+                }
+
+                if (msgId == MediaBridgeContract.CMD_NOTIFY_IS_WATCH_MEMORY_FULL) {
+                    handleWatchMemoryReply(sc, value)
+                    return@hookExecutable CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+                }
+
+                if (CameraProtocolCodec.isBridgedCommand(msgId)) {
+                    val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(msgId)
+                    if (sc != null && ctx != null &&
+                        (msgId == MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED ||
+                            msgId == MediaBridgeContract.CMD_REQUEST_CAMERA_START)
+                    ) {
+                        sendLaunchHandshakeToWatch(sc, ctx)
+                    }
+                    forwardCommandToWearBridge(ctx, normalizedCmd, value)
+                    return@hookExecutable CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+                }
+
+                CircuitBreakerEngine.BeforeResult.Proceed
+            },
+        )
+
+        resolveContext(cl)?.let { ctx ->
+            ensureReceiverRegistered(ctx, cl)
+        }
+        HookLog.i("watch camera controller managed hooks installed in ${target.processName}")
     }
 
     private fun hookSupportApi(cl: ClassLoader) {
@@ -597,8 +796,10 @@ internal object WatchCameraControllerHook {
                 runOrNull { Reflect.callMethod(sc, "setMContext", appContext) }
             }
             if (runOrNull { Reflect.callMethod(sc, "getNodeManager") } == null) {
-                val nmCls = Reflect.loadClassOrNull(NODE_MANAGER_CLASS, cl) ?: return@safely
-                val ctor = Reflect.findConstructorExact(nmCls, Context::class.java)
+                val ctor = resolvedNodeManagerCtor ?: run {
+                    val nmCls = Reflect.loadClassOrNull(NODE_MANAGER_CLASS, cl) ?: return@safely
+                    Reflect.findConstructorExact(nmCls, Context::class.java)
+                }
                 val nodeManager = ctor.newInstance(appContext)
                 Reflect.callMethod(sc, "setNodeManager", nodeManager)
             }

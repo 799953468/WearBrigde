@@ -269,6 +269,7 @@ class ApkScannerEngine(
                                     units = unitsForPackage,
                                     packageName = input.packageName,
                                     longVersionCode = input.longVersionCode,
+                                    versionName = input.versionName,
                                     session = session,
                                 )
                                 PackageScanManifest(
@@ -372,6 +373,7 @@ class ApkScannerEngine(
         units: List<HookUnitSpec>,
         packageName: String,
         longVersionCode: Long,
+        versionName: String,
         session: DexQuerySession,
     ): Map<String, ScannedUnitResult> {
         val depStatuses = HashMap<String, StaticUnitStatus>(units.size)
@@ -402,6 +404,7 @@ class ApkScannerEngine(
                     point = point,
                     packageName = packageName,
                     longVersionCode = longVersionCode,
+                    versionName = versionName,
                     resolvedSoFar = pointResults,
                     session = session,
                 )
@@ -429,6 +432,7 @@ class ApkScannerEngine(
         point: HookPointSpec,
         packageName: String,
         longVersionCode: Long,
+        versionName: String,
         resolvedSoFar: Map<String, ResolvedPointRecord>,
         session: DexQuerySession,
     ): ResolvedPointRecord {
@@ -453,10 +457,11 @@ class ApkScannerEngine(
                 is ResolutionStrategy.VersionProfiledMap -> {
                     val matchingProfiles = strategy.profiles.filter { p ->
                         (p.packageName == null || p.packageName == packageName) &&
-                            longVersionCode in p.minVersionCode..p.maxVersionCode
+                            longVersionCode in p.minVersionCode..p.maxVersionCode &&
+                            (p.versionNamePrefix == null || versionName.startsWith(p.versionNamePrefix))
                     }
                     if (matchingProfiles.isEmpty()) {
-                        diagnostics.add("VERSION_PROFILE(out_of_range:$longVersionCode)")
+                        diagnostics.add("VERSION_PROFILE(out_of_range:$versionName/$longVersionCode)")
                         continue
                     }
                     val allDescriptors = LinkedHashSet<ResolvedMemberDescriptor>()

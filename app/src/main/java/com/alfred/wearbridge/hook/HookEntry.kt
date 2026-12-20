@@ -13,7 +13,6 @@ import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
 import com.alfred.wearbridge.hook.alarm.WatchAlarmHook
 import com.alfred.wearbridge.hook.apk.WatchApkInstallHook
 import com.alfred.wearbridge.hook.bluetooth.BluetoothBatteryHook
-import com.alfred.wearbridge.hook.camera.WatchCameraControllerHook
 import com.alfred.wearbridge.hook.clock.DeskClockTimerHook
 import com.alfred.wearbridge.hook.clock.WatchCalendarHook
 import com.alfred.wearbridge.hook.clock.WatchTimerHook
@@ -31,9 +30,6 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import com.alfred.wearbridge.hook.telemetry.WatchTelemetryHook
-import com.alfred.wearbridge.hook.unlock.SHealthRegionHook
-import com.alfred.wearbridge.hook.unlock.SamsungPayGearHook
-import com.alfred.wearbridge.hook.unlock.ShmRegionHook
 import com.alfred.wearbridge.hook.unlock.WatchVendorSpoofHook
 import com.alfred.wearbridge.hook.unlock.WearableDeviceHook
 import com.alfred.wearbridge.hook.unlock.WearableRegionHook
@@ -79,28 +75,26 @@ class HookEntry : XposedModule() {
             isFirstPackage = param.isFirstPackage,
         )
 
-        // Dispatch migrated declarative hook units (no-op in Phase 1 while catalog is empty).
+        // Dispatch migrated declarative hook units (SupportApiGuard, WatchCameraController,
+        // SHealthRegion, ShmRegion, SamsungPayGear).
         safely("hook orchestrator ${param.packageName}") {
             HookOrchestrator.shared.onPackageReady(target)
         }
 
+        // Legacy non-migrated hook modules (to be migrated in Phases 3-4).
         when (param.packageName) {
             PackageNames.PLUGIN,
             PackageNames.PLUGIN_WATCH7,
             PackageNames.WATER_PLUGIN,
-            PackageNames.SHM,
             -> {
                 if (param.isFirstPackage) {
-                    if (PackageNames.isWatchPlugin(param.packageName)) {
-                        safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
-                        safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
-                        safely("watch timer early") { WatchTimerHook.installEarly(target) }
-                        safely("watch world clock") { WatchWorldClockHook.install(target) }
-                        safely("watch calendar") { WatchCalendarHook.install(target) }
-                        safely("watch voice recorder") { WatchVoiceRecorderHook.install(target) }
-                        safely("watch camera controller") { WatchCameraControllerHook.install(target) }
-                    }
-                    afterAppCreate(target) { app -> installPluginOrShm(target, app) }
+                    safely("watch alarm early") { WatchAlarmHook.installEarly(target) }
+                    safely("watch wifi sync early") { WatchWifiSyncHook.installEarly(target) }
+                    safely("watch timer early") { WatchTimerHook.installEarly(target) }
+                    safely("watch world clock") { WatchWorldClockHook.install(target) }
+                    safely("watch calendar") { WatchCalendarHook.install(target) }
+                    safely("watch voice recorder") { WatchVoiceRecorderHook.install(target) }
+                    afterAppCreate(target) { app -> installPluginLegacy(target, app) }
                 }
             }
             PackageNames.DESKCLOCK -> {
@@ -111,11 +105,9 @@ class HookEntry : XposedModule() {
                     DeskClockTimerHook.install(target, app)
                 }
             }
-            // Must cover every host process, so do not gate on isFirstPackage.
-            PackageNames.SPAY_GEAR -> afterAppCreate(target) { installPayGear(target) }
             PackageNames.SHEALTH -> {
                 safely("SHealth dump early") { SHealthDumpHook.installEarly(target) }
-                afterAppCreate(target) { app -> installSHealth(target, app) }
+                afterAppCreate(target) { app -> installSHealthLegacy(target, app) }
             }
             PackageNames.MI_HEALTH -> {
                 safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
@@ -166,16 +158,9 @@ class HookEntry : XposedModule() {
         }
     }
 
-    private fun installPluginOrShm(target: HookTarget, app: Application) {
+    private fun installPluginLegacy(target: HookTarget, app: Application) {
         val config = HookConfig.current()
         HookLog.i("config: $config")
-
-        if (target.packageName == PackageNames.SHM) {
-            if (config.shmRegionUnlock) {
-                safely("SHM") { ShmRegionHook.install(target) }
-            }
-            return
-        }
 
         safely("sleep signal") { SleepSignalHook.install(target, app) }
         safely("watch telemetry") { WatchTelemetryHook.install(target, app) }
@@ -198,26 +183,9 @@ class HookEntry : XposedModule() {
         }
     }
 
-    private fun installPayGear(target: HookTarget) {
-        val config = HookConfig.current()
-        if (config.wearableDeviceUnlock) {
-            safely("pay gear device") { SamsungPayGearHook.installDeviceUnlock(target) }
-        }
-        if (config.spayUpdateCheckDisabled) {
-            safely("pay gear update") { SamsungPayGearHook.installUpdateCheckBypass(target) }
-        }
-        if (config.spaySkipAccountCheck) {
-            safely("pay gear account") { SamsungPayGearHook.installAccountSkip(target) }
-        }
-    }
-
-    private fun installSHealth(target: HookTarget, app: Application) {
-        val config = HookConfig.current()
-        if (config.shealthRegionUnlock) {
-            safely("SHealth region") { SHealthRegionHook.install(target) }
-        }
-        // Always install SHealthDumpHook (scopes itself to :remote) so toggling miHealthSync or
-        // healthAutoSync takes effect live without force-stopping Samsung Health.
+    private fun installSHealthLegacy(target: HookTarget, app: Application) {
+        // SHealthRegionHook runs via HookOrchestrator; always install SHealthDumpHook (:remote)
+        // so toggling miHealthSync or healthAutoSync takes effect live without force-stopping.
         safely("SHealth dump") { SHealthDumpHook.install(target, app) }
     }
 }

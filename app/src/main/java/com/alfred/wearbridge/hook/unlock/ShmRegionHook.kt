@@ -8,7 +8,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.compat.ManagedHookModule
+import com.alfred.wearbridge.hook.compat.ResolvedHookContext
+import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -96,6 +101,248 @@ internal object ShmRegionHook {
         val uuid: String = "",
     )
 
+    val managedModules: List<ManagedHookModule> = listOf(
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHM_CORE
+            override fun install(context: ResolvedHookContext) = installCoreManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHM_AGE_GATE
+            override fun install(context: ResolvedHookContext) = installAgeGateManaged(context)
+        },
+        object : ManagedHookModule {
+            override val unitId: String = WearBridgeHookCatalog.UNIT_SHM_SYNC_RETRY
+            override fun install(context: ResolvedHookContext) = installSyncRetryManaged(context)
+        },
+    )
+
+    private fun installCoreManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+
+        // 1. Required country check (SupportedType.ALL_SUPPORT) — anchors onboardingClass.
+        val supportedTypeMethod = context.optionalMethod("supported_type_method")
+            ?: (if (context.usingFallback) findSupportedTypeMethod(cl) else null)
+            ?: throw NoSuchMethodException("no SupportedType-returning method in $UTIL_PKG")
+        val allSupport = supportedTypeMethod.returnType.enumConstants
+            ?.firstOrNull { (it as? Enum<*>)?.name == ALL_SUPPORT }
+            ?: throw NoSuchFieldException("no $ALL_SUPPORT constant in ${supportedTypeMethod.returnType.name}")
+        val onboardingClass = supportedTypeMethod.declaringClass
+
+        context.hookExecutable(
+            pointId = "supported_type_method",
+            origin = supportedTypeMethod,
+            onAfter = { _, _ -> allSupport },
+        )
+        HookLog.i("SHM country check ${onboardingClass.name}.${supportedTypeMethod.name} -> $ALL_SUPPORT")
+
+        // 2. Required saved SIM/network country spoof.
+        val savedCountryMethod = context.optionalMethod("saved_country")
+            ?: (if (context.usingFallback) findSavedCountryMethod(onboardingClass) else null)
+            ?: throw NoSuchMethodException("no getSavedSimNetworkCountry method in ${onboardingClass.name}")
+        context.hookExecutable(
+            pointId = "saved_country",
+            origin = savedCountryMethod,
+            onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(SPOOFED_SIM_COUNTRY) },
+        )
+        HookLog.i(
+            "SHM feature country spoofed ${onboardingClass.name}.${savedCountryMethod.name} -> $SPOOFED_SIM_COUNTRY",
+        )
+
+        // 3. Optional direct SIM & CSC country spoofs.
+        val directSim = context.optionalMethod("direct_sim_country")
+            ?: if (context.usingFallback) findDirectSimCountryMethod(onboardingClass, savedCountryMethod.name) else null
+        directSim?.let { method ->
+            context.hookExecutable(
+                pointId = "direct_sim_country",
+                origin = method,
+                onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(SPOOFED_SIM_COUNTRY) },
+            )
+            HookLog.i("SHM direct SIM country spoofed ${onboardingClass.name}.${method.name} -> $SPOOFED_SIM_COUNTRY")
+        }
+
+        val directCsc = context.optionalMethod("direct_csc_country")
+            ?: if (context.usingFallback) findDirectCscCountryMethod(onboardingClass, savedCountryMethod.name) else null
+        directCsc?.let { method ->
+            context.hookExecutable(
+                pointId = "direct_csc_country",
+                origin = method,
+                onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(SPOOFED_SIM_COUNTRY) },
+            )
+            HookLog.i("SHM direct CSC country spoofed ${onboardingClass.name}.${method.name} -> $SPOOFED_SIM_COUNTRY")
+        }
+
+        // 4. Optional Contact Us country map rewrite (runtime-guarded by "countryCd" key).
+        context.optionalMethod("contact_us_map")?.let { method ->
+            context.hookExecutable(
+                pointId = "contact_us_map",
+                origin = method,
+                onAfter = { _, original -> rewriteCountryCodeMap(original, SPOOFED_SIM_COUNTRY) ?: original },
+            )
+            HookLog.i("SHM ContactUs country map hook installed (${method.declaringClass.name}.${method.name})")
+        }
+
+        // 5. Optional SsdkVendorCheck.isSamsungDevice -> true.
+        val vendorMethod = context.optionalMethod("vendor_check")
+            ?: if (context.usingFallback) {
+                Reflect.loadClassOrNull(SSDK_VENDOR_CHECK_CLASS, cl)?.let { cls ->
+                    Reflect.findMatchingMethod(cls) {
+                        it.name == "isSamsungDevice" &&
+                            Modifier.isStatic(it.modifiers) &&
+                            it.parameterCount == 0 &&
+                            Reflect.isBooleanType(it.returnType)
+                    }
+                }
+            } else {
+                null
+            }
+        vendorMethod?.let { method ->
+            context.hookExecutable(
+                pointId = "vendor_check",
+                origin = method,
+                onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(true) },
+            )
+            HookLog.i("SHM SsdkVendorCheck.isSamsungDevice -> true")
+        }
+
+        // 6. Required launcher redirect & deep-link dispatch.
+        val launcherOnCreate = context.optionalMethod("launcher_on_create")
+            ?: (if (context.usingFallback) {
+                Reflect.findMethodExact(
+                    Reflect.loadClass("$PKG.ui.activity.MainActivity", cl),
+                    "onCreate",
+                    Bundle::class.java,
+                )
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("SHM MainActivity.onCreate(Bundle) not resolved")
+        val homeCls = context.optionalClass("home_activity")
+            ?: (if (context.usingFallback) {
+                Reflect.loadClass("$PKG.home.ui.activity.SHealthMonitorMainActivity", cl)
+            } else {
+                null
+            })
+            ?: throw ClassNotFoundException("SHealthMonitorMainActivity not resolved")
+        val bpDeepLinkCls = context.optionalClass("bp_deeplink_activity")
+            ?: if (context.usingFallback) {
+                Reflect.loadClassOrNull("$PKG.bp.ui.activity.SHealthMonitorDeepLinkActivity", cl)
+            } else {
+                null
+            }
+        val resolvedCancelMethod = context.optionalMethod("cancel_notification")
+
+        context.hookExecutable(
+            pointId = "launcher_on_create",
+            origin = launcherOnCreate,
+            onAfter = { chain, result ->
+                val activity = chain.thisObject as? Activity
+                if (activity != null && activity.isFinishing) {
+                    safely("SHM launcher redirect startActivity") {
+                        if (!dispatchDeepLinkIfPresent(
+                                activity = activity,
+                                cl = cl,
+                                homeCls = homeCls,
+                                bpDeepLinkCls = bpDeepLinkCls,
+                                onboardingClass = onboardingClass,
+                                cancelMethodOverride = resolvedCancelMethod,
+                            )
+                        ) {
+                            cancelShmNotification(activity, onboardingClass, resolvedCancelMethod)
+                            activity.startActivity(
+                                Intent(activity, homeCls).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                            )
+                            HookLog.i("launcher redirected to SHM main")
+                        }
+                    }
+                }
+                result
+            },
+        )
+        HookLog.i("SHM launcher redirect hook installed")
+
+        // 7. Optional root/signature check bypass.
+        context.optionalMethod("root_check")?.let { method ->
+            context.hookExecutable(
+                pointId = "root_check",
+                origin = method,
+                onBefore = { CircuitBreakerEngine.BeforeResult.ShortCircuit(false) },
+            )
+            HookLog.i("SHM root/signature check bypassed (${method.declaringClass.name}.${method.name} -> false)")
+        }
+
+        // 8. Optional ECG onboarding & legacy ECG TNC flags.
+        context.optionalMethod("ecg_onboarding")?.let { method ->
+            context.hookExecutable(
+                pointId = "ecg_onboarding",
+                origin = method,
+                onAfter = { _, _ -> true },
+            )
+            HookLog.i("SHM ECG onboarding forced true (${method.declaringClass.name}.${method.name})")
+        }
+        context.optionalMethod("ecg_tnc")?.let { method ->
+            context.hookExecutable(
+                pointId = "ecg_tnc",
+                origin = method,
+                onAfter = { _, _ -> true },
+            )
+            HookLog.i("SHM ECG TNC flag forced true (${method.declaringClass.name}.${method.name})")
+        }
+    }
+
+    private fun installAgeGateManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
+        val method = context.optionalMethod("age_gate_method")
+            ?: (if (context.usingFallback) {
+                val onboarding = context.optionalMethod("supported_type_anchor")?.declaringClass
+                    ?: findSupportedTypeMethod(cl)?.declaringClass
+                onboarding?.let { cls ->
+                    val savedName = findSavedCountryMethod(cls)?.name
+                    findAgeGateMethod(cls, savedName)
+                }
+            } else {
+                null
+            })
+            ?: throw NoSuchMethodException("SHM age-gate method not resolved")
+
+        context.hookExecutable(
+            pointId = "age_gate_method",
+            origin = method,
+            onBefore = {
+                if (isAgeGateBypassEnabled()) {
+                    CircuitBreakerEngine.BeforeResult.ShortCircuit(false)
+                } else {
+                    CircuitBreakerEngine.BeforeResult.Proceed
+                }
+            },
+        )
+        HookLog.i(
+            "SHM age-gate hook installed (${method.declaringClass.name}.${method.name}, " +
+                "enabled=${isAgeGateBypassEnabled()})",
+        )
+    }
+
+    private fun installSyncRetryManaged(context: ResolvedHookContext) {
+        val sync = context.requireMethod("sync_all")
+        val mainHandler = Handler(Looper.getMainLooper())
+        context.hookExecutable(
+            pointId = "sync_all",
+            origin = sync,
+            onAfter = { _, result ->
+                mainHandler.postDelayed(
+                    {
+                        safely("SHM retry syncAll") {
+                            HookRuntime.invokeOriginal(sync, null)
+                            HookLog.i("retried syncAll after channel open")
+                        }
+                    },
+                    SYNC_RETRY_DELAY_MS,
+                )
+                result
+            },
+        )
+        HookLog.i("SHM sync retry hook installed (${sync.declaringClass.name}.${sync.name})")
+    }
+
     fun install(target: HookTarget) {
         if (target.packageName != PKG) return
 
@@ -119,9 +366,9 @@ internal object ShmRegionHook {
         safely("SHM sync retry") { installSyncRetry(target) }
     }
 
-    private fun isAgeGateBypassEnabled(): Boolean = runOrNull {
-        HookRuntime.remotePreferences().getBoolean(KEY_UNLOCK_SHM_AGE_GATE, false)
-    } ?: false
+    private fun isAgeGateBypassEnabled(): Boolean = HookConfig.current().let {
+        it.shmRegionUnlock && it.unlockShmAgeGate
+    }
 
     private fun installLauncherRedirect(target: HookTarget, onboardingClass: Class<*>?) {
         val cl = target.classLoader
@@ -193,6 +440,7 @@ internal object ShmRegionHook {
         homeCls: Class<*>,
         bpDeepLinkCls: Class<*>?,
         onboardingClass: Class<*>?,
+        cancelMethodOverride: Method? = null,
     ): Boolean {
         val dataString = activity.intent?.dataString ?: return false
         val uri = Uri.parse(dataString)
@@ -222,7 +470,7 @@ internal object ShmRegionHook {
             }
             DeepLinkRoute.MAIN_TARGET_TAB -> {
                 notifyDeepLinkLauncherLogging(cl, plan.target)
-                cancelShmNotification(activity, onboardingClass)
+                cancelShmNotification(activity, onboardingClass, cancelMethodOverride)
                 val homeIntent = Intent(activity, homeCls).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     if (!plan.target.isNullOrEmpty()) {
@@ -279,9 +527,14 @@ internal object ShmRegionHook {
         return ControlManagerBinding(singletonMethod, actionMethod)
     }
 
-    private fun cancelShmNotification(activity: Activity, onboardingClass: Class<*>?) {
+    private fun cancelShmNotification(
+        activity: Activity,
+        onboardingClass: Class<*>?,
+        cancelMethodOverride: Method? = null,
+    ) {
         safely("SHM cancel notification 1004") {
-            val cancelMethod = onboardingClass?.let { findCancelNotificationMethod(it) }
+            val cancelMethod = cancelMethodOverride
+                ?: onboardingClass?.let { findCancelNotificationMethod(it) }
             if (cancelMethod != null) {
                 cancelMethod.invoke(null, activity)
                 return@safely

@@ -341,17 +341,16 @@ internal object WearableDeviceHook {
         }
 
         // Guard 7: Camera controller SupportApi.initialize() (Samsung SemFloatingFeature/SemSystemProperties).
-        // Wave 2 Camera Controller note: keep this guard skipping SEM reads on non-Samsung phones,
-        // and explicitly configure SupportApi flags (setSamsungDevice/setSupport/setOneUiVersion +
-        // isSupportWatch -> true), CamCtrlEnableSender (/camera_controller_oobe), and
-        // ServiceConnection.Companion while keeping Guard 17's foldable checks pinned to false.
-        safely("wearable guard camera controller") {
-            val supportApi = Reflect.loadClass(
-                "com.samsung.android.companionapps.cameracontroller.event.SupportApi",
-                cl,
-            )
-            HookRuntime.hook(Reflect.findMethodExact(supportApi, "initialize")).intercept { null }
-            HookLog.i("wearable guard: camera controller init skipped")
+        // Already hoisted into SupportApiGuardHook (EARLY_PACKAGE_READY); skip here to avoid double-hooking.
+        if (!SupportApiGuardHook.isSupportApiGuarded) {
+            safely("wearable guard camera controller") {
+                val supportApi = Reflect.loadClass(
+                    "com.samsung.android.companionapps.cameracontroller.event.SupportApi",
+                    cl,
+                )
+                HookRuntime.hook(Reflect.findMethodExact(supportApi, "initialize")).intercept { null }
+                HookLog.i("wearable guard: camera controller init skipped")
+            }
         }
 
         // Guard 8: CountryWiseEmergencyNumbers (avoids TelephonyManager.semGetTelephonyProperty).
@@ -613,18 +612,20 @@ internal object WearableDeviceHook {
 
         // Guard 17: Direct Sem* calls that lack Throwable/Error handling on AOSP.
         safely("wearable guard direct sem fallbacks") {
-            for ((clsName, methodNames) in listOf(
-                "com.samsung.android.companionapps.cameracontroller.connections.ProviderServiceImpl" to
-                    listOf("isFoldableTypeFlipDevice", "isFoldableTypeFoldDevice"),
-                "com.samsung.android.companionapps.cameracontroller.datalayer.ServiceConnection" to
-                    listOf("isFoldableTypeFlipDevice"),
-            )) {
-                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
-                for (name in methodNames) {
-                    val method = Reflect.findMatchingMethod(cls) {
-                        it.name == name && Reflect.isBooleanType(it.returnType)
-                    } ?: continue
-                    HookRuntime.hook(method).intercept { false }
+            if (!SupportApiGuardHook.isCameraFoldableGuarded) {
+                for ((clsName, methodNames) in listOf(
+                    "com.samsung.android.companionapps.cameracontroller.connections.ProviderServiceImpl" to
+                        listOf("isFoldableTypeFlipDevice", "isFoldableTypeFoldDevice"),
+                    "com.samsung.android.companionapps.cameracontroller.datalayer.ServiceConnection" to
+                        listOf("isFoldableTypeFlipDevice"),
+                )) {
+                    val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
+                    for (name in methodNames) {
+                        val method = Reflect.findMatchingMethod(cls) {
+                            it.name == name && Reflect.isBooleanType(it.returnType)
+                        } ?: continue
+                        HookRuntime.hook(method).intercept { false }
+                    }
                 }
             }
             Reflect.loadClassOrNull(
