@@ -128,8 +128,7 @@ fun WatchPluginCard(
 
     Column(modifier = modifier) {
         SectionHeader(
-            title = "手表插件 · DirtyFrag",
-            subtitle = "手机端安全下发指令，手表端自动完成环境检测与功能解锁",
+            title = "手表插件",
             badgeText = badgeText,
             badgeContentColor = badgeFg,
             badgeContainerColor = badgeBg,
@@ -154,8 +153,8 @@ fun WatchPluginCard(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = plugin.statusText,
-                            style = type.caption,
+                            text = sanitizeWatchPluginText(plugin.statusText),
+                            style = type.cardSummary,
                             color = statusTint,
                         )
                         if (plugin.connected && plugin.model.isNotBlank()) {
@@ -163,16 +162,12 @@ fun WatchPluginCard(
                                 append("手表：")
                                 append(plugin.model)
                                 if (plugin.sdk > 0) {
-                                    append(" · API ")
+                                    append(" / API ")
                                     append(plugin.sdk)
                                 }
                                 if (plugin.appVersion.isNotBlank()) {
-                                    append(" · v")
+                                    append(" / v")
                                     append(plugin.appVersion.removePrefix("v").removePrefix("V"))
-                                }
-                                if (plugin.verifiedCertFingerprint.isNotBlank()) {
-                                    append(" · 签名 ")
-                                    append(plugin.verifiedCertFingerprint)
                                 }
                             }
                             Text(
@@ -189,16 +184,8 @@ fun WatchPluginCard(
 
                 plugin.securityError?.let { errorMsg ->
                     InlineCallout(
-                        text = "$errorMsg（仅允许同签名密钥编译且未被修改的手机端与手表端互通）",
+                        text = errorMsg,
                         tone = CalloutTone.DANGER,
-                        icon = MiuixIcons.Info,
-                    )
-                }
-
-                if (plugin.securityError == null && !plugin.connected && !plugin.executing) {
-                    InlineCallout(
-                        text = "请先在手表上打开「DirtyFrag 插件」，打开后将进行双向 APK 签名与完整性校验并等待手机端下发指令。",
-                        tone = CalloutTone.INFO,
                         icon = MiuixIcons.Info,
                     )
                 }
@@ -331,18 +318,11 @@ fun WatchPluginCard(
                         onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
                     )
                 }
-
-                Text(
-                    text = "双向连接前会校验本机与对端 APK 的 v2/v3 签名及全文件完整性，指令均附带会话 HMAC 签名；请保持手表插件界面打开。",
-                    style = type.caption,
-                    color = colors.inkTertiary,
-                )
             }
 
             CardDivider()
 
             WatchPluginUpdateSubSection(
-                state = state,
                 pluginUpdate = pluginUpdate,
                 watchConnected = plugin.connected,
                 onAction = onAction,
@@ -378,7 +358,6 @@ fun WatchPluginCard(
 
 @Composable
 private fun WatchPluginUpdateSubSection(
-    state: AppUiState,
     pluginUpdate: WatchPluginUpdateState,
     watchConnected: Boolean,
     onAction: (AppUiAction) -> Unit,
@@ -430,55 +409,26 @@ private fun WatchPluginUpdateSubSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "手表端插件安装与更新",
-                        style = type.tileTitle,
-                        color = colors.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (latest?.isPrerelease == true) {
-                        MicroBadge(
-                            text = "测试版",
-                            contentColor = colors.warning,
-                            containerColor = colors.warningContainer,
-                        )
-                    }
-                }
-                val versionLine = buildString {
-                    if (installedVer != null) {
-                        val prefix = when (pluginUpdate.versionSource) {
-                            WatchPluginVersionSource.LIVE_WATCH -> "手表当前 v"
-                            WatchPluginVersionSource.LAST_PUSHED -> "上次推送 v"
-                            WatchPluginVersionSource.UNKNOWN -> "当前 v"
-                        }
-                        append(prefix)
-                        append(installedVer)
-                    } else {
-                        append("手表当前版本未知")
-                    }
-                    if (latest != null) {
-                        append(" · 最新 ")
-                        append(latest.tag)
-                        latest.apkSizeBytes?.takeIf { it > 0L }?.let { size ->
-                            append(" (")
-                            append(UpdateDownloader.formatByteSize(size))
-                            append(")")
-                        }
-                    }
-                }
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    text = versionLine,
-                    style = type.monoMeta,
-                    color = colors.inkTertiary,
+                    text = "手表端插件安装与更新",
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = type.tileTitle,
+                    color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (latest?.isPrerelease == true) {
+                    MicroBadge(
+                        text = "测试版",
+                        contentColor = colors.warning,
+                        containerColor = colors.warningContainer,
+                    )
+                }
             }
             if (pluginUpdate.isBusy) {
                 InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
@@ -614,29 +564,7 @@ private fun WatchPluginUpdateSubSection(
                 )
             }
 
-            WatchPluginInstallPhase.Idle -> {
-                val msg = pluginUpdate.statusMessage
-                if (!msg.isNullOrBlank()) {
-                    Text(
-                        text = buildString {
-                            append(msg)
-                            if (pluginUpdate.usedPrereleaseFallback) {
-                                append("（仓库暂无正式版，已显示最新测试版）")
-                            }
-                        },
-                        style = type.caption,
-                        color = colors.inkSecondary,
-                    )
-                }
-            }
-        }
-
-        if (state.isChecked && !state.isModuleActive) {
-            Text(
-                text = "提示：免无线调试直推安装需在 LSPosed 启用 WearBridge 并勾选手表插件；也可点「版本详情」前往 GitHub 手动下载。",
-                style = type.caption,
-                color = colors.inkTertiary,
-            )
+            WatchPluginInstallPhase.Idle -> Unit
         }
 
         FlowRow(
@@ -788,7 +716,7 @@ private fun WatchPluginReleaseSheet(
                 ) {
                     Text(
                         text = latest.notes.ifBlank {
-                            "此手表插件通过 GitHub Releases（WearDirtyFrag-Release）发布，下载校验完成后可通过手表插件免无线调试直推安装。"
+                            "此手表插件通过 GitHub Releases 发布，下载校验完成后可直接推送至手表安装。"
                         },
                         style = type.cardSummary,
                         color = colors.inkPrimary,
@@ -958,6 +886,11 @@ private fun LogPreviewBox(
         )
     }
 }
+
+private fun sanitizeWatchPluginText(raw: String): String =
+    raw.replace("DirtyFrag 插件", "手表插件")
+        .replace("DirtyFrag", "手表")
+        .replace("手表手表", "手表")
 
 private fun formatWatchPluginTime(epochMs: Long): String =
     watchPluginTimeFormatter.format(

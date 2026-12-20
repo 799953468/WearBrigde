@@ -40,7 +40,7 @@ data class WatchPluginUiState(
     val isRefreshing: Boolean = false,
     val activeCommand: WatchPluginCommand? = null,
     val activeCommandId: String? = null,
-    val statusText: String = "等待手表端打开 DirtyFrag 插件…",
+    val statusText: String = "等待手表端打开插件…",
     val progressLines: List<String> = emptyList(),
     val lastResult: WatchPluginResult? = null,
     val securityError: String? = null,
