@@ -109,6 +109,14 @@ class SystemGateway(
     /** Force-stops the watch plugin process so hooks reinstall on next launch. */
     fun stopPlugin(): ShellResult = shell.exec("am force-stop ${activePluginPackage()}")
 
+    /** Force-stops a scoped target package via Root so hooks reload cleanly on next launch. */
+    fun stopPackage(packageName: String): ShellResult {
+        if (packageName !in PackageNames.ALL_HOOK_SCOPES) {
+            return ShellResult(1, "不支持重启非作用域应用：$packageName")
+        }
+        return shell.exec("am force-stop $packageName")
+    }
+
     /** Opens the watch plugin's internal (non-exported) firmware update page via Root. */
     fun openWatchSoftwareUpdate(): ShellResult {
         val base = "com.samsung.android.companionapps.softwareupdate"

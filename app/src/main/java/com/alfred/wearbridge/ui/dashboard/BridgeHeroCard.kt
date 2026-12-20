@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui.dashboard
 
 import android.app.NotificationManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.compat.HookAvailabilityState
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
@@ -39,6 +42,7 @@ fun BridgeHeroCard(
     state: AppUiState,
     onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCompat: () -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -192,6 +196,25 @@ fun BridgeHeroCard(
         else -> Triple("Root 已就绪", colors.primary, colors.primaryContainer)
     }
 
+    val enabledAutoDisabledCount = state.hookCompat.features.values.count { feat ->
+        val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
+        enabled && (
+            feat.summary.state == HookAvailabilityState.INCOMPATIBLE_STATIC ||
+                feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
+            )
+    }
+    val enabledRuntimeFailedCount = state.hookCompat.features.values.count { feat ->
+        val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
+        enabled && feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
+    }
+    val compatAlertLabel = when {
+        enabledRuntimeFailedCount > 0 -> "$enabledRuntimeFailedCount 项异常熔断"
+        enabledAutoDisabledCount > 0 -> "$enabledAutoDisabledCount 项已自动禁用"
+        state.hookCompat.totalRuntimeFailedUnits > 0 -> "${state.hookCompat.totalRuntimeFailedUnits} 项异常熔断"
+        state.hookCompat.totalAutoDisabledUnits > 0 -> "${state.hookCompat.totalAutoDisabledUnits} 项已自动禁用"
+        else -> null
+    }
+
     val washTint = when (visualState) {
         BridgeVisualState.ACTIVE -> colors.primary
         BridgeVisualState.INACTIVE -> if (!state.isModuleActive) colors.danger else colors.warning
@@ -306,6 +329,15 @@ fun BridgeHeroCard(
                     contentColor = guardFg,
                     containerColor = guardBg,
                 )
+                if (compatAlertLabel != null) {
+                    StatusPill(
+                        text = compatAlertLabel,
+                        contentColor = colors.danger,
+                        containerColor = colors.dangerContainer,
+                        dotColor = colors.danger,
+                        modifier = Modifier.clickable(onClick = onOpenCompat),
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))

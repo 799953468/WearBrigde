@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
@@ -32,6 +33,7 @@ fun EnvironmentToolsSection(
     onAction: (AppUiAction) -> Unit,
     onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier,
+    onInspectCompatPackage: (String) -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val report = state.environment.report
@@ -95,6 +97,14 @@ fun EnvironmentToolsSection(
                     }
                 }
             },
+        )
+
+        // Multi-version APK Compatibility Matrix
+        HookCompatOverviewCard(
+            compat = state.hookCompat,
+            isModuleActive = state.isModuleActive,
+            onAction = onAction,
+            onInspectPackage = onInspectCompatPackage,
         )
 
         // Watch & Framework Utilities

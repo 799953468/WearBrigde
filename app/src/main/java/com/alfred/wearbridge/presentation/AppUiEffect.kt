@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.presentation
 
 import android.content.Context
+import android.net.Uri
 
 /** One-shot UI side effects collected once by the root Compose host (`WearBridgeAppRoot`). */
 sealed interface AppUiEffect {
@@ -20,5 +21,12 @@ sealed interface AppUiEffect {
     data class CopyToClipboard(
         val label: String,
         val text: String,
+    ) : AppUiEffect
+
+    /** Opens Android's share sheet for a FileProvider-backed diagnostic or export file. */
+    data class ShareFile(
+        val uri: Uri,
+        val mimeType: String,
+        val title: String,
     ) : AppUiEffect
 }

@@ -8,12 +8,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * Watch mode & wrist-wearing automation card:
@@ -26,6 +27,8 @@ fun ModesAutoMuteCard(
     telemetry: WatchTelemetryState,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    hookCompat: HookCompatUiState = HookCompatUiState(),
+    onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
     val colors = WearBridgeTheme.colors
     val enabledCount = listOf(config.theaterModeSync, config.wearingAutoMutePhone).count { it }
@@ -54,19 +57,25 @@ fun ModesAutoMuteCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "影院模式联动",
                 summary = theaterSummary,
                 checked = config.theaterModeSync,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_THEATER_MODE_SYNC,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.ToggleTheaterModeSync(checked))
                 },
             )
             CardDivider()
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "戴表熄屏自动静音手机",
                 summary = wearingSummary,
                 checked = config.wearingAutoMutePhone,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_WEARING_AUTO_MUTE_PHONE,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.ToggleWearingAutoMute(checked))
                 },

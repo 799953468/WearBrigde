@@ -29,6 +29,7 @@ fun ExtensionsScreen(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onAction: (AppUiAction) -> Unit,
+    onInspectCompatPackage: (String) -> Unit = {},
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
@@ -73,9 +74,17 @@ fun ExtensionsScreen(
                 label = "extensions_segment",
             ) { currentSegment ->
                 if (currentSegment == 0) {
-                    UnlockSuiteSection(state = state, onAction = onAction)
+                    UnlockSuiteSection(
+                        state = state,
+                        onAction = onAction,
+                        onInspectCompatPackage = onInspectCompatPackage,
+                    )
                 } else {
-                    HealthBridgeSection(state = state, onAction = onAction)
+                    HealthBridgeSection(
+                        state = state,
+                        onAction = onAction,
+                        onInspectCompatPackage = onInspectCompatPackage,
+                    )
                 }
             }
         }

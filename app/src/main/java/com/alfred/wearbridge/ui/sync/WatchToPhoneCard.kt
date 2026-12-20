@@ -8,7 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.DndLevel
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
@@ -34,6 +36,8 @@ fun WatchToPhoneCard(
     config: SyncConfig,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    hookCompat: HookCompatUiState = HookCompatUiState(),
+    onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
     val colors = WearBridgeTheme.colors
     val active = config.anyWatchToPhone
@@ -47,19 +51,25 @@ fun WatchToPhoneCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "睡眠模式同步勿扰",
                 summary = "手表进入睡眠模式时，手机自动开启勿扰",
                 checked = config.sleepToDnd,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_SLEEP_TO_DND,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(sleepToDnd = checked) })
                 },
             )
             CardDivider()
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "手表勿扰同步到手机",
                 summary = "在手表上手动开关勿扰时，手机跟随切换",
                 checked = config.watchDndToDnd,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_WATCH_DND_TO_DND,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(watchDndToDnd = checked) })
                 },

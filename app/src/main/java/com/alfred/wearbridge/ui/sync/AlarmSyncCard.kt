@@ -8,7 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.InlineCallout
@@ -18,7 +20,6 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * Alarm Sync card: bridges Xiaomi DeskClock (`com.android.deskclock`) with Samsung Galaxy Watch's
@@ -31,6 +32,8 @@ fun AlarmSyncCard(
     rootGranted: Boolean,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    hookCompat: HookCompatUiState = HookCompatUiState(),
+    onInspectCompatPackage: ((String) -> Unit)? = null,
     showScopeCallout: Boolean = true,
 ) {
     val colors = WearBridgeTheme.colors
@@ -50,30 +53,39 @@ fun AlarmSyncCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "手机闹钟同步到手表",
                 summary = "将小米时钟的闹钟列表实时同步到手表「闹钟」应用",
                 checked = config.alarmSync,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_ALARM_SYNC,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(alarmSync = checked) })
                 },
             )
             CardDivider()
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "同步响铃提醒与控制",
                 summary = "手机闹钟响铃时手表同步震动提醒，支持手表端关闭或贪睡",
                 checked = config.alarmAlertSync,
                 enabled = config.alarmSync,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_ALARM_ALERT_SYNC,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(alarmAlertSync = checked) })
                 },
             )
             CardDivider()
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "允许手表管理手机闹钟",
                 summary = "在手表上开关、修改时间或删除手机闹钟时同步写回手机时钟",
                 checked = config.alarmWatchControl,
                 enabled = config.alarmSync,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_ALARM_WATCH_CONTROL,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(alarmWatchControl = checked) })
                 },

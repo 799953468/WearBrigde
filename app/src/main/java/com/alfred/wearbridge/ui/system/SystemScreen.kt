@@ -40,6 +40,7 @@ fun SystemScreen(
     onAction: (AppUiAction) -> Unit,
     onOpenSetup: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
+    onInspectCompatPackage: (String) -> Unit = {},
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
@@ -97,6 +98,7 @@ fun SystemScreen(
                             state = state,
                             onAction = onAction,
                             onOpenSetup = onOpenSetup,
+                            onInspectCompatPackage = onInspectCompatPackage,
                         )
                         WatchTelemetryCard(
                             state = state,
@@ -129,6 +131,7 @@ fun SystemScreen(
 
     ScopeInfoSheet(
         show = showScopeSheet,
+        hookCompat = state.hookCompat,
         onCopyPackage = { label, pkg ->
             onAction(AppUiAction.CopyText(label, pkg))
         },

@@ -30,6 +30,7 @@ import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
@@ -71,6 +72,7 @@ fun SetupScreen(
     snackbarHostState: SnackbarHostState,
     onAction: (AppUiAction) -> Unit,
     onComplete: () -> Unit,
+    onInspectCompatPackage: (String) -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -268,6 +270,17 @@ fun SetupScreen(
                     report = report,
                     checking = checking,
                     onFix = { item -> onAction(AppUiAction.FixCheckItem(item)) },
+                )
+            }
+
+            // Group 4: Target APK compatibility scan summary
+            item(key = "group_compat") {
+                HookCompatOverviewCard(
+                    compat = state.hookCompat,
+                    isModuleActive = state.isModuleActive,
+                    onAction = onAction,
+                    onInspectPackage = onInspectCompatPackage,
+                    installedOnly = true,
                 )
             }
 

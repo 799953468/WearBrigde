@@ -2,6 +2,7 @@ package com.alfred.wearbridge.presentation
 
 import android.net.Uri
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
+import com.alfred.wearbridge.core.compat.UnitOverride
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -79,6 +80,20 @@ sealed interface AppUiAction {
     data object RunHealthSyncNow : AppUiAction
     data object RequestHealthDump : AppUiAction
     data object PushToMiHealth : AppUiAction
+
+    // Hook compatibility scanner, circuit-breaker recovery & diagnostic export actions
+    data class ScanAllCompat(val force: Boolean = true) : AppUiAction
+    data class ScanPackageCompat(val packageName: String, val force: Boolean = true) : AppUiAction
+    data class ResetUnitCircuitBreaker(val packageName: String, val unitId: String) : AppUiAction
+    data class SetUnitOverride(
+        val packageName: String,
+        val unitId: String,
+        val override: UnitOverride?,
+    ) : AppUiAction
+    data class RequestLspScope(val packageName: String) : AppUiAction
+    data class RestartTargetPackage(val packageName: String) : AppUiAction
+    data class ExportCompatDiagnostics(val packageName: String? = null) : AppUiAction
+    data class CopyCompatDiagnosticsSummary(val packageName: String? = null) : AppUiAction
 
     // Debug, telemetry, clipboard & dialogs
     data object SyncAlarmsNow : AppUiAction

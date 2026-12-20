@@ -31,10 +31,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.presentation.TaskFailure
+import com.alfred.wearbridge.ui.compat.compatStatePillColors
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -464,12 +466,13 @@ private val ScopeEntries = listOf(
     ),
 )
 
-/** Bottom sheet listing all LSPosed scope packages with 1-tap copy actions. */
+/** Bottom sheet listing all LSPosed scope packages with live install/compat badges and 1-tap copy actions. */
 @Composable
 fun ScopeInfoSheet(
     show: Boolean,
     onCopyPackage: (label: String, pkg: String) -> Unit,
     onDismiss: () -> Unit,
+    hookCompat: HookCompatUiState = HookCompatUiState(),
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -526,11 +529,34 @@ fun ScopeInfoSheet(
                             )
                         }
                         Spacer(Modifier.height(2.dp))
+                        val pkgCompat = hookCompat.packageSummary(entry.pkg)
+                        val versionSuffix = pkgCompat?.versionName?.takeIf { pkgCompat.installed }?.let { " · v$it" }.orEmpty()
                         Text(
-                            text = entry.pkg,
+                            text = "${entry.pkg}$versionSuffix",
                             style = type.monoMeta,
                             color = colors.inkTertiary,
                         )
+                        if (pkgCompat != null) {
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                val compatPill = compatStatePillColors(pkgCompat)
+                                MicroBadge(
+                                    text = compatPill.label,
+                                    contentColor = compatPill.fg,
+                                    containerColor = compatPill.bg,
+                                )
+                                when (pkgCompat.inLspScope) {
+                                    true -> MicroBadge("已勾选作用域", colors.primary, colors.primaryContainer)
+                                    false -> if (pkgCompat.installed) {
+                                        MicroBadge("未勾选作用域", colors.warning, colors.warningContainer)
+                                    }
+                                    null -> Unit
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = entry.role,

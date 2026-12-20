@@ -32,6 +32,7 @@ import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.presentation.BridgedHealthCategoryCatalog
 import com.alfred.wearbridge.presentation.HealthCategoryGroup
+import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
@@ -56,7 +57,6 @@ import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,6 +94,7 @@ fun HealthBridgeSection(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    onInspectCompatPackage: (String) -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -148,12 +149,22 @@ fun HealthBridgeSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val shealthCompat = state.hookCompat.packageSummary(PackageNames.SHEALTH)
+                    val shealthCompatError = (shealthCompat?.autoDisabledCount ?: 0) > 0
+                    val miHealthCompat = state.hookCompat.packageSummary(PackageNames.MI_HEALTH)
+                    val miHealthCompatError = (miHealthCompat?.autoDisabledCount ?: 0) > 0
                     PipelineNode(
                         title = "三星健康",
-                        detail = if (health.hasDump) "${health.tableCount} 表" else "待导出",
-                        active = config.miHealthSync && health.hasDump,
-                        accentColor = colors.primary,
-                        accentContainer = colors.primaryContainer,
+                        detail = when {
+                            shealthCompatError -> "兼容异常"
+                            health.hasDump -> "${health.tableCount} 表"
+                            shealthCompat?.versionName != null -> "v${shealthCompat.versionName}"
+                            else -> "待导出"
+                        },
+                        active = config.miHealthSync && health.hasDump && !shealthCompatError,
+                        accentColor = if (shealthCompatError) colors.danger else colors.primary,
+                        accentContainer = if (shealthCompatError) colors.dangerContainer else colors.primaryContainer,
+                        error = shealthCompatError,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
@@ -178,15 +189,17 @@ fun HealthBridgeSection(
                     )
                     PipelineNode(
                         title = "小米健康",
-                        detail = when (importStatus) {
-                            true -> "已写入"
-                            false -> "写入异常"
-                            null -> "待导入"
+                        detail = when {
+                            miHealthCompatError -> "兼容异常"
+                            importStatus == true -> "已写入"
+                            importStatus == false -> "写入异常"
+                            miHealthCompat?.versionName != null -> "v${miHealthCompat.versionName}"
+                            else -> "待导入"
                         },
-                        active = importStatus == true,
-                        accentColor = if (importStatus == false) colors.danger else colors.primary,
-                        accentContainer = if (importStatus == false) colors.dangerContainer else colors.primaryContainer,
-                        error = importStatus == false,
+                        active = importStatus == true && !miHealthCompatError,
+                        accentColor = if (importStatus == false || miHealthCompatError) colors.danger else colors.primary,
+                        accentContainer = if (importStatus == false || miHealthCompatError) colors.dangerContainer else colors.primaryContainer,
+                        error = importStatus == false || miHealthCompatError,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -325,20 +338,26 @@ fun HealthBridgeSection(
             SectionHeader(title = "后台静默同步配置")
             Spacer(Modifier.height(4.dp))
             SurfaceCard {
-                SwitchPreference(
+                CompatAwareSwitchPreference(
                     title = "启用三星健康桥接",
                     summary = "通过 Hook 采集三星健康手表数据并同步到小米运动健康",
                     checked = config.miHealthSync,
+                    hookCompat = state.hookCompat,
+                    configSwitchKey = SyncConfig.KEY_MI_HEALTH_SYNC,
+                    onInspectPackage = onInspectCompatPackage,
                     onCheckedChange = { v ->
                         onAction(AppUiAction.UpdateConfig { it.copy(miHealthSync = v) })
                     },
                 )
                 CardDivider()
-                SwitchPreference(
+                CompatAwareSwitchPreference(
                     title = "后台自动静默同步",
                     summary = "手表同步到三星健康后自动后台写入小米运动健康，全程不切前台",
                     checked = config.healthAutoSync,
                     enabled = config.miHealthSync,
+                    hookCompat = state.hookCompat,
+                    configSwitchKey = SyncConfig.KEY_HEALTH_AUTO_SYNC,
+                    onInspectPackage = onInspectCompatPackage,
                     onCheckedChange = { v ->
                         onAction(AppUiAction.UpdateConfig { it.copy(healthAutoSync = v) })
                     },

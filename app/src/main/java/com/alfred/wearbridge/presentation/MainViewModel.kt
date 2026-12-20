@@ -4,23 +4,34 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.WearBridgeApp
+import com.alfred.wearbridge.core.ModuleStatus
 import com.alfred.wearbridge.core.apk.StagedWatchApk
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkPushStatus
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.compat.UnitOverride
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.apk.WatchApkStageResult
+import com.alfred.wearbridge.data.compat.CompatDiagnosticEnv
+import com.alfred.wearbridge.data.compat.DiagnosticDumpBuilder
+import com.alfred.wearbridge.data.compat.HookCompatUiState
+import com.alfred.wearbridge.data.compat.PackageScanOutcome
+import com.alfred.wearbridge.data.compat.TargetPackageLabels
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
+import io.github.libxposed.service.XposedService
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.keepalive.KeepAliveConfig
@@ -86,6 +97,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val updateDownloader = container.updateDownloader
     private val updateInstaller = container.updateInstaller
     private val systemGateway = container.systemGateway
+    private val compatRepository = container.compatRepository
+    private val compatScanOrchestrator = container.compatScanOrchestrator
 
     private val _environment = MutableStateFlow(EnvironmentState())
     private val _healthBridge = MutableStateFlow(healthBridgeRepository.cachedAutoSyncState())
@@ -128,6 +141,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val watchTelemetry: WatchTelemetryState,
         val wifiSync: WifiSyncUiState,
         val watchApkInstall: WatchApkInstallUiState,
+        val hookCompat: HookCompatUiState,
     )
 
     private val persistedFlow = combine(
@@ -175,11 +189,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         wifiSyncRepository.status,
         _wifiSyncing,
         watchApkFlow,
-    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall ->
+        compatRepository.state,
+    ) { watchTelemetry, wifiStatus, wifiSyncing, watchApkInstall, hookCompat ->
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiStatus.toUiState(isSyncing = wifiSyncing),
             watchApkInstall = watchApkInstall,
+            hookCompat = hookCompat,
         )
     }
 
@@ -203,6 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             watchTelemetry = companion.watchTelemetry,
             wifiSync = companion.wifiSync,
             watchApkInstall = companion.watchApkInstall,
+            hookCompat = companion.hookCompat,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -226,6 +243,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 stagedApk = null,
                 isStaging = false,
             ),
+            hookCompat = compatRepository.state.value,
             update = _update.value,
         ),
     )
@@ -439,6 +457,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RequestHealthDump -> runHealthDump()
             AppUiAction.PushToMiHealth -> runHealthPush()
 
+            is AppUiAction.ScanAllCompat -> runCompatScanAll(force = action.force)
+            is AppUiAction.ScanPackageCompat -> runCompatScanPackage(action.packageName, force = action.force)
+            is AppUiAction.ResetUnitCircuitBreaker -> resetUnitCircuitBreaker(action.packageName, action.unitId)
+            is AppUiAction.SetUnitOverride -> setUnitOverride(action.packageName, action.unitId, action.override)
+            is AppUiAction.RequestLspScope -> requestLspScope(action.packageName)
+            is AppUiAction.RestartTargetPackage -> restartTargetPackage(action.packageName)
+            is AppUiAction.ExportCompatDiagnostics -> exportCompatDiagnostics(action.packageName)
+            is AppUiAction.CopyCompatDiagnosticsSummary -> copyCompatDiagnosticsSummary(action.packageName)
+
             AppUiAction.SyncAlarmsNow -> {
                 if (!configRepository.currentSyncConfig().alarmSync) {
                     emitMessage("请先开启「闹钟同步」开关", isError = true)
@@ -644,6 +671,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) { environmentRepository.collect() }
             _environment.value = EnvironmentState(report = report, isChecking = false)
+            compatScanOrchestrator.refreshLspScope()
+            compatScanOrchestrator.launchStaleSweep(force = false)
             if (report[CheckItem.ROOT] == true) {
                 refreshKeepAliveStatus()
             } else {
@@ -1124,6 +1153,157 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+        }
+    }
+
+    private fun runCompatScanAll(force: Boolean) {
+        viewModelScope.launch {
+            val outcomes = withContext(Dispatchers.IO) {
+                compatScanOrchestrator.refreshLspScope()
+                compatScanOrchestrator.scanStalePackages(force = force)
+            }
+            val scanned = outcomes.values.count { it is PackageScanOutcome.Scanned }
+            val upToDate = outcomes.values.count { it is PackageScanOutcome.UpToDate }
+            val failed = outcomes.values.count { it is PackageScanOutcome.Failed }
+            val msg = when {
+                failed > 0 -> "兼容性扫描完成：更新 $scanned 项，缓存命中 $upToDate 项，$failed 项失败"
+                scanned > 0 -> "兼容性扫描完成：已扫描 $scanned 个目标应用"
+                upToDate > 0 -> "全部 $upToDate 个已安装应用缓存均为最新"
+                else -> "未检测到已安装的作用域目标应用"
+            }
+            emitMessage(msg, isError = failed > 0)
+        }
+    }
+
+    private fun runCompatScanPackage(packageName: String, force: Boolean) {
+        val label = TargetPackageLabels.displayName(packageName)
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                compatScanOrchestrator.scanPackage(packageName, force = force)
+            }
+            when (outcome) {
+                is PackageScanOutcome.Scanned -> emitMessage("已重新扫描 $label")
+                is PackageScanOutcome.UpToDate -> emitMessage("$label 缓存已是最新")
+                PackageScanOutcome.NotInstalled -> emitMessage("$label 未安装", isError = true)
+                is PackageScanOutcome.Failed -> emitMessage("扫描 $label 失败：${outcome.error}", isError = true)
+            }
+        }
+    }
+
+    private fun resetUnitCircuitBreaker(packageName: String, unitId: String) {
+        viewModelScope.launch {
+            val nextGen = withContext(Dispatchers.IO) {
+                compatRepository.resetCircuitBreaker(packageName, unitId)
+            }
+            emitMessage("已重置 $unitId 熔断状态（代次 #$nextGen），重启目标应用后重新生效")
+        }
+    }
+
+    private fun setUnitOverride(packageName: String, unitId: String, override: UnitOverride?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                compatRepository.setUnitOverride(packageName, unitId, override)
+            }
+            val desc = when (override) {
+                UnitOverride.FORCE_DISABLE -> "已强制禁用 $unitId"
+                UnitOverride.FORCE_ENABLE -> "已为 $unitId 开启安全探测覆盖"
+                null -> "已恢复 $unitId 自动兼容性策略"
+            }
+            emitMessage("$desc，重启目标应用后生效")
+        }
+    }
+
+    private fun requestLspScope(packageName: String) {
+        val label = TargetPackageLabels.displayName(packageName)
+        val service = RemoteConfigPublisher.currentService()
+        if (service == null) {
+            emitMessage("LSPosed 服务未绑定，请打开 LSPosed 管理器手动勾选 $label", isError = true)
+            return
+        }
+        try {
+            service.requestScope(
+                listOf(packageName),
+                object : XposedService.OnScopeEventListener {
+                    override fun onScopeRequestApproved(approved: List<String>) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            compatScanOrchestrator.refreshLspScope()
+                        }
+                        emitMessage("已将 $label 加入 LSPosed 作用域，重启目标应用生效")
+                    }
+
+                    override fun onScopeRequestFailed(message: String) {
+                        val detail = message.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                        emitMessage("请求 $label 作用域未通过$detail", isError = true)
+                    }
+                },
+            )
+        } catch (t: Throwable) {
+            emitMessage("无法请求作用域：${t.message ?: t.javaClass.simpleName}", isError = true)
+        }
+    }
+
+    private fun restartTargetPackage(packageName: String) {
+        val label = TargetPackageLabels.displayName(packageName)
+        runRootAction(
+            title = "重启 $label",
+            successMessage = "已停止 $label，下次拉起时将重新加载 Hook",
+        ) { systemGateway.stopPackage(packageName) }
+    }
+
+    private fun buildDiagnosticEnv(): CompatDiagnosticEnv = CompatDiagnosticEnv(
+        moduleVersionName = BuildConfig.VERSION_NAME,
+        moduleVersionCode = BuildConfig.VERSION_CODE,
+        xposedApiVersion = ModuleStatus.apiVersion(),
+        androidSdkInt = Build.VERSION.SDK_INT,
+        deviceModel = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
+        specRevision = WearBridgeHookCatalog.specRevision,
+    )
+
+    private fun exportCompatDiagnostics(packageName: String?) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bundle = DiagnosticDumpBuilder.build(
+                        env = buildDiagnosticEnv(),
+                        state = compatRepository.state.value,
+                        manifests = compatRepository.allManifests(),
+                        filterPackageName = packageName,
+                    )
+                    val file = DiagnosticDumpBuilder.writeToCache(appContext.cacheDir, bundle)
+                    val uri = FileProvider.getUriForFile(
+                        appContext,
+                        "${BuildConfig.APPLICATION_ID}.fileprovider",
+                        file,
+                    )
+                    uri to bundle.fileName
+                }
+            }
+            result.onSuccess { (uri, fileName) ->
+                _effects.tryEmit(
+                    AppUiEffect.ShareFile(
+                        uri = uri,
+                        mimeType = "application/json",
+                        title = "导出诊断报告 ($fileName)",
+                    ),
+                )
+            }.onFailure { err ->
+                emitMessage("导出诊断报告失败：${err.message ?: err.javaClass.simpleName}", isError = true)
+            }
+        }
+    }
+
+    private fun copyCompatDiagnosticsSummary(packageName: String?) {
+        viewModelScope.launch {
+            val bundle = withContext(Dispatchers.IO) {
+                DiagnosticDumpBuilder.build(
+                    env = buildDiagnosticEnv(),
+                    state = compatRepository.state.value,
+                    manifests = compatRepository.allManifests(),
+                    filterPackageName = packageName,
+                )
+            }
+            val label = packageName?.let { "${TargetPackageLabels.displayName(it)} 诊断摘要" } ?: "兼容性诊断摘要"
+            _effects.tryEmit(AppUiEffect.CopyToClipboard(label = label, text = bundle.markdownSummary))
         }
     }
 

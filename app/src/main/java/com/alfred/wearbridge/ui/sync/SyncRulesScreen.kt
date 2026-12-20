@@ -51,6 +51,7 @@ fun SyncRulesScreen(
     scrollBehavior: ScrollBehavior,
     onAction: (AppUiAction) -> Unit,
     onOpenSetup: () -> Unit,
+    onInspectCompatPackage: (String) -> Unit = {},
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
 ) {
@@ -98,11 +99,13 @@ fun SyncRulesScreen(
                     DndSleepSegment(
                         state = state,
                         onAction = onAction,
+                        onInspectCompatPackage = onInspectCompatPackage,
                     )
                 } else {
                     ClockCalendarSegment(
                         state = state,
                         onAction = onAction,
+                        onInspectCompatPackage = onInspectCompatPackage,
                     )
                 }
             }
@@ -114,22 +117,32 @@ fun SyncRulesScreen(
 private fun DndSleepSegment(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
+    onInspectCompatPackage: (String) -> Unit,
 ) {
     val config = state.config
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DndPillarHeader(config = config, onAction = onAction)
-        WatchToPhoneCard(config = config, onAction = onAction)
+        WatchToPhoneCard(
+            config = config,
+            hookCompat = state.hookCompat,
+            onAction = onAction,
+            onInspectCompatPackage = onInspectCompatPackage,
+        )
         PhoneToWatchCard(
             config = config,
             canRunRoot = state.canRunRoot,
             rootGranted = state.isRootGranted,
+            hookCompat = state.hookCompat,
             onAction = onAction,
+            onInspectCompatPackage = onInspectCompatPackage,
         )
         ModesAutoMuteCard(
             config = config,
             telemetry = state.watchTelemetry,
+            hookCompat = state.hookCompat,
             onAction = onAction,
+            onInspectCompatPackage = onInspectCompatPackage,
         )
         SyncExtrasCard(config = config, onAction = onAction)
     }
@@ -213,6 +226,7 @@ private fun DndPillarHeader(
 private fun ClockCalendarSegment(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
+    onInspectCompatPackage: (String) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
     val config = state.config
@@ -266,13 +280,17 @@ private fun ClockCalendarSegment(
             config = config,
             canRunRoot = state.canRunRoot,
             rootGranted = state.isRootGranted,
+            hookCompat = state.hookCompat,
             onAction = onAction,
+            onInspectCompatPackage = onInspectCompatPackage,
             showScopeCallout = false,
         )
 
         ClockCalendarCard(
             config = config,
+            hookCompat = state.hookCompat,
             onAction = onAction,
+            onInspectCompatPackage = onInspectCompatPackage,
         )
 
         InlineCallout(

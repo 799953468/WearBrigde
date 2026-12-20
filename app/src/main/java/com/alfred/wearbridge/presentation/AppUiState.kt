@@ -8,6 +8,7 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.health.HealthCategory
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.data.health.HealthBridgeState
@@ -135,6 +136,7 @@ data class AppUiState(
     val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
     val wifiSync: WifiSyncUiState = WifiSyncUiState(),
     val watchApkInstall: WatchApkInstallUiState = WatchApkInstallUiState(),
+    val hookCompat: HookCompatUiState = HookCompatUiState(),
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,

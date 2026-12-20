@@ -2,6 +2,7 @@ package com.alfred.wearbridge.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiEffect
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.compat.ApkCompatDetailSheet
 import com.alfred.wearbridge.ui.components.BusyBanner
 import com.alfred.wearbridge.ui.components.FailureDialog
 import com.alfred.wearbridge.ui.components.FloatingNavCapsule
@@ -85,6 +87,7 @@ fun WearBridgeAppRoot(
     val snackbarHostState = remember { SnackbarHostState() }
     var reviewingSetup by rememberSaveable { mutableStateOf(false) }
     var showReleaseNotes by remember { mutableStateOf(false) }
+    var inspectedCompatPackage by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Refresh environment status automatically whenever returning from system settings or LSPosed
     LifecycleResumeEffect(Unit) {
@@ -112,6 +115,23 @@ fun WearBridgeAppRoot(
                     clipboard?.setPrimaryClip(ClipData.newPlainText(effect.label, effect.text))
                     snackbarHostState.showSnackbar(message = "已复制：${effect.label}")
                 }
+
+                is AppUiEffect.ShareFile -> {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = effect.mimeType
+                        putExtra(Intent.EXTRA_STREAM, effect.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        context.startActivity(
+                            Intent.createChooser(shareIntent, effect.title).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            },
+                        )
+                    } catch (_: Throwable) {
+                        snackbarHostState.showSnackbar(message = "未找到可分享诊断文件的应用")
+                    }
+                }
             }
         }
     }
@@ -131,6 +151,7 @@ fun WearBridgeAppRoot(
                     reviewing = reviewingSetup,
                     snackbarHostState = snackbarHostState,
                     onAction = onAction,
+                    onInspectCompatPackage = { inspectedCompatPackage = it },
                     onComplete = {
                         if (!state.onboarded) onAction(AppUiAction.CompleteOnboarding)
                         reviewingSetup = false
@@ -143,6 +164,7 @@ fun WearBridgeAppRoot(
                     onAction = onAction,
                     onOpenSetup = { reviewingSetup = true },
                     onOpenReleaseNotes = { showReleaseNotes = true },
+                    onInspectCompatPackage = { inspectedCompatPackage = it },
                 )
             }
         }
@@ -173,6 +195,15 @@ fun WearBridgeAppRoot(
         onInstall = { onAction(AppUiAction.InstallDownloadedUpdate) },
         onDismiss = { showReleaseNotes = false },
     )
+
+    ApkCompatDetailSheet(
+        pkg = inspectedCompatPackage?.let { state.hookCompat.packageSummary(it) },
+        isModuleActive = state.isModuleActive,
+        canRunRoot = state.canRunRoot,
+        show = inspectedCompatPackage != null,
+        onAction = onAction,
+        onDismiss = { inspectedCompatPackage = null },
+    )
 }
 
 @Composable
@@ -182,6 +213,7 @@ private fun MainShell(
     onAction: (AppUiAction) -> Unit,
     onOpenSetup: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
+    onInspectCompatPackage: (String) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -194,7 +226,8 @@ private fun MainShell(
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
     val systemHasAlert = needsAttention ||
         state.update.available != null ||
-        state.keepAlive.frozenCount > 0
+        state.keepAlive.frozenCount > 0 ||
+        state.hookCompat.totalAutoDisabledUnits > 0
 
     val destinations = remember(systemHasAlert) {
         MainTab.entries.map { tab ->
@@ -285,6 +318,10 @@ private fun MainShell(
                     systemSegment = 1
                     selectedTab = MainTab.SYSTEM.ordinal
                 },
+                onOpenCompat = {
+                    systemSegment = 0
+                    selectedTab = MainTab.SYSTEM.ordinal
+                },
                 onOpenReleaseNotes = onOpenReleaseNotes,
             )
 
@@ -294,6 +331,7 @@ private fun MainShell(
                 scrollBehavior = activeScroll,
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
+                onInspectCompatPackage = onInspectCompatPackage,
                 selectedSegment = linkSegment,
                 onSelectSegment = { linkSegment = it },
             )
@@ -303,6 +341,7 @@ private fun MainShell(
                 contentPadding = padding,
                 scrollBehavior = activeScroll,
                 onAction = onAction,
+                onInspectCompatPackage = onInspectCompatPackage,
                 selectedSegment = ecologySegment,
                 onSelectSegment = { ecologySegment = it },
             )
@@ -314,6 +353,7 @@ private fun MainShell(
                 onAction = onAction,
                 onOpenSetup = onOpenSetup,
                 onOpenReleaseNotes = onOpenReleaseNotes,
+                onInspectCompatPackage = onInspectCompatPackage,
                 selectedSegment = systemSegment,
                 onSelectSegment = { systemSegment = it },
             )

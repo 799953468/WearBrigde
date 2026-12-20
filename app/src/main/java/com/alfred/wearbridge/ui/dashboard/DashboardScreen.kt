@@ -21,6 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.core.compat.HookAvailabilityState
+import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.presentation.AppUiAction
@@ -68,6 +71,7 @@ fun DashboardScreen(
     onOpenHealthBridge: () -> Unit,
     onOpenKeepAlive: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
+    onOpenCompat: () -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -280,6 +284,7 @@ fun DashboardScreen(
             BridgeHeroCard(
                 state = state,
                 onOpenSetup = onOpenSetup,
+                onOpenCompat = onOpenCompat,
             )
         }
 
@@ -326,6 +331,25 @@ fun DashboardScreen(
                 else -> "已启用 $clockEnabledCount 项"
             }
 
+            val dndCompatWarning = hasPillarCompatWarning(
+                compat = state.hookCompat,
+                enabledSwitchKeys = buildList {
+                    if (config.syncEnabled && config.sleepToDnd) add(SyncConfig.KEY_SLEEP_TO_DND)
+                    if (config.syncEnabled && config.watchDndToDnd) add(SyncConfig.KEY_WATCH_DND_TO_DND)
+                    if (config.syncEnabled && config.phoneDndToWatch) add(SyncConfig.KEY_PHONE_DND_TO_WATCH)
+                    if (config.theaterModeSync) add(SyncConfig.KEY_THEATER_MODE_SYNC)
+                },
+            )
+            val clockCompatWarning = hasPillarCompatWarning(
+                compat = state.hookCompat,
+                enabledSwitchKeys = buildList {
+                    if (config.alarmSync) add(SyncConfig.KEY_ALARM_SYNC)
+                    if (config.timerSyncEnabled) add(SyncConfig.KEY_TIMER_SYNC_ENABLED)
+                    if (config.worldClockSyncEnabled) add(SyncConfig.KEY_WORLD_CLOCK_SYNC_ENABLED)
+                    if (config.calendarEnhanceEnabled) add(SyncConfig.KEY_CALENDAR_ENHANCE_ENABLED)
+                },
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,8 +363,9 @@ fun DashboardScreen(
                     icon = MiuixIcons.VolumeOff,
                     accentColor = colors.primary,
                     accentContainer = colors.primaryContainer,
-                    statusText = if (dndActive) "运行中" else "已暂停",
-                    statusActive = dndActive,
+                    statusText = if (dndCompatWarning) "兼容异常" else if (dndActive) "运行中" else "已暂停",
+                    statusActive = dndActive && !dndCompatWarning,
+                    statusWarning = dndCompatWarning,
                     onClick = onOpenDndSync,
                     modifier = Modifier
                         .weight(1f)
@@ -353,8 +378,9 @@ fun DashboardScreen(
                     icon = MiuixIcons.Alarm,
                     accentColor = colors.primary,
                     accentContainer = colors.primaryContainer,
-                    statusText = "$clockEnabledCount/4",
-                    statusActive = clockEnabledCount > 0,
+                    statusText = if (clockCompatWarning) "兼容异常" else "$clockEnabledCount/4",
+                    statusActive = clockEnabledCount > 0 && !clockCompatWarning,
+                    statusWarning = clockCompatWarning,
                     onClick = onOpenAlarmSync,
                     modifier = Modifier
                         .weight(1f)
@@ -366,9 +392,14 @@ fun DashboardScreen(
         // Row 2: 21-Type Health Bridge + Ecosystem Unlocks & Companion Tools
         item(key = "capability_row_2") {
             val healthCategoryCount = state.totalHealthCategoryCount
-            val healthError = config.miHealthSync &&
-                (health.lastImportOk == false || health.lastAutoSyncOk == false)
+            val healthCompatWarning = config.miHealthSync && hasPillarCompatWarning(
+                compat = state.hookCompat,
+                enabledSwitchKeys = listOf(SyncConfig.KEY_MI_HEALTH_SYNC),
+            )
+            val healthError = (config.miHealthSync &&
+                (health.lastImportOk == false || health.lastAutoSyncOk == false)) || healthCompatWarning
             val healthStatusText = when {
+                healthCompatWarning -> "兼容异常"
                 healthError -> "异常"
                 config.miHealthSync && config.healthAutoSync -> "自动静默"
                 config.miHealthSync -> "仅手动"
@@ -402,6 +433,23 @@ fun DashboardScreen(
                 else -> "未启用生态扩展"
             }
 
+            val ecoCompatWarning = hasPillarCompatWarning(
+                compat = state.hookCompat,
+                enabledSwitchKeys = buildList {
+                    if (config.shmRegionUnlock) add(SyncConfig.KEY_SHM_REGION_UNLOCK)
+                    if (config.unlockShmAgeGate) add(SyncConfig.KEY_UNLOCK_SHM_AGE_GATE)
+                    if (config.shealthRegionUnlock) add(SyncConfig.KEY_SHEALTH_REGION_UNLOCK)
+                    if (config.unlockSHealthAdvanced) add(SyncConfig.KEY_UNLOCK_SHEALTH_ADVANCED)
+                    if (config.watchVendorSpoof) add(SyncConfig.KEY_WATCH_VENDOR_SPOOF)
+                    if (config.wearableDeviceUnlock) add(SyncConfig.KEY_WEARABLE_DEVICE_UNLOCK)
+                    if (config.wearableRegionUnlock) add(SyncConfig.KEY_WEARABLE_REGION_UNLOCK)
+                    if (config.spayUpdateCheckDisabled) add(SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED)
+                    if (config.spaySkipAccountCheck) add(SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK)
+                    if (config.voiceRecorderEnhanceEnabled) add(SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED)
+                    if (config.cameraControllerEnabled) add(SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED)
+                },
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -430,8 +478,9 @@ fun DashboardScreen(
                     icon = MiuixIcons.Unlock,
                     accentColor = colors.primary,
                     accentContainer = colors.primaryContainer,
-                    statusText = "$ecoEnabledCount/$ecoTotalCount",
-                    statusActive = ecoEnabledCount > 0,
+                    statusText = if (ecoCompatWarning) "兼容异常" else "$ecoEnabledCount/$ecoTotalCount",
+                    statusActive = ecoEnabledCount > 0 && !ecoCompatWarning,
+                    statusWarning = ecoCompatWarning,
                     onClick = onOpenUnlocks,
                     modifier = Modifier
                         .weight(1f)
@@ -570,4 +619,14 @@ private fun formatHealthIntervalShort(minutes: Int): String = when {
     minutes < 60 -> "每 $minutes 分钟兜底"
     minutes % 60 == 0 -> "每 ${minutes / 60} 小时兜底"
     else -> "每 $minutes 分钟兜底"
+}
+
+private fun hasPillarCompatWarning(
+    compat: HookCompatUiState,
+    enabledSwitchKeys: List<String>,
+): Boolean = enabledSwitchKeys.any { key ->
+    val st = compat.featureForSwitchKey(key)?.summary?.state
+    st == HookAvailabilityState.INCOMPATIBLE_STATIC ||
+        st == HookAvailabilityState.RUNTIME_FAILED ||
+        st == HookAvailabilityState.DEGRADED
 }

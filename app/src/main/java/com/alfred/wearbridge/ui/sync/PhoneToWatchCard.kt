@@ -8,7 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
@@ -19,7 +21,6 @@ import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private val SuppressWindowOptions = SyncConfig.SUPPRESS_WINDOW_CHOICES.map { ms ->
     ChoiceOption(ms, if (ms <= 0L) "不过滤" else "${ms / 1000} 秒")
@@ -33,6 +34,8 @@ fun PhoneToWatchCard(
     rootGranted: Boolean,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    hookCompat: HookCompatUiState = HookCompatUiState(),
+    onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
     val colors = WearBridgeTheme.colors
 
@@ -45,10 +48,13 @@ fun PhoneToWatchCard(
         )
         Spacer(Modifier.height(4.dp))
         SurfaceCard {
-            SwitchPreference(
+            CompatAwareSwitchPreference(
                 title = "手机勿扰同步到手表",
                 summary = "手机开关勿扰时，手表自动跟随（并启用手表端「同步勿扰」）",
                 checked = config.phoneDndToWatch,
+                hookCompat = hookCompat,
+                configSwitchKey = SyncConfig.KEY_PHONE_DND_TO_WATCH,
+                onInspectPackage = onInspectCompatPackage,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(phoneDndToWatch = checked) })
                 },
