@@ -99,9 +99,17 @@ sealed interface AppUiAction {
     // Debug, telemetry, clipboard & dialogs
     data object SyncAlarmsNow : AppUiAction
     data class SimulateWatchSleep(val sleeping: Boolean) : AppUiAction
-    // DirtyFrag watch plugin (Wear OS Data Layer) actions
+    // Watch plugin (Wear OS Data Layer) actions
     data object RefreshWatchPlugin : AppUiAction
-    data class RunWatchPluginCommand(val command: WatchPluginCommand) : AppUiAction
+    data class RunWatchPluginCommand(
+        val command: WatchPluginCommand,
+        val args: String = "",
+    ) : AppUiAction
+    data class SilentInstallWatchApk(
+        val uri: Uri,
+        val downgrade: Boolean = true,
+        val grantAll: Boolean = false,
+    ) : AppUiAction
     data object ClearWatchPluginResult : AppUiAction
     data class CheckWatchPluginUpdate(val manual: Boolean = true) : AppUiAction
     data class InstallWatchPluginUpdate(val forceRedownload: Boolean = false) : AppUiAction

@@ -31,7 +31,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.contract.PackageNames
-import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
@@ -44,7 +43,6 @@ import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
-import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
@@ -88,7 +86,6 @@ fun WatchPluginCard(
     val plugin = state.watchPlugin
     val pluginUpdate = state.watchPluginUpdate
 
-    var pendingConfirmCommand by remember { mutableStateOf<WatchPluginCommand?>(null) }
     var showReleaseSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -100,6 +97,7 @@ fun WatchPluginCard(
 
     val badgeText = when {
         plugin.securityError != null -> "校验失败"
+        plugin.silentApkUploading -> "传输中"
         plugin.executing -> "执行中"
         plugin.connected -> "已校验连接"
         plugin.isRefreshing -> "探测中"
@@ -107,17 +105,17 @@ fun WatchPluginCard(
     }
     val badgeFg = when {
         plugin.securityError != null -> colors.danger
-        plugin.executing || plugin.connected -> colors.primary
+        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primary
         else -> colors.inkTertiary
     }
     val badgeBg = when {
         plugin.securityError != null -> colors.dangerContainer
-        plugin.executing || plugin.connected -> colors.primaryContainer
+        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primaryContainer
         else -> colors.well
     }
     val statusTint = when {
         plugin.securityError != null -> colors.danger
-        plugin.executing || plugin.connected -> colors.primary
+        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primary
         else -> colors.inkTertiary
     }
 
@@ -172,7 +170,7 @@ fun WatchPluginCard(
                             )
                         }
                     }
-                    if (plugin.executing || plugin.isRefreshing) {
+                    if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
                         InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
                     }
                 }
@@ -185,7 +183,7 @@ fun WatchPluginCard(
                     )
                 }
 
-                if (plugin.executing && plugin.progressLines.isNotEmpty()) {
+                if ((plugin.executing || plugin.silentApkUploading) && plugin.progressLines.isNotEmpty()) {
                     LogPreviewBox(
                         text = plugin.progressLines.joinToString("\n"),
                         autoScrollToEnd = true,
@@ -269,20 +267,10 @@ fun WatchPluginCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val canSend = plugin.connected && !plugin.executing && plugin.securityError == null
-                    WatchPluginCommand.entries.forEach { command ->
-                        ActionChip(
-                            text = command.title,
-                            prominent = command == WatchPluginCommand.UNLOCK_SLEEP_APNEA && canSend,
-                            enabled = canSend,
-                            accentColor = colors.primary,
-                            onClick = { pendingConfirmCommand = command },
-                        )
-                    }
                     ActionChip(
                         text = if (plugin.isRefreshing) "探测中…" else "刷新连接",
                         icon = MiuixIcons.Refresh,
-                        enabled = !plugin.isRefreshing && !plugin.executing,
+                        enabled = !plugin.isRefreshing && !plugin.executing && !plugin.silentApkUploading,
                         accentColor = colors.inkSecondary,
                         onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
                     )
@@ -298,23 +286,14 @@ fun WatchPluginCard(
                 onOpenDetails = { showReleaseSheet = true },
             )
         }
-    }
 
-    val confirmCommand = pendingConfirmCommand
-    ConfirmDialog(
-        show = confirmCommand != null,
-        title = "${confirmCommand?.title.orEmpty()}？",
-        summary = "将在手表端解锁睡眠呼吸暂停并补授血氧权限，执行期间请保持手表插件打开。",
-        confirmText = "开始解锁",
-        onConfirm = {
-            val target = pendingConfirmCommand
-            pendingConfirmCommand = null
-            if (target != null) {
-                onAction(AppUiAction.RunWatchPluginCommand(target))
-            }
-        },
-        onDismiss = { pendingConfirmCommand = null },
-    )
+        Spacer(Modifier.height(14.dp))
+
+        WatchPluginToolkitSections(
+            state = state,
+            onAction = onAction,
+        )
+    }
 
     WatchPluginReleaseSheet(
         show = showReleaseSheet,

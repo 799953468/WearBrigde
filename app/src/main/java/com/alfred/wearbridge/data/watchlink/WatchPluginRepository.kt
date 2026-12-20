@@ -1,12 +1,15 @@
 package com.alfred.wearbridge.data.watchlink
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.util.Log
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
@@ -14,14 +17,18 @@ import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginResult
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.telemetry.EventLogStore
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Abstraction over Play Services Wear OS Data Layer APIs for testability. */
 interface WatchLinkTransport {
@@ -34,6 +41,18 @@ interface WatchLinkTransport {
     )
 
     fun resolveWatchNode(onResult: (String?) -> Unit)
+
+    fun streamFileToChannel(
+        nodeId: String,
+        path: String,
+        openInputStream: () -> InputStream,
+        totalBytes: Long,
+        onProgress: (Float?) -> Unit = {},
+        onSuccess: (sha256Hex: String) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ) {
+        onFailure(UnsupportedOperationException("Channel streaming not supported"))
+    }
 }
 
 /** Cancellable handle returned by [WatchLinkDispatcher.postDelayed]. */
@@ -83,6 +102,7 @@ class WatchPluginRepository(
     private val nonceGenerator: () -> String = { WatchLinkAuth.generateNonce() },
     private val logger: (level: Char, message: String) -> Unit = defaultLogger,
 ) {
+    private val appContext: Context? = context?.applicationContext
     private val _state = MutableStateFlow(WatchPluginUiState())
     val state: StateFlow<WatchPluginUiState> = _state.asStateFlow()
 
@@ -121,19 +141,19 @@ class WatchPluginRepository(
      * Refuses to send if local APK integrity failed, if the peer is not mutually authenticated,
      * or if another command is already running.
      */
-    fun sendCommand(command: WatchPluginCommand): String? {
+    fun sendCommand(command: WatchPluginCommand, args: String = ""): String? {
         val current = _state.value
         if (current.securityError != null) {
             return current.securityError
         }
-        if (current.executing) {
+        if (current.executing || current.silentApkUploading) {
             return "手表端正在执行「${current.activeCommand?.title ?: "任务"}」，请等待完成"
         }
         val activeSessionKey = sessionKey
         val activeWatchNonce = sessionWatchNonce
         val knownNode = lastNodeId
         if (!current.connected || activeSessionKey == null || activeWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
-            return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开 DirtyFrag 插件"
+            return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开手表插件"
         }
 
         val id = commandIdGenerator()
@@ -145,6 +165,7 @@ class WatchPluginRepository(
             phoneNonce = phoneNonce,
             watchNonce = activeWatchNonce,
             timestampMs = now,
+            args = args,
         )
         commandSentAtMs = now
         cancelRefreshTimeout()
@@ -166,6 +187,147 @@ class WatchPluginRepository(
             dispatchCommand(knownNode, id, command, payload)
         }
         return null
+    }
+
+    /**
+     * Streams a local APK [uri] directly to the mutually authenticated watch plugin over Wear OS
+     * `ChannelClient`, then sends a signed [WatchPluginCommand.SILENT_INSTALL_APK] command with
+     * the computed SHA-256 digest for zero-tap silent installation.
+     */
+    fun silentInstallApk(
+        uri: Uri,
+        downgrade: Boolean = true,
+        grantAll: Boolean = false,
+    ): String? {
+        val ctx = appContext ?: return "缺少应用上下文，无法读取安装包"
+        val current = _state.value
+        if (current.securityError != null) return current.securityError
+        if (current.executing || current.silentApkUploading) {
+            return "手表端正在执行其他任务，请稍后再试"
+        }
+        val knownNode = lastNodeId
+        if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
+            return "请先在手表上打开手表插件并完成连接"
+        }
+
+        val (fileName, fileSize) = queryUriMeta(ctx, uri)
+        val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
+        val channelPath = WatchLinkProtocol.PATH_APK_CHANNEL_PREFIX + transferId
+
+        _state.update {
+            it.copy(
+                silentApkUploading = true,
+                silentApkUploadProgress = 0f,
+                silentApkFileName = fileName,
+                progressLines = listOf("正在通过 Data Layer 传输 $fileName 到手表…"),
+                lastResult = null,
+                statusText = "正在传输 APK 到手表：$fileName",
+            )
+        }
+
+        transport.streamFileToChannel(
+            nodeId = knownNode,
+            path = channelPath,
+            openInputStream = {
+                ctx.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选 APK 文件")
+            },
+            totalBytes = fileSize,
+            onProgress = { progress ->
+                dispatcher.post {
+                    _state.update { state ->
+                        if (!state.silentApkUploading) state else state.copy(silentApkUploadProgress = progress)
+                    }
+                }
+            },
+            onSuccess = { sha256 ->
+                dispatcher.post {
+                    _state.update {
+                        it.copy(
+                            silentApkUploading = false,
+                            silentApkUploadProgress = null,
+                        )
+                    }
+                    val argsJson = buildString(192) {
+                        append('{')
+                        PureJson.appendKey(this, "transferId", first = true)
+                        PureJson.appendString(this, transferId)
+                        PureJson.appendKey(this, "sha256")
+                        PureJson.appendString(this, sha256)
+                        PureJson.appendKey(this, "fileName")
+                        PureJson.appendString(this, fileName)
+                        PureJson.appendKey(this, "downgrade")
+                        append(downgrade)
+                        PureJson.appendKey(this, "grantAll")
+                        append(grantAll)
+                        append('}')
+                    }
+                    val err = sendCommand(WatchPluginCommand.SILENT_INSTALL_APK, argsJson)
+                    if (err != null) {
+                        _state.update {
+                            it.copy(
+                                statusText = err,
+                                lastResult = WatchPluginResult(
+                                    command = WatchPluginCommand.SILENT_INSTALL_APK,
+                                    ok = false,
+                                    title = "静默安装启动失败",
+                                    summary = err,
+                                    text = err,
+                                    receivedAtMs = nowMs(),
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+            onFailure = { error ->
+                dispatcher.post {
+                    val msg = error.message ?: error.javaClass.simpleName
+                    _state.update {
+                        it.copy(
+                            silentApkUploading = false,
+                            silentApkUploadProgress = null,
+                            statusText = "APK 传输失败：$msg",
+                            lastResult = WatchPluginResult(
+                                command = WatchPluginCommand.SILENT_INSTALL_APK,
+                                ok = false,
+                                title = "APK 传输失败",
+                                summary = msg,
+                                text = msg,
+                                receivedAtMs = nowMs(),
+                            ),
+                        )
+                    }
+                }
+            },
+        )
+        return null
+    }
+
+    private fun queryUriMeta(context: Context, uri: Uri): Pair<String, Long> {
+        var name = "watch_app.apk"
+        var size = -1L
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) {
+                        cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { name = it }
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        size = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        }
+        return name to size
     }
 
     /** Sends an authenticated ping to prompt the watch plugin to initiate/refresh handshake. */
@@ -860,6 +1022,10 @@ private class PlayServicesWatchLinkTransport(
     private val appContext: Context,
 ) : WatchLinkTransport {
 
+    private val channelExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "WearBridge-ApkChannel").apply { isDaemon = true }
+    }
+
     override fun sendMessage(
         nodeId: String,
         path: String,
@@ -911,6 +1077,62 @@ private class PlayServicesWatchLinkTransport(
         }.onFailure { error ->
             Log.w(PackageNames.LOG_TAG, "watch plugin resolve nodes threw: ${error.message}")
             onResult(null)
+        }
+    }
+
+    override fun streamFileToChannel(
+        nodeId: String,
+        path: String,
+        openInputStream: () -> InputStream,
+        totalBytes: Long,
+        onProgress: (Float?) -> Unit,
+        onSuccess: (sha256Hex: String) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ) {
+        channelExecutor.execute {
+            val client = Wearable.getChannelClient(appContext)
+            var openedChannel: com.google.android.gms.wearable.ChannelClient.Channel? = null
+            try {
+                val channel = Tasks.await(client.openChannel(nodeId, path), 30L, TimeUnit.SECONDS)
+                openedChannel = channel
+                val outputStream = Tasks.await(client.getOutputStream(channel), 30L, TimeUnit.SECONDS)
+                val digest = MessageDigest.getInstance("SHA-256")
+                var sent = 0L
+                var lastEmitAt = 0L
+                openInputStream().use { input ->
+                    outputStream.use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            digest.update(buf, 0, read)
+                            output.write(buf, 0, read)
+                            sent += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitAt >= 150L) {
+                                lastEmitAt = now
+                                val frac = if (totalBytes > 0L) {
+                                    (sent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    null
+                                }
+                                onProgress(frac)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                onProgress(1f)
+                val sha = digest.digest().joinToString("") { "%02x".format(it) }
+                onSuccess(sha)
+            } catch (t: Throwable) {
+                onFailure(t)
+            } finally {
+                openedChannel?.let { ch ->
+                    runCatching { Tasks.await(client.close(ch), 5L, TimeUnit.SECONDS) }
+                }
+            }
         }
     }
 }

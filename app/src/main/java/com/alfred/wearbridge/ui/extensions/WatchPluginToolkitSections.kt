@@ -1,0 +1,1064 @@
+package com.alfred.wearbridge.ui.extensions
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.health.PureJson
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.presentation.AppUiAction
+import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.CardDivider
+import com.alfred.wearbridge.ui.components.ConfirmDialog
+import com.alfred.wearbridge.ui.components.SectionHeader
+import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+private val silentApkMimeTypes = arrayOf(
+    "application/vnd.android.package-archive",
+    "application/octet-stream",
+)
+
+private data class PendingCommandConfirm(
+    val title: String,
+    val summary: String,
+    val confirmText: String,
+    val command: WatchPluginCommand,
+    val args: String = "",
+)
+
+/**
+ * Grouped watch-side privileged toolkit sections displayed beneath the connection card on the
+ * Watch Plugin detail page. Covers all 9 privileged watch capabilities plus Sleep Apnea unlock.
+ */
+@Composable
+fun WatchPluginToolkitSections(
+    state: AppUiState,
+    onAction: (AppUiAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val plugin = state.watchPlugin
+    val canSend = plugin.connected &&
+        !plugin.executing &&
+        !plugin.silentApkUploading &&
+        plugin.securityError == null
+
+    var pendingConfirm by remember { mutableStateOf<PendingCommandConfirm?>(null) }
+    var showPkgDialog by remember { mutableStateOf(false) }
+    var showDpiDialog by remember { mutableStateOf(false) }
+    var showPermDialog by remember { mutableStateOf(false) }
+    var showGestureDialog by remember { mutableStateOf(false) }
+
+    val silentApkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onAction(AppUiAction.SilentInstallWatchApk(uri = uri, downgrade = true, grantAll = false))
+        }
+    }
+
+    fun dispatch(command: WatchPluginCommand, args: String = "") {
+        onAction(AppUiAction.RunWatchPluginCommand(command, args))
+    }
+
+    fun askConfirm(
+        title: String,
+        summary: String,
+        confirmText: String,
+        command: WatchPluginCommand,
+        args: String = "",
+    ) {
+        pendingConfirm = PendingCommandConfirm(
+            title = title,
+            summary = summary,
+            confirmText = confirmText,
+            command = command,
+            args = args,
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // =====================================================================
+        // Group 1: 健康监测与实验室解锁 (#4 SHM + #5 Watch SHealth + Apnea)
+        // =====================================================================
+        Column {
+            SectionHeader(title = "健康监测与实验室解锁")
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                ToolkitSubBlock(
+                    title = "三星健康监测器 (SHM)",
+                    subtitle = "调用手表 SHM 密钥改写配置，重启后依然生效",
+                ) {
+                    ActionChip(
+                        text = "解锁睡眠呼吸暂停",
+                        prominent = canSend,
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "解锁睡眠呼吸暂停？",
+                                summary = "将在手表端写入 VERSION_1_AND_2 并补授血氧/后台传感器权限。",
+                                confirmText = "开始解锁",
+                                command = WatchPluginCommand.UNLOCK_SLEEP_APNEA,
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "SHM 状态",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SHM_TOOLKIT, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "解锁 IHRN 心律",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "解锁 IHRN 不规则心律？",
+                                summary = "写入手表端 IHRN 启用标记并补授后台传感器权限。",
+                                confirmText = "解锁 IHRN",
+                                command = WatchPluginCommand.SHM_TOOLKIT,
+                                args = argsObj("action" to "unlock_ihrn"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "解锁 BP / ECG",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "解锁手表端 BP / ECG？",
+                                summary = "写入手表端血压与心电图服务可用及条款标记，并补授传感器权限。",
+                                confirmText = "开始解锁",
+                                command = WatchPluginCommand.SHM_TOOLKIT,
+                                args = argsObj("action" to "unlock_bp_ecg"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "血压校准续期",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "续期血压 28 天校准？",
+                                summary = "将手表端上次血压校准时间戳刷新为当前时间（需已完成过首次血压计校准）。",
+                                confirmText = "立即续期",
+                                command = WatchPluginCommand.SHM_TOOLKIT,
+                                args = argsObj("action" to "renew_bp_cal"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "解除 22 岁限制",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "解除手表端 22 岁限制？",
+                                summary = "将在手表 SHM 档案中写入合规出生年份并放行年龄校验。",
+                                confirmText = "解除限制",
+                                command = WatchPluginCommand.SHM_TOOLKIT,
+                                args = argsObj("action" to "bypass_age"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "SHM 全家桶解锁",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "一键解锁 SHM 全套功能？",
+                                summary = "同时解锁睡眠呼吸暂停、IHRN、BP/ECG 与年龄限制，并补授所需传感器权限。",
+                                confirmText = "全套解锁",
+                                command = WatchPluginCommand.SHM_TOOLKIT,
+                                args = argsObj("action" to "unlock_all"),
+                            )
+                        },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "手表端三星健康实验室",
+                    subtitle = "抗氧化指数、血管负荷、睡眠肤温与经期肤温预测",
+                ) {
+                    ActionChip(
+                        text = "检查配置",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SHEALTH_LABS, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "解锁实验室功能",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "解锁手表三星健康实验室？",
+                                summary = "将备份原配置并开启抗氧化指数、血管负荷、睡眠/经期肤温开关（需硬件支持）。",
+                                confirmText = "开始解锁",
+                                command = WatchPluginCommand.SHEALTH_LABS,
+                                args = argsObj("action" to "unlock_labs"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "解锁（含血压趋势）",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "含血压趋势一起解锁？",
+                                summary = "注意：三星健康中「血压趋势」与「血管负荷」存在互斥逻辑，请按需选择。",
+                                confirmText = "继续解锁",
+                                command = WatchPluginCommand.SHEALTH_LABS,
+                                args = argsObj("action" to "unlock_labs", "includeBpTrend" to true),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "恢复默认配置",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SHEALTH_LABS, argsObj("action" to "restore_labs")) },
+                    )
+                }
+            }
+        }
+
+        // =====================================================================
+        // Group 2: 系统保护与应用管理 (#1 FOTA + #2 Native Apps + #3 APK/Pkg)
+        // =====================================================================
+        Column {
+            SectionHeader(title = "系统保护与应用管理")
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                ToolkitSubBlock(
+                    title = "OTA 更新保护",
+                    subtitle = "冻结系统更新组件，防止补丁封堵手表提权能力",
+                ) {
+                    ActionChip(
+                        text = "检查状态",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.FOTA_GUARD, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "一键冻结 OTA",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "冻结手表 OTA 系统更新？",
+                                summary = "将冻结 wssyncmldm、SOAgent 与向导 FOTA 组件，重启后保持生效，随时可一键恢复。",
+                                confirmText = "立即冻结",
+                                command = WatchPluginCommand.FOTA_GUARD,
+                                args = argsObj("action" to "freeze"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "恢复 OTA",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.FOTA_GUARD, argsObj("action" to "restore")) },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "原生隐藏应用解锁",
+                    subtitle = "启用被系统禁用的相机控制器、人像表盘与三星生活助手",
+                ) {
+                    ActionChip(
+                        text = "检查状态",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.NATIVE_APPS, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "一键全部启用",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.NATIVE_APPS, argsObj("action" to "enable_all")) },
+                    )
+                    ActionChip(
+                        text = "仅相机控制器",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.NATIVE_APPS,
+                                argsObj("action" to "enable", "pkg" to "com.samsung.android.watch.cameracontroller"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "仅人像表盘",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.NATIVE_APPS,
+                                argsObj("action" to "enable", "pkg" to "com.samsung.android.watch.watchface.portrait"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "仅生活助手",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.NATIVE_APPS,
+                                argsObj("action" to "enable", "pkg" to "com.samsung.android.app.sreminder"),
+                            )
+                        },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "免点击静默安装 APK 与应用精简",
+                    subtitle = "支持直接覆盖降级安装、遥测精简与自定义包名管理",
+                ) {
+                    ActionChip(
+                        text = if (plugin.silentApkUploading) {
+                            val pct = plugin.silentApkUploadProgress?.let { "${(it * 100).toInt()}%" } ?: "…"
+                            "传输中 $pct"
+                        } else {
+                            "选 APK 静默安装"
+                        },
+                        prominent = canSend,
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { silentApkPicker.launch(silentApkMimeTypes) },
+                    )
+                    ActionChip(
+                        text = "应用清单",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.PACKAGE_MANAGE, argsObj("action" to "list")) },
+                    )
+                    ActionChip(
+                        text = "一键安全精简",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "执行安全精简？",
+                                summary = "将冻结诊断遥测 (DiagMon/DQAgent)、自检工具与 Bixby 语音唤醒以省电，可随时一键恢复。",
+                                confirmText = "开始精简",
+                                command = WatchPluginCommand.PACKAGE_MANAGE,
+                                args = argsObj("action" to "debloat_safe"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "恢复精简项",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.PACKAGE_MANAGE, argsObj("action" to "restore_safe")) },
+                    )
+                    ActionChip(
+                        text = "管理指定包名",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { showPkgDialog = true },
+                    )
+                }
+            }
+        }
+
+        // =====================================================================
+        // Group 3: 手表模式直控与参数调优 (#7 Mode Control + #6 System Tweaks)
+        // =====================================================================
+        Column {
+            SectionHeader(title = "模式直控与系统调优")
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                ToolkitSubBlock(
+                    title = "手表模式直控",
+                    subtitle = "直接读写手表系统模式，不依赖手机插件协议",
+                ) {
+                    ActionChip(
+                        text = "读取模式",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "睡眠 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "bedtime", "value" to "on")) },
+                    )
+                    ActionChip(
+                        text = "睡眠 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "bedtime", "value" to "off")) },
+                    )
+                    ActionChip(
+                        text = "影院 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "theater", "value" to "on")) },
+                    )
+                    ActionChip(
+                        text = "影院 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "theater", "value" to "off")) },
+                    )
+                    ActionChip(
+                        text = "勿扰 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "dnd", "value" to "priority")) },
+                    )
+                    ActionChip(
+                        text = "勿扰 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "dnd", "value" to "off")) },
+                    )
+                    ActionChip(
+                        text = "省电 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "battery_saver", "value" to "on")) },
+                    )
+                    ActionChip(
+                        text = "省电 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "battery_saver", "value" to "off")) },
+                    )
+                    ActionChip(
+                        text = "水锁 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "water_lock", "value" to "on")) },
+                    )
+                    ActionChip(
+                        text = "水锁 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "water_lock", "value" to "off")) },
+                    )
+                    ActionChip(
+                        text = "飞行 开",
+                        enabled = canSend,
+                        accentColor = colors.warning,
+                        onClick = {
+                            askConfirm(
+                                title = "开启手表飞行模式？",
+                                summary = "开启飞行模式后会立即断开蓝牙与无线连接，需在手表端手动关闭恢复。",
+                                confirmText = "确认开启",
+                                command = WatchPluginCommand.MODE_CONTROL,
+                                args = argsObj("action" to "airplane", "value" to "on"),
+                            )
+                        },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "系统参数调优",
+                    subtitle = "动画倍率、息屏超时、显示密度、腕部检测与无线 ADB",
+                ) {
+                    ActionChip(
+                        text = "读取参数",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "动画 0.5x",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "anim", "scale" to "0.5")) },
+                    )
+                    ActionChip(
+                        text = "动画 0x",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "anim", "scale" to "0")) },
+                    )
+                    ActionChip(
+                        text = "动画 1.0x",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "anim", "scale" to "1.0")) },
+                    )
+                    ActionChip(
+                        text = "息屏 2 分钟",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 120_000)) },
+                    )
+                    ActionChip(
+                        text = "息屏 5 分钟",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 300_000)) },
+                    )
+                    ActionChip(
+                        text = "无线 ADB 开",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "adb", "enabled" to true)) },
+                    )
+                    ActionChip(
+                        text = "无线 ADB 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "adb", "enabled" to false)) },
+                    )
+                    ActionChip(
+                        text = "离腕静音 开",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "wrist", "muteOffBody" to true)) },
+                    )
+                    ActionChip(
+                        text = "离腕静音 关",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "wrist", "muteOffBody" to false)) },
+                    )
+                    ActionChip(
+                        text = "调整 DPI",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { showDpiDialog = true },
+                    )
+                    ActionChip(
+                        text = "助手 / 手势绑定",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { showGestureDialog = true },
+                    )
+                }
+            }
+        }
+
+        // =====================================================================
+        // Group 4: 诊断、权限与运行时地区伪装 (#8 Diagnostics + #9 CSC Spoof)
+        // =====================================================================
+        Column {
+            SectionHeader(title = "诊断、权限与地区伪装")
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                ToolkitSubBlock(
+                    title = "免电脑诊断与权限工具",
+                    subtitle = "抓取手表系统快照/日志，或直接授予应用敏感权限与通知监听",
+                ) {
+                    ActionChip(
+                        text = "系统快照",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "snapshot")) },
+                    )
+                    ActionChip(
+                        text = "抓取 Logcat",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "logcat", "lines" to 150)) },
+                    )
+                    ActionChip(
+                        text = "三星健康配置清单",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.DIAGNOSTICS,
+                                argsObj("action" to "prefs_list", "pkg" to "com.samsung.android.wear.shealth"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "授予权限 / 通知监听",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { showPermDialog = true },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "运行时 CSC 地区伪装（实验性）",
+                    subtitle = "仅修改内存属性区，不改 EFS/不触 Knox，重启手表自动复原",
+                ) {
+                    ActionChip(
+                        text = "查看当前 CSC",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.CSC_SPOOF, argsObj("action" to "status")) },
+                    )
+                    ActionChip(
+                        text = "新加坡 XSP/SG",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "运行时伪装为新加坡 (XSP/SG)？",
+                                summary = "仅在内存中替换 ro.csc 销售代码与国家码并重启手表健康应用，重启手表即自动复原。",
+                                confirmText = "立即伪装",
+                                command = WatchPluginCommand.CSC_SPOOF,
+                                args = argsObj("action" to "spoof", "salesCode" to "XSP", "countryIso" to "SG"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "美版 XAA/US",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "运行时伪装为美版 (XAA/US)？",
+                                summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
+                                confirmText = "立即伪装",
+                                command = WatchPluginCommand.CSC_SPOOF,
+                                args = argsObj("action" to "spoof", "salesCode" to "XAA", "countryIso" to "US"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "韩版 KOO/KR",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "运行时伪装为韩版 (KOO/KR)？",
+                                summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
+                                confirmText = "立即伪装",
+                                command = WatchPluginCommand.CSC_SPOOF,
+                                args = argsObj("action" to "spoof", "salesCode" to "KOO", "countryIso" to "KR"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "还原出厂 CSC",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.CSC_SPOOF, argsObj("action" to "restore")) },
+                    )
+                }
+            }
+        }
+    }
+
+    // Confirm Dialog for sensitive actions
+    val activeConfirm = pendingConfirm
+    ConfirmDialog(
+        show = activeConfirm != null,
+        title = activeConfirm?.title.orEmpty(),
+        summary = activeConfirm?.summary.orEmpty(),
+        confirmText = activeConfirm?.confirmText ?: "确认",
+        onConfirm = {
+            val target = pendingConfirm
+            pendingConfirm = null
+            if (target != null) {
+                dispatch(target.command, target.args)
+            }
+        },
+        onDismiss = { pendingConfirm = null },
+    )
+
+    // Dialog: Custom Package Manager
+    CustomPackageDialog(
+        show = showPkgDialog,
+        onDismiss = { showPkgDialog = false },
+        onExecute = { action, pkg ->
+            showPkgDialog = false
+            dispatch(WatchPluginCommand.PACKAGE_MANAGE, argsObj("action" to action, "pkg" to pkg))
+        },
+    )
+
+    // Dialog: Custom DPI
+    CustomDpiDialog(
+        show = showDpiDialog,
+        onDismiss = { showDpiDialog = false },
+        onExecute = { value ->
+            showDpiDialog = false
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "dpi", "value" to value))
+        },
+    )
+
+    // Dialog: Permission & Notification Listener Grant
+    CustomPermissionDialog(
+        show = showPermDialog,
+        onDismiss = { showPermDialog = false },
+        onGrantPermission = { pkg, perm ->
+            showPermDialog = false
+            dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "grant_perm", "pkg" to pkg, "perm" to perm))
+        },
+        onEnableNotiListener = { comp ->
+            showPermDialog = false
+            dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "enable_noti_listener", "component" to comp))
+        },
+    )
+
+    // Dialog: Assistant / Gesture App Binding
+    CustomGestureDialog(
+        show = showGestureDialog,
+        onDismiss = { showGestureDialog = false },
+        onSetAssistant = { comp ->
+            showGestureDialog = false
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "assistant", "component" to comp))
+        },
+        onSetGestureApp = { comp ->
+            showGestureDialog = false
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "gesture", "launchApp" to comp))
+        },
+    )
+}
+
+@Composable
+private fun ToolkitSubBlock(
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = type.tileTitle,
+                color = colors.inkPrimary,
+            )
+            Text(
+                text = subtitle,
+                style = type.caption,
+                color = colors.inkTertiary,
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ToolkitInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(WearBridgeTokens.ChipShape)
+            .background(colors.well)
+            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = type.monoMeta,
+                color = colors.inkTertiary,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = type.monoMeta.copy(color = colors.inkPrimary),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun CustomPackageDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onExecute: (action: String, pkg: String) -> Unit,
+) {
+    var pkg by remember(show) { mutableStateOf("") }
+    val valid = pkg.trim().contains('.')
+    WindowDialog(
+        show = show,
+        title = "管理手表指定应用",
+        summary = "输入完整包名执行冻结、启用或卸载（核心系统组件已受保护拦截）。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToolkitInputField(
+                value = pkg,
+                onValueChange = { pkg = it },
+                placeholder = "例如 com.samsung.android.bixby.agent",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "冻结",
+                    enabled = valid,
+                    onClick = { onExecute("disable", pkg.trim()) },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "启用",
+                    enabled = valid,
+                    onClick = { onExecute("enable", pkg.trim()) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "卸载",
+                    enabled = valid,
+                    onClick = { onExecute("uninstall", pkg.trim()) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            TextButton(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomDpiDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onExecute: (value: String) -> Unit,
+) {
+    var dpi by remember(show) { mutableStateOf("320") }
+    val colors = WearBridgeTheme.colors
+    WindowDialog(
+        show = show,
+        title = "调整手表显示密度 (DPI)",
+        summary = "数值越小单屏内容越多，允许范围 240 ~ 440，可随时恢复默认。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToolkitInputField(
+                value = dpi,
+                onValueChange = { dpi = it.filter(Char::isDigit).take(3) },
+                placeholder = "240 ~ 440，例如 300 / 320 / 340",
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("280", "300", "320", "340").forEach { preset ->
+                    ActionChip(
+                        text = preset,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dpi = preset },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "恢复默认",
+                    onClick = { onExecute("reset") },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "应用 DPI",
+                    enabled = (dpi.toIntOrNull() ?: 0) in 240..440,
+                    onClick = { onExecute(dpi) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomPermissionDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onGrantPermission: (pkg: String, perm: String) -> Unit,
+    onEnableNotiListener: (component: String) -> Unit,
+) {
+    var pkg by remember(show) { mutableStateOf("") }
+    var perm by remember(show) { mutableStateOf("android.permission.WRITE_SECURE_SETTINGS") }
+    val colors = WearBridgeTheme.colors
+
+    WindowDialog(
+        show = show,
+        title = "手表应用授权与通知监听",
+        summary = "填包名与权限名可直接授予；若包名栏填写 包名/Service类名，可点击启用通知监听。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolkitInputField(
+                value = pkg,
+                onValueChange = { pkg = it },
+                placeholder = "包名（或 包名/Service类名）",
+            )
+            ToolkitInputField(
+                value = perm,
+                onValueChange = { perm = it },
+                placeholder = "权限名，如 android.permission.WRITE_SECURE_SETTINGS",
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    "WRITE_SECURE_SETTINGS" to "android.permission.WRITE_SECURE_SETTINGS",
+                    "后台传感器" to "android.permission.BODY_SENSORS_BACKGROUND",
+                    "悬浮窗" to "android.permission.SYSTEM_ALERT_WINDOW",
+                    "修改系统设置" to "android.permission.WRITE_SETTINGS",
+                ).forEach { (label, fullPerm) ->
+                    ActionChip(
+                        text = label,
+                        accentColor = colors.inkSecondary,
+                        onClick = { perm = fullPerm },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "通知监听",
+                    enabled = pkg.trim().contains('/'),
+                    onClick = { onEnableNotiListener(pkg.trim()) },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "授予权限",
+                    enabled = pkg.trim().contains('.') && !pkg.trim().contains('/') && perm.trim().length >= 4,
+                    onClick = { onGrantPermission(pkg.trim(), perm.trim()) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            TextButton(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomGestureDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onSetAssistant: (component: String) -> Unit,
+    onSetGestureApp: (component: String) -> Unit,
+) {
+    var component by remember(show) { mutableStateOf("") }
+    WindowDialog(
+        show = show,
+        title = "自定义抬腕助手与手势启动",
+        summary = "输入目标应用包名或组件名（留空并提交表示清除当前绑定）。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolkitInputField(
+                value = component,
+                onValueChange = { component = it },
+                placeholder = "例如 com.eg.android.AlipayGphone 或留空清除",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "设为抬腕助手",
+                    onClick = { onSetAssistant(component.trim()) },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "设为手势启动",
+                    onClick = { onSetGestureApp(component.trim()) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            TextButton(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private fun argsObj(vararg pairs: Pair<String, Any>): String = buildString(128) {
+    append('{')
+    pairs.forEachIndexed { idx, (key, value) ->
+        PureJson.appendKey(this, key, first = idx == 0)
+        when (value) {
+            is Boolean -> append(value)
+            is Number -> append(value)
+            else -> PureJson.appendString(this, value.toString())
+        }
+    }
+    append('}')
+}

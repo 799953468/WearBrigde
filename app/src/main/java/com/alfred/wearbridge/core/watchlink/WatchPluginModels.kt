@@ -11,6 +11,56 @@ enum class WatchPluginCommand(
         title = "解锁睡眠呼吸暂停",
         description = "先检测手表运行环境，再解锁手表端 SHM 睡眠呼吸暂停监测并补授血氧权限",
     ),
+    FOTA_GUARD(
+        wire = "FOTA_GUARD",
+        title = "OTA 更新保护",
+        description = "一键冻结或恢复手表端系统更新组件，避免安全补丁封堵提权能力",
+    ),
+    NATIVE_APPS(
+        wire = "NATIVE_APPS",
+        title = "原生隐藏应用",
+        description = "启用或恢复被禁用的相机控制器、人像表盘与三星生活助手",
+    ),
+    SILENT_INSTALL_APK(
+        wire = "SILENT_INSTALL_APK",
+        title = "静默安装 APK",
+        description = "通过 Data Layer 流式传输 APK 并在手表端免点击静默安装/覆盖降级",
+    ),
+    PACKAGE_MANAGE(
+        wire = "PACKAGE_MANAGE",
+        title = "应用管理与精简",
+        description = "一键精简/恢复诊断遥测预装，或按包名冻结、启用、卸载手表应用",
+    ),
+    SHM_TOOLKIT(
+        wire = "SHM_TOOLKIT",
+        title = "SHM 深度解锁",
+        description = "通过 SHM KeyStore 解锁 IHRN 不规则心律、BP/ECG 就绪标记、28 天血压校准续期与年龄限制",
+    ),
+    SHEALTH_LABS(
+        wire = "SHEALTH_LABS",
+        title = "三星健康实验室",
+        description = "读取并解锁手表三星健康的抗氧化指数、血管负荷、经期肤温等实验室开关",
+    ),
+    SYSTEM_TWEAKS(
+        wire = "SYSTEM_TWEAKS",
+        title = "系统参数调优",
+        description = "调整动画速度、息屏超时、DPI、腕部检测、无线调试与手势助手",
+    ),
+    MODE_CONTROL(
+        wire = "MODE_CONTROL",
+        title = "手表模式直控",
+        description = "直接读写手表睡眠模式、影院模式、勿扰、省电、水中锁定与飞行模式",
+    ),
+    DIAGNOSTICS(
+        wire = "DIAGNOSTICS",
+        title = "诊断与权限工具",
+        description = "免电脑抓取手表快照/Logcat，一键授予第三方手表应用敏感权限与通知监听",
+    ),
+    CSC_SPOOF(
+        wire = "CSC_SPOOF",
+        title = "运行时地区伪装",
+        description = "仅在内存中原地替换 ro.csc 销售代码与国家码，不改 EFS、重启自动复原",
+    ),
     ;
 
     companion object {
@@ -45,4 +95,7 @@ data class WatchPluginUiState(
     val lastResult: WatchPluginResult? = null,
     val securityError: String? = null,
     val verifiedCertFingerprint: String = "",
+    val silentApkUploading: Boolean = false,
+    val silentApkUploadProgress: Float? = null,
+    val silentApkFileName: String = "",
 )

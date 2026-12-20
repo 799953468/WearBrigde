@@ -21,6 +21,7 @@ object WatchLinkProtocol {
     const val PATH_RESULT = "$PATH_PREFIX/result"
     const val PATH_ACK = "$PATH_PREFIX/ack"
     const val PATH_PING = "$PATH_PREFIX/ping"
+    const val PATH_APK_CHANNEL_PREFIX = "$PATH_PREFIX/apk/"
 
     /** Capability declared by the watch plugin in `res/values/wear.xml`. */
     const val CAPABILITY = "wearbridge_watch_plugin"
@@ -89,6 +90,7 @@ object WatchLinkProtocol {
         phoneNonce: String,
         watchNonce: String,
         timestampMs: Long = System.currentTimeMillis(),
+        args: String = "",
     ): String {
         val sig = WatchLinkAuth.signCommand(
             sessionKey = sessionKey,
@@ -97,6 +99,7 @@ object WatchLinkProtocol {
             phoneNonce = phoneNonce,
             watchNonce = watchNonce,
             ts = timestampMs,
+            args = args,
         )
         return buildString(256) {
             append('{')
@@ -106,6 +109,10 @@ object WatchLinkProtocol {
             PureJson.appendString(this, id)
             PureJson.appendKey(this, "cmd")
             PureJson.appendString(this, command.wire)
+            if (args.isNotEmpty()) {
+                PureJson.appendKey(this, "args")
+                PureJson.appendString(this, args)
+            }
             PureJson.appendKey(this, "pn")
             PureJson.appendString(this, phoneNonce)
             PureJson.appendKey(this, "wn")

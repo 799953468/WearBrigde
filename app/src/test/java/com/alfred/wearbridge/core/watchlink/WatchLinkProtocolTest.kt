@@ -110,4 +110,53 @@ class WatchLinkProtocolTest {
         assertNull(unknownCmd!!.cmd)
         assertFalse(unknownCmd.ok)
     }
+
+    @Test
+    fun encodeCommandWithArgs_bindsArgsIntoSignatureAndPreservesLegacyEmptyArgs() {
+        val noArgsJson = WatchLinkProtocol.encodeCommand(
+            sessionKey = sessionKey,
+            id = "cmd-args-1",
+            command = WatchPluginCommand.FOTA_GUARD,
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            timestampMs = 1_700_000_000_000L,
+        )
+        assertFalse(noArgsJson.contains("\"args\""))
+
+        val withArgsJson = WatchLinkProtocol.encodeCommand(
+            sessionKey = sessionKey,
+            id = "cmd-args-1",
+            command = WatchPluginCommand.FOTA_GUARD,
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            timestampMs = 1_700_000_000_000L,
+            args = """{"action":"freeze"}""",
+        )
+        assertTrue(withArgsJson.contains("\"args\":\"{\\\"action\\\":\\\"freeze\\\"}\""))
+
+        val sigNoArgs = WatchLinkAuth.signCommand(
+            sessionKey = sessionKey,
+            id = "cmd-args-1",
+            cmd = WatchPluginCommand.FOTA_GUARD.wire,
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            ts = 1_700_000_000_000L,
+        )
+        val sigWithArgs = WatchLinkAuth.signCommand(
+            sessionKey = sessionKey,
+            id = "cmd-args-1",
+            cmd = WatchPluginCommand.FOTA_GUARD.wire,
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            ts = 1_700_000_000_000L,
+            args = """{"action":"freeze"}""",
+        )
+        assertTrue(sigNoArgs != sigWithArgs)
+        assertTrue(withArgsJson.contains("\"sig\":\"$sigWithArgs\""))
+
+        // Every defined command round-trips cleanly via fromWire.
+        for (cmd in WatchPluginCommand.entries) {
+            assertEquals(cmd, WatchPluginCommand.fromWire(cmd.wire))
+        }
+    }
 }

@@ -209,7 +209,7 @@ private fun EcologyModulesHub(
         }
         pluginUpdate.hasUpdate && pluginUpdate.latestRelease != null ->
             "发现新版本 ${pluginUpdate.latestRelease.tag}"
-        else -> "睡眠呼吸暂停解锁与手表插件安装更新"
+        else -> "健康解锁、OTA 保护、静默装包与手表工具箱"
     }
 
     PageContainer(

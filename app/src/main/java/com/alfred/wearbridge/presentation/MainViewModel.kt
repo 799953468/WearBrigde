@@ -538,7 +538,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             AppUiAction.RefreshWatchPlugin -> watchPluginRepository.refreshConnection()
             is AppUiAction.RunWatchPluginCommand -> {
-                val error = watchPluginRepository.sendCommand(action.command)
+                val error = watchPluginRepository.sendCommand(action.command, action.args)
+                if (error != null) emitMessage(error, isError = true)
+            }
+            is AppUiAction.SilentInstallWatchApk -> {
+                val error = watchPluginRepository.silentInstallApk(
+                    uri = action.uri,
+                    downgrade = action.downgrade,
+                    grantAll = action.grantAll,
+                )
                 if (error != null) emitMessage(error, isError = true)
             }
             AppUiAction.ClearWatchPluginResult -> watchPluginRepository.clearLastResult()

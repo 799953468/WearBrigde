@@ -115,10 +115,16 @@ object WatchLinkAuth {
         phoneNonce: String,
         watchNonce: String,
         ts: Long,
-    ): String = hmacHex(
-        sessionKey,
-        "cmd|v$PROTOCOL_VERSION|$id|$cmd|$phoneNonce|$watchNonce|$ts",
-    )
+        args: String = "",
+    ): String {
+        val base = "cmd|v$PROTOCOL_VERSION|$id|$cmd|$phoneNonce|$watchNonce|$ts"
+        val message = if (args.isEmpty()) {
+            base
+        } else {
+            "$base|${sha256Hex(args.toByteArray(Charsets.UTF_8))}"
+        }
+        return hmacHex(sessionKey, message)
+    }
 
     fun signProgress(
         sessionKey: ByteArray,
