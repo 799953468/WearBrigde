@@ -80,21 +80,15 @@ class KeepAliveRepository(
             label = "WearBridge",
             tier = KeepAliveTargetTier.CORE,
         )
-        if (installedCheck(PackageNames.PLUGIN)) {
-            result += KeepAliveTarget(
-                packageName = PackageNames.PLUGIN,
-                label = "Galaxy Watch 插件",
-                tier = KeepAliveTargetTier.CORE,
-                isPlugin = true,
-            )
-        }
-        if (installedCheck(PackageNames.PLUGIN_WATCH7)) {
-            result += KeepAliveTarget(
-                packageName = PackageNames.PLUGIN_WATCH7,
-                label = "Galaxy Watch7 插件",
-                tier = KeepAliveTargetTier.CORE,
-                isPlugin = true,
-            )
+        for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
+            if (installedCheck(pluginPkg)) {
+                result += KeepAliveTarget(
+                    packageName = pluginPkg,
+                    label = pluginLabel(pluginPkg),
+                    tier = KeepAliveTargetTier.CORE,
+                    isPlugin = true,
+                )
+            }
         }
         if (installedCheck(PackageNames.WEARABLE)) {
             result += KeepAliveTarget(
@@ -301,6 +295,14 @@ class KeepAliveRepository(
         private const val KEY_LAST_RUN_OK = "last_run_ok"
         private const val SHELL_TIMEOUT_SEC = 25L
         private const val ROOT_UNAVAILABLE_CODE = -1
+
+        private fun pluginLabel(packageName: String): String = when (packageName) {
+            PackageNames.PLUGIN -> "Galaxy Watch 插件"
+            PackageNames.PLUGIN_WATCH7 -> "Galaxy Watch7 插件"
+            PackageNames.PLUGIN_WATCH6 -> "Galaxy Watch6 插件"
+            PackageNames.WATER_PLUGIN -> "Galaxy Watch 插件 (Watch4~5/FE)"
+            else -> "Galaxy Watch 插件"
+        }
 
         internal fun formatApplySummary(
             targetCount: Int,

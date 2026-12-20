@@ -145,10 +145,22 @@ class SyncConfigTest {
 
     @Test
     fun waterPluginIncludedInSupportedWatchPlugins() {
+        assertTrue(PackageNames.isWatchPlugin(PackageNames.PLUGIN_WATCH6))
+        assertTrue(PackageNames.PLUGIN_WATCH6 in PackageNames.PLUGIN_PACKAGES)
+        assertTrue(PackageNames.PLUGIN_WATCH6 in PackageNames.ALL_HOOK_SCOPES)
         assertTrue(PackageNames.isWatchPlugin(PackageNames.WATER_PLUGIN))
         assertTrue(PackageNames.WATER_PLUGIN in PackageNames.PLUGIN_PACKAGES)
         assertTrue(PackageNames.WATER_PLUGIN in PackageNames.ALL_HOOK_SCOPES)
         assertTrue(PackageNames.BLUETOOTH in PackageNames.ALL_HOOK_SCOPES)
+    }
+
+    @Test
+    fun scopeListMatchesAllHookScopes() {
+        val stream = javaClass.classLoader!!.getResourceAsStream("META-INF/xposed/scope.list")
+        val declared = stream!!.bufferedReader().readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+        assertEquals(PackageNames.ALL_HOOK_SCOPES, declared)
     }
 
     @Test

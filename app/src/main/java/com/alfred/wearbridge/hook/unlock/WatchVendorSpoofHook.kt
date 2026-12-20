@@ -39,15 +39,14 @@ internal object WatchVendorSpoofHook {
             HookRuntime.hook(constructor).intercept { chain ->
                 val result = chain.proceed()
                 val message = chain.thisObject
-                @Suppress("UNCHECKED_CAST")
-                val data = message?.let { Reflect.getObjectField(it, "data") }
-                    as? MutableMap<String, String>
-                if (data != null) {
-                    // The map can be unmodifiable in some plugin versions; a failed vendor
-                    // rewrite must never crash the capability exchange itself.
-                    runCatching { data["vender"] = "samsung" }
+                if (message != null) {
+                    runCatching { rewriteCapabilityVendor(message) }
                         .onFailure { HookLog.i("capability vender write failed: ${it.message}") }
-                        .onSuccess { HookLog.i("capability vender -> samsung (keys=${data.keys})") }
+                        .onSuccess { keys ->
+                            if (keys != null) {
+                                HookLog.i("capability vender -> samsung (keys=$keys)")
+                            }
+                        }
                 }
                 result
             }
@@ -82,6 +81,29 @@ internal object WatchVendorSpoofHook {
         val handler = Handler(Looper.getMainLooper())
         handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, FIRST_EXCHANGE_DELAY_MS)
         handler.postDelayed({ triggerCapabilityExchange(target.classLoader) }, SECOND_EXCHANGE_DELAY_MS)
+    }
+
+    /**
+     * Rewrites `message.data["vender"] = "samsung"`, mutating in place when supported and falling
+     * back to replacing the `data` field with a mutable [LinkedHashMap] copy when the map is
+     * unmodifiable. Returns the resulting key set if a `data` map was present.
+     */
+    internal fun rewriteCapabilityVendor(message: Any): Set<Any?>? {
+        val data = Reflect.getObjectField(message, "data") as? Map<*, *> ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val mutable = data as? MutableMap<Any?, Any?>
+        if (mutable != null) {
+            try {
+                mutable["vender"] = "samsung"
+                return mutable.keys.toSet()
+            } catch (_: UnsupportedOperationException) {
+                // Fall through to replace the field with a mutable copy.
+            }
+        }
+        val updated = LinkedHashMap<Any?, Any?>(data)
+        updated["vender"] = "samsung"
+        Reflect.setObjectField(message, "data", updated)
+        return updated.keys.toSet()
     }
 
     private fun triggerCapabilityExchange(cl: ClassLoader) = safely("trigger capability exchange") {

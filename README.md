@@ -107,13 +107,14 @@
    adb push app-release.apk /data/local/tmp/
    adb shell su -c 'pm install -r /data/local/tmp/app-release.apk'
    ```
-3. 在 **LSPosed 管理器** 中启用 **WearBridge**，并按需勾选以下 **9 个目标作用域包名**：
+3. 在 **LSPosed 管理器** 中启用 **WearBridge**，并按需勾选以下 **10 个目标作用域包名**：
 
    | 目标包名 | 作用说明 |
    |---|---|
    | `com.samsung.wearable.watchuniteplugin` | Galaxy Watch8 / Ultra 通用手表插件（勿扰/睡眠/影院/电量/Wi-Fi/闹钟/倒计时/世界时钟/日历/录音/相机） |
    | `com.samsung.wearable.watch7plugin` | Galaxy Watch7 专用插件（同上，按实际已安装的插件勾选） |
-   | `com.samsung.android.waterplugin` | Galaxy Watch4 / 5 / 6 / FE 插件（同上，按实际已安装的插件勾选） |
+   | `com.samsung.wearable.watch6plugin` | Galaxy Watch6 专用插件（同上，按实际已安装的插件勾选） |
+   | `com.samsung.android.waterplugin` | Galaxy Watch4 / 5 / FE 插件（同上，按实际已安装的插件勾选） |
    | `com.samsung.android.samsungpay.gear` | 可选：三星智能卡去更新检测与账号登录修复 |
    | `com.samsung.android.shealthmonitor` | 可选：三星健康监测器地区解锁与 22 岁年龄限制解除 |
    | `com.sec.android.app.shealth` | 可选：三星健康地区/进阶解锁与 21 类健康数据无头导出 |
@@ -135,7 +136,7 @@ WearBridge 采用 4 标签页 Bento 设计（全面适配浅色 / 深色 / Monet
 - **总览**：实时连接与手表电量/佩戴状态卡片、5 大能力矩阵快捷入口、最近同步事件时间线与 7 日趋势图
 - **联动**：分段管理「勿扰与睡眠（含影院模式与戴表静音）」与「时钟与日历（闹钟 / 倒计时 / 世界时钟 / 日历增强）」
 - **生态**：分段管理「生态解锁（9 项解锁开关 + 手表录音/相机工具）」与「健康桥接（21 类数据能力总览、无头同步配置与队列诊断台）」
-- **系统**：分段管理「系统环境（权限体检、手表遥测/系统蓝牙电量/融合设备中心/焦点通知、Root Wi-Fi 同步、外观主题、双通道更新与 9 包名作用域清单）」与「进程保活（Root 进程实时监控与防杀守护）」
+- **系统**：分段管理「系统环境（权限体检、手表遥测/系统蓝牙电量/融合设备中心/焦点通知、Root Wi-Fi 同步、外观主题、双通道更新与 10 包名作用域清单）」与「进程保活（Root 进程实时监控与防杀守护）」
 
 ---
 
@@ -167,7 +168,7 @@ cd WearBrigde
 <details>
 <summary><b>总览页提示「插件 Hook 尚未收到上报」</b></summary>
 
-- 确认 LSPosed 作用域已勾选当前设备实际安装的手表插件（`watchuniteplugin`、`watch7plugin` 或 `waterplugin`）。
+- 确认 LSPosed 作用域已勾选当前设备实际安装的手表插件（`watchuniteplugin`、`watch7plugin`、`watch6plugin` 或 `waterplugin`）。
 - 在 **系统 → 系统环境** 中执行「重启手表插件」或直接重启手机。
 - 检查 LSPosed 日志中是否存在 `[WearBridge]` 关键日志行。
 </details>

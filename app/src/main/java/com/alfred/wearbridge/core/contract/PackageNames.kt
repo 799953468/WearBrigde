@@ -13,6 +13,7 @@ object PackageNames {
 
     /** Galaxy Wearable background plugin (no launcher icon); core sync hooks run inside it. */
     const val PLUGIN = "com.samsung.wearable.watchuniteplugin"
+    const val PLUGIN_WATCH7 = "com.samsung.wearable.watch7plugin"
 
     /**
      * Per-model plugin generation shipped with the Galaxy Watch6. Same codebase as
@@ -20,9 +21,8 @@ object PackageNames {
      * [PLUGIN_PACKAGES]-gated hooks accept it automatically.
      */
     const val PLUGIN_WATCH6 = "com.samsung.wearable.watch6plugin"
-    const val PLUGIN_WATCH7 = "com.samsung.wearable.watch7plugin"
     const val WATER_PLUGIN = "com.samsung.android.waterplugin"
-    val PLUGIN_PACKAGES: List<String> = listOf(PLUGIN, PLUGIN_WATCH6, PLUGIN_WATCH7, WATER_PLUGIN)
+    val PLUGIN_PACKAGES: List<String> = listOf(PLUGIN, PLUGIN_WATCH7, PLUGIN_WATCH6, WATER_PLUGIN)
     fun isWatchPlugin(packageName: String): Boolean = packageName in PLUGIN_PACKAGES
     const val WEARABLE = "com.samsung.android.app.watchmanager"
     const val SAMSUNG_ACCESSORY = "com.samsung.accessory"
@@ -44,8 +44,8 @@ object PackageNames {
     /** All packages declared in META-INF/xposed/scope.list. */
     val ALL_HOOK_SCOPES: List<String> = listOf(
         PLUGIN,
-        PLUGIN_WATCH6,
         PLUGIN_WATCH7,
+        PLUGIN_WATCH6,
         WATER_PLUGIN,
         SPAY_GEAR,
         SHM,

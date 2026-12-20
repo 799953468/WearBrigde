@@ -584,11 +584,11 @@ internal object WearableDeviceHook {
             FoldStateGate.install(cl)
         }
         safely("wearable guard sdl sim/audio/context/bluetooth") {
-            val simCls = Reflect.loadClassOrNull(
-                "com.samsung.android.app.watchmanager.plugin.sdllibrary.sim.a",
-                cl,
-            )
-            if (simCls != null) {
+            runOrNull {
+                val simCls = Reflect.loadClassOrNull(
+                    "com.samsung.android.app.watchmanager.plugin.sdllibrary.sim.a",
+                    cl,
+                ) ?: return@runOrNull
                 for (method in simCls.declaredMethods) {
                     if (method.isSynthetic) continue
                     val params = method.parameterTypes
@@ -615,15 +615,17 @@ internal object WearableDeviceHook {
                 "com.samsung.android.app.watchmanager.plugin.sdllibrary.bluetooth.b",
                 "com.samsung.android.app.watchmanager.plugin.sdllibrary.bluetooth.c",
             )) {
-                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
-                for (method in cls.declaredMethods) {
-                    if (method.isSynthetic) continue
-                    val fallback: Any? = defaultFallbackValue(method.returnType)
-                    HookRuntime.hook(method).intercept { chain ->
-                        try {
-                            chain.proceed()
-                        } catch (_: Throwable) {
-                            fallback
+                runOrNull {
+                    val cls = Reflect.loadClassOrNull(clsName, cl) ?: return@runOrNull
+                    for (method in cls.declaredMethods) {
+                        if (method.isSynthetic) continue
+                        val fallback: Any? = defaultFallbackValue(method.returnType)
+                        HookRuntime.hook(method).intercept { chain ->
+                            try {
+                                chain.proceed()
+                            } catch (_: Throwable) {
+                                fallback
+                            }
                         }
                     }
                 }
@@ -897,6 +899,7 @@ internal object WearableDeviceHook {
             val gate = runOrNull {
                 Reflect.findMethodExact(cls, "isFoldableTypeFlipDevice")
             } ?: return
+            if (!Reflect.isBooleanType(gate.returnType)) return
             HookRuntime.hook(gate).intercept { false }
             HookLog.i("wearable guard: fold state manager disabled")
         }
