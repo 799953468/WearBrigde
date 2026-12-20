@@ -13,25 +13,25 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
@@ -46,14 +46,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Ok
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Clean native-surface Watch <-> Phone Bridge Overview Card:
- * - Adapts seamlessly to Xiaomi HyperOS Light, Dark, and Monet palettes (no abrupt dark box)
- * - Left precision circular dial gauge (live Watch Battery % or active capabilities ratio)
+ * Native-surface Watch <-> Phone Bridge Overview Card:
+ * - Left upright battery indicator with terminal cap, animated level fill, and charging bolt
  * - Right status headline + recessed 2x2 live device telemetry grid
  * - Optional compat fault banner & crisp 3-column footer with today's sync count, keep-alive, and setup CTA
  */
@@ -158,37 +154,21 @@ fun BridgeHeroCard(
         null -> "未上报"
     }
 
-    val dialProgress: Float
-    val dialValueText: String
-    val dialSubLabel: String
-    val dialAccent: Color
-    if (telemetry.hasBatteryLevel) {
-        val level = telemetry.batteryLevel.coerceIn(0, 100)
-        dialProgress = level / 100f
-        dialValueText = "$level%"
-        dialSubLabel = when {
-            telemetry.isEffectivelyFull -> "已满电"
-            telemetry.isCharging -> "充电中"
-            telemetry.isPsm -> "省电中"
-            level <= 15 -> "低电量"
-            else -> "手表电量"
-        }
-        dialAccent = when {
-            telemetry.isDisconnected -> colors.warning
-            level <= 15 && !telemetry.isCharging -> colors.danger
-            telemetry.isPsm || (level <= 25 && !telemetry.isCharging) -> colors.warning
-            else -> colors.primary
-        }
-    } else {
-        dialProgress = if (visualState == BridgeVisualState.ACTIVE) activePillars / 5f else 0f
-        dialValueText = if (visualState == BridgeVisualState.CHECKING) "--" else "$activePillars/5"
-        dialSubLabel = when (visualState) {
-            BridgeVisualState.ACTIVE -> "启用能力"
-            BridgeVisualState.PAUSED -> "已暂停"
-            BridgeVisualState.INACTIVE -> "需处理"
-            BridgeVisualState.CHECKING -> "检测中"
-        }
-        dialAccent = statusAccent
+    val batteryLevel: Int? = if (telemetry.hasBatteryLevel) telemetry.batteryLevel.coerceIn(0, 100) else null
+    val batterySubLabel = when {
+        batteryLevel == null -> "等待电量"
+        telemetry.isEffectivelyFull -> "已满电"
+        telemetry.isCharging -> "充电中"
+        telemetry.isPsm -> "省电中"
+        batteryLevel <= 15 -> "低电量"
+        else -> "手表电量"
+    }
+    val batteryAccent = when {
+        batteryLevel == null -> colors.inkTertiary
+        telemetry.isDisconnected -> colors.warning
+        batteryLevel <= 15 && !telemetry.isCharging -> colors.danger
+        telemetry.isPsm || (batteryLevel <= 25 && !telemetry.isCharging) -> colors.warning
+        else -> colors.primary
     }
 
     val guardValue = when {
@@ -242,21 +222,17 @@ fun BridgeHeroCard(
                 .fillMaxWidth()
                 .padding(16.dp),
         ) {
-            // Top section: Dial gauge + Status & Live 2x2 telemetry
+            // Top section: Upright Battery Gauge + Status & Live 2x2 telemetry
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                WatchDialGauge(
-                    progress = dialProgress,
-                    valueText = dialValueText,
-                    subLabel = dialSubLabel,
-                    accentColor = dialAccent,
-                    trackColor = colors.well,
-                    tickColor = colors.inkTertiary.copy(alpha = 0.38f),
-                    valueColor = colors.inkPrimary,
-                    subLabelColor = colors.inkSecondary,
+                WatchBatteryGauge(
+                    level = batteryLevel,
+                    isCharging = telemetry.isCharging,
+                    subLabel = batterySubLabel,
+                    accentColor = batteryAccent,
                 )
 
                 Column(
@@ -456,96 +432,127 @@ fun BridgeHeroCard(
     }
 }
 
+/**
+ * Upright tactile battery widget with top terminal cap, animated level fill,
+ * crisp charge meniscus line, and charging bolt glyph.
+ */
 @Composable
-private fun WatchDialGauge(
-    progress: Float,
-    valueText: String,
+private fun WatchBatteryGauge(
+    level: Int?,
+    isCharging: Boolean,
     subLabel: String,
     accentColor: Color,
-    trackColor: Color,
-    tickColor: Color,
-    valueColor: Color,
-    subLabelColor: Color,
 ) {
+    val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
+    val targetFraction = (level ?: 0) / 100f
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction.coerceIn(0f, 1f),
         animationSpec = WearBridgeTokens.gentleSpring(),
-        label = "dial_progress",
+        label = "battery_fill",
     )
+    val bodyShape = RoundedCornerShape(12.dp)
+    val fillShape = RoundedCornerShape(8.5.dp)
+    val capShape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
+    val frameColor = if (level != null) accentColor.copy(alpha = 0.50f) else colors.cardBorder
+    val fillColor = accentColor.copy(alpha = if (colors.isDark) 0.36f else 0.22f)
 
-    Box(
-        modifier = Modifier.size(94.dp),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = Modifier.width(66.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Canvas(modifier = Modifier.size(94.dp)) {
-            val s = size.minDimension
-            val center = Offset(s / 2f, s / 2f)
-            val outerTickR = s / 2f - 1.dp.toPx()
-            val arcInset = 9.5.dp.toPx()
-            val arcStroke = 5.5.dp.toPx()
-
-            // 24 subtle dial indices
-            for (i in 0 until 24) {
-                val angleRad = (i * 15.0 - 90.0) * PI / 180.0
-                val isMajor = i % 6 == 0
-                val innerR = outerTickR - if (isMajor) 4.5.dp.toPx() else 2.5.dp.toPx()
-                drawLine(
-                    color = if (isMajor) accentColor.copy(alpha = 0.65f) else tickColor,
-                    start = Offset(
-                        center.x + (cos(angleRad) * innerR).toFloat(),
-                        center.y + (sin(angleRad) * innerR).toFloat(),
-                    ),
-                    end = Offset(
-                        center.x + (cos(angleRad) * outerTickR).toFloat(),
-                        center.y + (sin(angleRad) * outerTickR).toFloat(),
-                    ),
-                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.9.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
+        // Battery top positive terminal cap
+        Box(
+            modifier = Modifier
+                .width(22.dp)
+                .height(4.5.dp)
+                .clip(capShape)
+                .background(frameColor),
+        )
+        Spacer(Modifier.height(1.5.dp))
+        // Battery body
+        Box(
+            modifier = Modifier
+                .width(60.dp)
+                .height(82.dp)
+                .clip(bodyShape)
+                .background(colors.well)
+                .border(1.5.dp, frameColor, bodyShape)
+                .padding(3.5.dp),
+        ) {
+            if (animatedFraction > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(animatedFraction)
+                        .clip(fillShape)
+                        .background(fillColor),
+                ) {
+                    if (animatedFraction in 0.06f..0.97f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(accentColor),
+                        )
+                    }
+                }
             }
 
-            // Dial track ring
-            val arcTopLeft = Offset(arcInset, arcInset)
-            val arcSize = Size(s - arcInset * 2, s - arcInset * 2)
-            drawArc(
-                color = trackColor,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = arcStroke, cap = StrokeCap.Round),
-            )
-
-            // Active telemetry arc
-            if (animatedProgress > 0.005f) {
-                drawArc(
-                    color = accentColor,
-                    startAngle = -90f,
-                    sweepAngle = animatedProgress * 360f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = arcStroke, cap = StrokeCap.Round),
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (isCharging) {
+                    ChargingBoltIcon(
+                        color = accentColor,
+                        modifier = Modifier.size(width = 11.dp, height = 14.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                Text(
+                    text = level?.let { "$it%" } ?: "--",
+                    style = type.metricCompact.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (level != null) colors.inkPrimary else colors.inkTertiary,
+                    maxLines = 1,
                 )
             }
         }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = subLabel,
+            style = type.microBadge,
+            color = if (level != null) colors.inkSecondary else colors.inkTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = valueText,
-                style = type.dialNumber,
-                color = valueColor,
-                maxLines = 1,
-            )
-            Text(
-                text = subLabel,
-                style = type.microBadge,
-                color = subLabelColor,
-                maxLines = 1,
-            )
+@Composable
+private fun ChargingBoltIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.58f, 0f)
+            lineTo(w * 0.12f, h * 0.56f)
+            lineTo(w * 0.48f, h * 0.56f)
+            lineTo(w * 0.36f, h)
+            lineTo(w * 0.88f, h * 0.42f)
+            lineTo(w * 0.52f, h * 0.42f)
+            close()
         }
+        drawPath(path = path, color = color)
     }
 }
 
