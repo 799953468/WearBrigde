@@ -73,7 +73,7 @@ fun CompanionToolsSection(
             )
         }
 
-        // 2. Watch Camera Controller (Experimental)
+        // 3. Watch Camera Controller (Experimental)
         SurfaceCard {
             SwitchPreference(
                 title = "手表遥控小米相机（实验）",
@@ -84,11 +84,5 @@ fun CompanionToolsSection(
                 },
             )
         }
-
-        // 4. DirtyFrag watch plugin (Wear OS Data Layer link)
-        WatchPluginCard(
-            state = state,
-            onAction = onAction,
-        )
     }
 }

@@ -1,0 +1,476 @@
+package com.alfred.wearbridge.data.watchlink
+
+import com.alfred.wearbridge.core.health.PureJson
+import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
+import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
+import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WatchPluginRepositoryTest {
+
+    private val testCert = "97b3d506daaa28d9f74981aa15fc77d5682614cd2c0fc3c513daff43470e0f67"
+    private val testAuthKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    private val testCreds = WatchLinkAuth.Credentials(testCert, testAuthKeyHex)
+
+    private class FakeClock(var now: Long = 100_000L) {
+        fun advance(ms: Long) {
+            now += ms
+        }
+    }
+
+    private class FakeDispatcher(private val clock: FakeClock) : WatchLinkDispatcher {
+        private data class Scheduled(
+            val triggerAt: Long,
+            val block: () -> Unit,
+            var cancelled: Boolean = false,
+        )
+
+        private val timers = mutableListOf<Scheduled>()
+
+        val activeTimerCount: Int
+            get() = timers.count { !it.cancelled }
+
+        override fun post(block: () -> Unit) {
+            block()
+        }
+
+        override fun postDelayed(delayMs: Long, block: () -> Unit): WatchLinkCancellable {
+            val item = Scheduled(clock.now + delayMs, block)
+            timers.add(item)
+            return WatchLinkCancellable { item.cancelled = true }
+        }
+
+        fun advanceAndRunDue(ms: Long) {
+            val target = clock.now + ms
+            while (true) {
+                val next = timers
+                    .filter { !it.cancelled && it.triggerAt <= target }
+                    .minByOrNull { it.triggerAt }
+                    ?: break
+                timers.remove(next)
+                clock.now = next.triggerAt
+                next.block()
+            }
+            clock.now = target
+        }
+    }
+
+    private data class SentMessage(val nodeId: String, val path: String, val payload: String)
+
+    private class FakeTransport : WatchLinkTransport {
+        val sent = mutableListOf<SentMessage>()
+        var failNextSend: Throwable? = null
+        var resolvedNodeId: String? = "watch-node-1"
+
+        override fun sendMessage(
+            nodeId: String,
+            path: String,
+            payload: ByteArray,
+            onSuccess: () -> Unit,
+            onFailure: (Throwable) -> Unit,
+        ) {
+            sent.add(SentMessage(nodeId, path, payload.toString(Charsets.UTF_8)))
+            val failure = failNextSend
+            if (failure != null) {
+                failNextSend = null
+                onFailure(failure)
+            } else {
+                onSuccess()
+            }
+        }
+
+        override fun resolveWatchNode(onResult: (String?) -> Unit) {
+            onResult(resolvedNodeId)
+        }
+    }
+
+    private fun createRepo(
+        clock: FakeClock = FakeClock(),
+        dispatcher: FakeDispatcher = FakeDispatcher(clock),
+        transport: FakeTransport = FakeTransport(),
+        credentials: WatchLinkAuth.Credentials = testCreds,
+        integrity: ApkSignatureVerifier.VerificationResult = ApkSignatureVerifier.VerificationResult.Verified(testCert),
+        phoneNonces: List<String> = listOf("phone_nonce_0001", "phone_nonce_0002", "phone_nonce_0003"),
+        ids: List<String> = listOf("cmd-1", "cmd-2", "cmd-3"),
+    ): WatchPluginRepository {
+        val idIter = ids.iterator()
+        val nonceIter = phoneNonces.iterator()
+        return WatchPluginRepository(
+            eventLogStore = null,
+            nowMs = { clock.now },
+            transport = transport,
+            dispatcher = dispatcher,
+            commandIdGenerator = { if (idIter.hasNext()) idIter.next() else "cmd-extra" },
+            credentials = credentials,
+            selfIntegrityVerifier = { integrity },
+            integrityRunner = { it() },
+            nonceGenerator = { if (nonceIter.hasNext()) nonceIter.next() else "phone_nonce_extra" },
+            logger = { _, _ -> },
+        )
+    }
+
+    private fun buildHello(
+        creds: WatchLinkAuth.Credentials = testCreds,
+        cert: String = creds.normalizedCert,
+        wn: String = "watch_nonce_0001",
+        pn: String = "",
+        state: String = "idle",
+        cmd: String = "",
+        id: String = "",
+        model: String = "SM-L350",
+        sdk: Int = 37,
+        ts: Long,
+        version: Int = WatchLinkAuth.PROTOCOL_VERSION,
+        sigOverride: String? = null,
+    ): ByteArray {
+        val sig = sigOverride ?: WatchLinkAuth.signHello(
+            authKey = creds.authKeyBytes,
+            certSha256 = cert,
+            watchNonce = wn,
+            phoneNonce = pn,
+            state = state,
+            cmd = cmd,
+            id = id,
+            model = model,
+            sdk = sdk,
+            ts = ts,
+        )
+        return buildString {
+            append('{')
+            PureJson.appendKey(this, "v", first = true); append(version)
+            PureJson.appendKey(this, "state"); PureJson.appendString(this, state)
+            PureJson.appendKey(this, "cmd"); PureJson.appendString(this, cmd)
+            PureJson.appendKey(this, "id"); PureJson.appendString(this, id)
+            PureJson.appendKey(this, "model"); PureJson.appendString(this, model)
+            PureJson.appendKey(this, "sdk"); append(sdk)
+            PureJson.appendKey(this, "cert"); PureJson.appendString(this, cert)
+            PureJson.appendKey(this, "wn"); PureJson.appendString(this, wn)
+            PureJson.appendKey(this, "pn"); PureJson.appendString(this, pn)
+            PureJson.appendKey(this, "ts"); append(ts)
+            PureJson.appendKey(this, "sig"); PureJson.appendString(this, sig)
+            append('}')
+        }.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun buildBye(
+        creds: WatchLinkAuth.Credentials = testCreds,
+        wn: String = "watch_nonce_0001",
+        pn: String = "phone_nonce_0001",
+        ts: Long,
+        sigOverride: String? = null,
+    ): ByteArray {
+        val sig = sigOverride ?: WatchLinkAuth.signBye(creds.authKeyBytes, creds.normalizedCert, wn, pn, ts)
+        return """{"v":2,"cert":"${creds.normalizedCert}","wn":"$wn","pn":"$pn","ts":$ts,"sig":"$sig"}"""
+            .toByteArray(Charsets.UTF_8)
+    }
+
+    private fun buildProgress(
+        sessionKey: ByteArray,
+        id: String,
+        cmd: WatchPluginCommand,
+        seq: Int,
+        line: String,
+        pn: String,
+        wn: String,
+        ts: Long,
+        sigOverride: String? = null,
+    ): ByteArray {
+        val sig = sigOverride ?: WatchLinkAuth.signProgress(sessionKey, id, cmd.wire, seq, line, pn, wn, ts)
+        return buildString {
+            append('{')
+            PureJson.appendKey(this, "v", first = true); append(2)
+            PureJson.appendKey(this, "id"); PureJson.appendString(this, id)
+            PureJson.appendKey(this, "cmd"); PureJson.appendString(this, cmd.wire)
+            PureJson.appendKey(this, "seq"); append(seq)
+            PureJson.appendKey(this, "line"); PureJson.appendString(this, line)
+            PureJson.appendKey(this, "pn"); PureJson.appendString(this, pn)
+            PureJson.appendKey(this, "wn"); PureJson.appendString(this, wn)
+            PureJson.appendKey(this, "ts"); append(ts)
+            PureJson.appendKey(this, "sig"); PureJson.appendString(this, sig)
+            append('}')
+        }.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun buildResult(
+        sessionKey: ByteArray,
+        id: String,
+        cmd: WatchPluginCommand,
+        ok: Boolean,
+        title: String,
+        summary: String,
+        text: String,
+        pn: String,
+        wn: String,
+        ts: Long,
+        sigOverride: String? = null,
+    ): ByteArray {
+        val sig = sigOverride ?: WatchLinkAuth.signResult(sessionKey, id, cmd.wire, ok, title, summary, text, pn, wn, ts)
+        return buildString {
+            append('{')
+            PureJson.appendKey(this, "v", first = true); append(2)
+            PureJson.appendKey(this, "id"); PureJson.appendString(this, id)
+            PureJson.appendKey(this, "cmd"); PureJson.appendString(this, cmd.wire)
+            PureJson.appendKey(this, "ok"); append(ok)
+            PureJson.appendKey(this, "title"); PureJson.appendString(this, title)
+            PureJson.appendKey(this, "summary"); PureJson.appendString(this, summary)
+            PureJson.appendKey(this, "text"); PureJson.appendString(this, text)
+            PureJson.appendKey(this, "pn"); PureJson.appendString(this, pn)
+            PureJson.appendKey(this, "wn"); PureJson.appendString(this, wn)
+            PureJson.appendKey(this, "ts"); append(ts)
+            PureJson.appendKey(this, "sig"); PureJson.appendString(this, sig)
+            append('}')
+        }.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun completeHandshake(
+        repo: WatchPluginRepository,
+        clock: FakeClock,
+        nodeId: String = "watch-1",
+        wn: String = "watch_nonce_0001",
+        pn: String = "phone_nonce_0001",
+    ): ByteArray {
+        // Step 1: watch sends initial hello without phoneNonce -> phone sends ACK challenge
+        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = "", ts = clock.now))
+        assertFalse(repo.state.value.connected)
+        // Step 2: watch echoes phoneNonce with valid HMAC -> mutually authenticated!
+        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = pn, ts = clock.now))
+        assertTrue(repo.state.value.connected)
+        return WatchLinkAuth.deriveSessionKey(testCreds.authKeyBytes, testCreds.normalizedCert, pn, wn)
+    }
+
+    @Test
+    fun startsIdleWithNoWatchdogScheduled() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val repo = createRepo(clock, dispatcher)
+
+        assertFalse(repo.state.value.connected)
+        assertFalse(repo.state.value.executing)
+        assertEquals(0, dispatcher.activeTimerCount)
+    }
+
+    @Test
+    fun mutualHandshakeConnectsSendsAckAndByeDisconnectsImmediatelyPreservingResult() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val sessionKey = completeHandshake(repo, clock)
+
+        val connectedState = repo.state.value
+        assertTrue(connectedState.connected)
+        assertEquals("SM-L350", connectedState.model)
+        assertEquals(37, connectedState.sdk)
+        assertNull(connectedState.securityError)
+        assertTrue(connectedState.verifiedCertFingerprint.startsWith("97b3d506"))
+        assertEquals(2, transport.sent.count { it.path == WatchLinkProtocol.PATH_ACK && it.nodeId == "watch-1" })
+        assertEquals(1, dispatcher.activeTimerCount)
+
+        // Receive signed result, then authenticated bye when watch leaves foreground
+        repo.onMessage(
+            nodeId = "watch-1",
+            path = WatchLinkProtocol.PATH_RESULT,
+            data = buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "可利用", "内核未修补", "details", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertNotNull(repo.state.value.lastResult)
+
+        // Spoofed bye with invalid HMAC is ignored
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_BYE, buildBye(ts = clock.now, sigOverride = "0".repeat(64)))
+        assertTrue(repo.state.value.connected)
+
+        // Valid signed bye disconnects immediately and preserves result
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_BYE, buildBye(ts = clock.now))
+        assertFalse(repo.state.value.connected)
+        assertFalse(repo.state.value.executing)
+        assertEquals(0, dispatcher.activeTimerCount)
+        assertNotNull(repo.state.value.lastResult)
+    }
+
+    @Test
+    fun failsClosedWhenLocalApkIntegrityFailsOrCredentialsMissing() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val tamperedRepo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            integrity = ApkSignatureVerifier.VerificationResult.Failed("APK 文件内容摘要校验失败"),
+        )
+
+        tamperedRepo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(ts = clock.now))
+        assertFalse(tamperedRepo.state.value.connected)
+        assertNotNull(tamperedRepo.state.value.securityError)
+        assertEquals(0, transport.sent.size)
+        assertNotNull(tamperedRepo.sendCommand(WatchPluginCommand.ROOT))
+
+        val unconfiguredRepo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            credentials = WatchLinkAuth.Credentials("", ""),
+        )
+        unconfiguredRepo.refreshConnection()
+        assertNotNull(unconfiguredRepo.state.value.securityError)
+        assertEquals(0, transport.sent.size)
+    }
+
+    @Test
+    fun rejectsUnverifiedPeerCertBadHmacLegacyProtocolAndExpiredTimestamp() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        // 1. Legacy v1 unsigned hello
+        repo.onMessage("evil", WatchLinkProtocol.PATH_HELLO, """{"state":"idle","model":"Evil"}""".toByteArray())
+        assertFalse(repo.state.value.connected)
+        assertNotNull(repo.state.value.securityError)
+        assertEquals(0, transport.sent.size)
+
+        // 2. Wrong signing cert SHA-256
+        val otherCreds = WatchLinkAuth.Credentials("f".repeat(64), testAuthKeyHex)
+        repo.onMessage("evil", WatchLinkProtocol.PATH_HELLO, buildHello(creds = otherCreds, ts = clock.now))
+        assertFalse(repo.state.value.connected)
+        assertTrue(repo.state.value.securityError!!.contains("签名指纹"))
+
+        // 3. Same cert but wrong build-time authKey (repackaged/different private key)
+        val wrongKeyCreds = WatchLinkAuth.Credentials(testCert, "f".repeat(64))
+        repo.onMessage("evil", WatchLinkProtocol.PATH_HELLO, buildHello(creds = wrongKeyCreds, ts = clock.now))
+        assertFalse(repo.state.value.connected)
+        assertTrue(repo.state.value.securityError!!.contains("身份签名校验失败"))
+
+        // 4. Stale timestamp (> 5 min old)
+        repo.onMessage("evil", WatchLinkProtocol.PATH_HELLO, buildHello(ts = clock.now - WatchLinkAuth.MAX_CLOCK_SKEW_MS - 1_000L))
+        assertFalse(repo.state.value.connected)
+        assertTrue(repo.state.value.securityError!!.contains("时间戳"))
+    }
+
+    @Test
+    fun rejectsTamperedProgressAndResultAndBlocksUnauthenticatedCommands() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        // Cannot send commands before mutual handshake completes
+        assertNotNull(repo.sendCommand(WatchPluginCommand.CHECK))
+
+        val sessionKey = completeHandshake(repo, clock)
+        assertNull(repo.sendCommand(WatchPluginCommand.CHECK))
+
+        // Forged progress with bad MAC is ignored
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_PROGRESS,
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.CHECK, 1, "spoofed", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "b".repeat(64)),
+        )
+        assertTrue(repo.state.value.progressLines.isEmpty())
+
+        // Forged result with bad MAC is ignored
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "fake", "fake", "fake", "phone_nonce_0001", "watch_nonce_0001", clock.now, sigOverride = "c".repeat(64)),
+        )
+        assertNull(repo.state.value.lastResult)
+        assertTrue(repo.state.value.executing)
+
+        // Valid signed result completes command, and trailing out-of-order progress is ignored
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.CHECK, true, "完成", "ok", "report", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertFalse(repo.state.value.executing)
+        assertEquals("完成", repo.state.value.lastResult?.title)
+
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_PROGRESS,
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.CHECK, 2, "迟到的日志", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertFalse(repo.state.value.executing)
+        assertNull(repo.state.value.activeCommandId)
+    }
+
+    @Test
+    fun progressKeepsConnectionAliveAndTimeoutRotatesSession() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val sessionKey = completeHandshake(repo, clock)
+        assertNull(repo.sendCommand(WatchPluginCommand.ROOT))
+
+        dispatcher.advanceAndRunDue(6_000L)
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_PROGRESS,
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.ROOT, 1, "步骤 2/4", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        dispatcher.advanceAndRunDue(6_000L)
+
+        assertTrue(repo.state.value.connected)
+        assertTrue(repo.state.value.executing)
+        assertEquals(listOf("步骤 2/4"), repo.state.value.progressLines)
+
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 2_000L)
+        assertFalse(repo.state.value.connected)
+        assertFalse(repo.state.value.executing)
+        assertEquals(0, dispatcher.activeTimerCount)
+
+        // Replaying old hello with old phoneNonce after timeout cannot immediately connect
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now))
+        assertFalse(repo.state.value.connected)
+    }
+
+    @Test
+    fun helloGraceWindowMidCommandSyncAndClearLastResultWork() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val sessionKey = completeHandshake(repo, clock)
+        assertNull(repo.sendCommand(WatchPluginCommand.ROOT))
+
+        // In-flight idle heartbeat 1s after sending command should NOT cancel executing
+        clock.advance(1_000L)
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", state = "idle", ts = clock.now))
+        assertTrue(repo.state.value.executing)
+
+        // Idle heartbeat after HELLO_GRACE_MS clears stale executing state
+        clock.advance(WatchPluginRepository.HELLO_GRACE_MS + 500L)
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", state = "idle", ts = clock.now))
+        assertFalse(repo.state.value.executing)
+
+        // Watch reports running a command after reconnect -> phone adopts executing state
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", state = "running", cmd = "EXPLOIT_PROBE", id = "remote-99", ts = clock.now),
+        )
+        assertTrue(repo.state.value.executing)
+        assertEquals(WatchPluginCommand.EXPLOIT_PROBE, repo.state.value.activeCommand)
+        assertEquals("remote-99", repo.state.value.activeCommandId)
+
+        // Finish and test clearLastResult
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "remote-99", WatchPluginCommand.EXPLOIT_PROBE, true, "done", "s", "t", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertNotNull(repo.state.value.lastResult)
+        repo.clearLastResult()
+        assertNull(repo.state.value.lastResult)
+    }
+}

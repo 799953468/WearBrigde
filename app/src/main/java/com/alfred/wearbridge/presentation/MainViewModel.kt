@@ -471,6 +471,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val error = watchPluginRepository.sendCommand(action.command)
                 if (error != null) emitMessage(error, isError = true)
             }
+            AppUiAction.ClearWatchPluginResult -> watchPluginRepository.clearLastResult()
 
             AppUiAction.ClearEventLogs -> {
                 eventLogStore.clear()

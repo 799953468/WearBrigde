@@ -87,6 +87,7 @@ sealed interface AppUiAction {
     // DirtyFrag watch plugin (Wear OS Data Layer) actions
     data object RefreshWatchPlugin : AppUiAction
     data class RunWatchPluginCommand(val command: WatchPluginCommand) : AppUiAction
+    data object ClearWatchPluginResult : AppUiAction
 
     data object ClearEventLogs : AppUiAction
     data object ClearSyncStats : AppUiAction
