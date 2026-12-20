@@ -334,8 +334,8 @@ fun WatchPluginCard(
     val confirmCommand = pendingConfirmCommand
     ConfirmDialog(
         show = confirmCommand != null,
-        title = "在手表上执行「${confirmCommand?.title.orEmpty()}」？",
-        summary = "将先执行手表端环境检测并在需要时获取临时权限，再修改手表端三星健康监测器的睡眠呼吸暂停配置并补授血氧权限（不改包、不重签，重启后仍生效）。执行期间请保持手表端插件界面打开。",
+        title = "${confirmCommand?.title.orEmpty()}？",
+        summary = "将在手表端解锁睡眠呼吸暂停并补授血氧权限，执行期间请保持手表插件打开。",
         confirmText = "开始解锁",
         onConfirm = {
             val target = pendingConfirmCommand
