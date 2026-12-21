@@ -509,6 +509,7 @@ class WatchPluginRepository(
         // Step 1 of 1-RTT mutual handshake: if watch hasn't echoed our current phoneNonce yet,
         // challenge it with a signed ACK and wait for its signed echo.
         if (!WatchLinkAuth.constantTimeEquals(hello.phoneNonce, phoneNonce)) {
+            recordSeen(nodeId)
             if (sessionWatchNonce.isNotEmpty() && hello.watchNonce != sessionWatchNonce) {
                 // Watch started a new session -> rotate phoneNonce too for a fresh session key.
                 phoneNonce = nonceGenerator()
@@ -951,9 +952,14 @@ class WatchPluginRepository(
         val current = _state.value
         if (!current.connected && !current.executing) return
         val lastActivityAt = maxOf(lastSeenAtMs, commandSentAtMs)
-        if (nowMs() - lastActivityAt <= WatchLinkProtocol.OFFLINE_TIMEOUT_MS) return
+        val timeoutMs = if (current.executing) {
+            WatchLinkProtocol.EXECUTING_OFFLINE_TIMEOUT_MS
+        } else {
+            WatchLinkProtocol.OFFLINE_TIMEOUT_MS
+        }
+        if (nowMs() - lastActivityAt <= timeoutMs) return
 
-        logger('I', "watch plugin offline (timeout)")
+        logger('I', "watch plugin offline (timeout after ${nowMs() - lastActivityAt}ms, executing=${current.executing})")
         sessionKey = null
         sessionWatchNonce = ""
         phoneNonce = nonceGenerator()

@@ -417,13 +417,14 @@ class WatchPluginRepositoryTest {
             WatchLinkProtocol.PATH_PROGRESS,
             buildProgress(sessionKey, "cmd-1", WatchPluginCommand.UNLOCK_SLEEP_APNEA, 1, "步骤 2/5", "phone_nonce_0001", "watch_nonce_0001", clock.now),
         )
-        dispatcher.advanceAndRunDue(6_000L)
+        // Executing commands tolerate brief Data Layer stalls longer than the idle timeout.
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 4_000L)
 
         assertTrue(repo.state.value.connected)
         assertTrue(repo.state.value.executing)
         assertEquals(listOf("步骤 2/5"), repo.state.value.progressLines)
 
-        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 2_000L)
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.EXECUTING_OFFLINE_TIMEOUT_MS + 2_000L)
         assertFalse(repo.state.value.connected)
         assertFalse(repo.state.value.executing)
         assertEquals(0, dispatcher.activeTimerCount)
@@ -431,6 +432,28 @@ class WatchPluginRepositoryTest {
         // Replaying old hello with old phoneNonce after timeout cannot immediately connect
         repo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now))
         assertFalse(repo.state.value.connected)
+    }
+
+    @Test
+    fun idleConnectionTimesOutAtStandardOfflineWindowAndStep1HelloRefreshesLiveness() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        completeHandshake(repo, clock)
+        assertTrue(repo.state.value.connected)
+
+        // Advance near idle timeout, then receive an authenticated Step 1 hello (watch refreshing nonce echo)
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS - 2_000L)
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_HELLO, buildHello(wn = "watch_nonce_0001", pn = "", ts = clock.now))
+        dispatcher.advanceAndRunDue(4_000L)
+        assertTrue(repo.state.value.connected)
+
+        // Without further traffic, idle connection still disconnects after OFFLINE_TIMEOUT_MS
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 2_000L)
+        assertFalse(repo.state.value.connected)
+        assertEquals(0, dispatcher.activeTimerCount)
     }
 
     @Test

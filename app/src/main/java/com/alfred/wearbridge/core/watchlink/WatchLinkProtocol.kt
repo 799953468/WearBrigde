@@ -32,6 +32,9 @@ object WatchLinkProtocol {
     /** Mark the watch plugin offline when no authenticated message arrives within this window. */
     const val OFFLINE_TIMEOUT_MS = 10_000L
 
+    /** Extended offline tolerance while a privileged watch command is actively executing. */
+    const val EXECUTING_OFFLINE_TIMEOUT_MS = 45_000L
+
     data class Hello(
         val version: Int,
         val state: String,
