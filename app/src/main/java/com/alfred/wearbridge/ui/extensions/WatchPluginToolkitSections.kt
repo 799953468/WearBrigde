@@ -418,7 +418,7 @@ fun WatchPluginToolkitSections(
             SurfaceCard {
                 ToolkitSubBlock(
                     title = "耗电体检与一键省电",
-                    subtitle = "检测内存/唤醒大户，调优 Deep Doze 与进程冻结器（重启保留，随时还原）",
+                    subtitle = "检测内存/唤醒大户，调优 Doze 与进程冻结器；所有健康与传感器监测组件自动豁免不处理",
                 ) {
                     ActionChip(
                         text = "耗电体检",
@@ -448,7 +448,7 @@ fun WatchPluginToolkitSections(
                         onClick = {
                             askConfirm(
                                 title = "执行深度省电与 Doze 调优？",
-                                summary = "在无痛省电基础上：将夜间 Deep Doze 维护间隔从 28 分钟拉长至 1~3 小时，冻结 Bixby 语音套件并精简非核心系统白名单，可随时一键还原。",
+                                summary = "在无痛省电基础上：将夜间 Deep Doze 维护间隔从 28 分钟拉长至 1~3 小时（健康与传感器监测应用自动豁免），冻结 Bixby 语音套件并精简非核心系统白名单，可随时一键还原。",
                                 confirmText = "深度优化",
                                 command = WatchPluginCommand.POWER_OPTIMIZE,
                                 args = argsObj("action" to "apply_deep", "includeBixby" to true),
@@ -497,7 +497,7 @@ fun WatchPluginToolkitSections(
 
                 ToolkitSubBlock(
                     title = "后台压制与分级精简",
-                    subtitle = "通过 Standby Bucket + AppOps 限制后台与 WakeLock，核心健康/通知链路自动保护",
+                    subtitle = "通过 Standby Bucket + AppOps 限制后台与 WakeLock，含健康/体征传感器权限的应用自动跳过保护",
                 ) {
                     ActionChip(
                         text = "压制第三方后台",
@@ -506,7 +506,7 @@ fun WatchPluginToolkitSections(
                         onClick = {
                             askConfirm(
                                 title = "批量压制非核心应用后台？",
-                                summary = "将第三方及非核心应用的待机分桶设为 restricted 并禁止后台唤醒与 WakeLock；自动跳过健康、SHM、闹钟、天气、支付与 WearBridge。",
+                                summary = "将非核心第三方应用的待机分桶设为 restricted 并禁止后台唤醒与 WakeLock；自动跳过三星健康、SHM、Health Services、跌倒检测、所有声明体征/健康传感器权限的应用及闹钟/支付/WearBridge。",
                                 confirmText = "开始压制",
                                 command = WatchPluginCommand.POWER_OPTIMIZE,
                                 args = argsObj("action" to "suppress_third_party"),
@@ -1259,7 +1259,7 @@ private fun CustomBgSuppressDialog(
     WindowDialog(
         show = show,
         title = "手表应用后台压制 / 解除",
-        summary = "压制后台会将应用设为 restricted 分桶并禁止后台运行与 WakeLock（不影响前台手动打开，核心系统组件自动拦截）。",
+        summary = "压制后台会将应用设为 restricted 分桶并禁止后台运行与 WakeLock（不影响前台手动打开，核心系统及健康传感器监测应用自动拦截）。",
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
