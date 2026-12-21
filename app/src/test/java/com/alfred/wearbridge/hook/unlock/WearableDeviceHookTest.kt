@@ -82,6 +82,8 @@ class WearableDeviceHookTest {
         val compatCallers = listOf(
             "com.samsung.android.waterplugin.quickpanel.util.QuickPanelUIUtils" to "blurView",
             "com.samsung.android.waterplugin.commonui.i" to "onResume",
+            "com.samsung.android.waterplugin.commonui.c" to "onResume",
+            "com.samsung.android.waterplugin.commonui.z" to "onResume",
             "com.samsung.android.waterplugin.watchstatus.fragments.AboutWatchMainFragment" to "updateView",
             "com.samsung.android.companionapps.walkietalkie.controller.WalkieTalkieController" to "getPhoneNumber",
             "com.samsung.android.companionapps.walkietalkie.receiver.WKTKSimStateChangeReceiver" to "sendSimChangeMessage",
@@ -187,6 +189,24 @@ class WearableDeviceHookTest {
             ),
         )
         assertTrue(
+            WearableDeviceHook.shouldSpoofCallServiceDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionapps.callservice.utils.CallServiceUtils",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionapps.callservice.phoneaccount.CallServicePhoneAccountManager" to "isPreconditionSatisfied",
+                ),
+            ),
+        )
+        assertFalse(
+            WearableDeviceHook.shouldSpoofCallServiceDevice(
+                stackWithCallers(
+                    "com.samsung.android.companionapps.callservice.utils.CallServiceUtils",
+                    "isSamsungDevice",
+                    "com.samsung.android.companionapps.callservice.command.CallServiceCommandManager" to "makeCall",
+                ),
+            ),
+        )
+        assertTrue(
             WearableDeviceHook.shouldSpoofNotiBridgeDevice(
                 stackWithCallers(
                     "com.samsung.android.companionservice.notificationbridge.utils.CommonUtil",
@@ -217,6 +237,28 @@ class WearableDeviceHookTest {
     private object SampleKotlinObject {
         fun isSupportedPopOver(): Boolean = true
         fun isSupportedSemBlur(): Boolean = true
+    }
+
+    private interface SampleFloatingFeatureInterface {
+        fun b(key: String, defaultVal: Boolean): Boolean
+        fun c(key: String): Boolean
+        fun getString(key: String): String
+    }
+
+    private class SampleFloatingFeatureAdapter : SampleFloatingFeatureInterface {
+        override fun b(key: String, defaultVal: Boolean): Boolean = defaultVal
+        override fun c(key: String): Boolean = false
+        override fun getString(key: String): String = ""
+    }
+
+    @Test
+    fun resolveStubbableMethods_returnsNonSyntheticAdapterMethods() {
+        val names = WearableDeviceHook.resolveStubbableMethods(SampleFloatingFeatureAdapter::class.java)
+            .map { it.name }
+            .toSet()
+        assertTrue("b" in names)
+        assertTrue("c" in names)
+        assertTrue("getString" in names)
     }
 
     @Test

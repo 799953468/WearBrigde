@@ -381,23 +381,32 @@ internal object WatchCameraControllerHook {
             }
         }
 
-        // Redirect the non-Samsung "app_disable" callback (`sendMessage$lambda$0`) directly to the
-        // Samsung OneUI version sender callback (`sendMessage$lambda$1`), keeping `validateDevice()`
-        // false so `SemFloatingFeature` is never touched.
-        safely("hook CamCtrlEnableSender.sendMessage\$lambda\$0") {
-            val disableLambda = Reflect.findMatchingMethod(senderCls) {
-                it.name == "sendMessage\$lambda\$0" &&
-                    Modifier.isStatic(it.modifiers) &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes[0] == Context::class.java
-            } ?: return@safely
-            val enableLambda = Reflect.findMatchingMethod(senderCls) {
-                it.name == "sendMessage\$lambda\$1" &&
-                    Modifier.isStatic(it.modifiers) &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes[0] == Context::class.java
+        // Redirect the non-Samsung "app_disable" callback directly to the Samsung OneUI version
+        // sender callback, keeping `validateDevice()` false so `SemFloatingFeature` is never touched.
+        // Covers both watchuniteplugin (`$lambda$0` -> `$lambda$1`) and watch7plugin 2.2.15
+        // (`$lambda$3` -> `$lambda$7`) Kotlin lambda numbering.
+        safely("hook CamCtrlEnableSender OOBE lambda redirect") {
+            val candidatePairs = listOf(
+                "sendMessage\$lambda\$0" to "sendMessage\$lambda\$1",
+                "sendMessage\$lambda\$3" to "sendMessage\$lambda\$7",
+            )
+            val resolvedPair = candidatePairs.firstNotNullOfOrNull { (disableName, enableName) ->
+                val disable = Reflect.findMatchingMethod(senderCls) {
+                    it.name == disableName &&
+                        Modifier.isStatic(it.modifiers) &&
+                        it.parameterCount == 2 &&
+                        it.parameterTypes[0] == Context::class.java
+                }
+                val enable = Reflect.findMatchingMethod(senderCls) {
+                    it.name == enableName &&
+                        Modifier.isStatic(it.modifiers) &&
+                        it.parameterCount == 2 &&
+                        it.parameterTypes[0] == Context::class.java
+                }
+                if (disable != null && enable != null) disable to enable else null
             } ?: return@safely
 
+            val (disableLambda, enableLambda) = resolvedPair
             HookRuntime.hook(disableLambda).intercept { chain ->
                 if (!isEnabled()) return@intercept chain.proceed()
                 val ctx = chain.args.getOrNull(0) as? Context ?: return@intercept chain.proceed()
@@ -405,7 +414,8 @@ internal object WatchCameraControllerHook {
                 applySupportApiOneUiVersion(cl)
                 HookLog.i(
                     "camera controller: redirecting /camera_controller_oobe from app_disable " +
-                        "to OneUI ${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION_STR}",
+                        "to OneUI ${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION_STR} " +
+                        "(${enableLambda.declaringClass.simpleName}.${enableLambda.name})",
                 )
                 enableLambda.invoke(null, ctx, task)
                 null

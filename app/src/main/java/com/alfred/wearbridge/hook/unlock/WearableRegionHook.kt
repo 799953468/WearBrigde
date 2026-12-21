@@ -20,6 +20,10 @@ internal object WearableRegionHook {
         "com.samsung.android.waterplugin.watchface.compose.util.CommonUtils"
     private const val WATCHFACE_DEVICE_STATE =
         "com.samsung.android.waterplugin.watchface.compose.category.data.CommonDeviceState"
+    private const val WATCHFACE_LEGACY_UTILS =
+        "com.samsung.android.waterplugin.watchface.common.util.WatchfaceUtils"
+    private const val WATERPLUGIN_UI_UTILS =
+        "com.samsung.android.waterplugin.utils.UIUtils"
     private const val HEALTH_CONNECTIVITY_LAUNCH =
         "com.samsung.android.waterplugin.activity.inlinecue.setting.HealthConnectivityLaunch"
 
@@ -62,6 +66,31 @@ internal object WearableRegionHook {
             } ?: return@safely
             HookRuntime.hook(method).intercept { false }
             HookLog.i("wearable region: CommonDeviceState.isChinaModel -> false")
+        }
+
+        // Watch7 pre-Compose WatchfaceUtils.isChinaModelWatch() & UIUtils.isChinaModelWatch(Context, String).
+        safely("wearable region legacy watchface utils") {
+            val cls = Reflect.loadClassOrNull(WATCHFACE_LEGACY_UTILS, cl) ?: return@safely
+            val method = Reflect.findMatchingMethod(cls) {
+                it.name == "isChinaModelWatch" &&
+                    it.parameterCount == 0 &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            } ?: return@safely
+            HookRuntime.hook(method).intercept { false }
+            HookLog.i("wearable region: WatchfaceUtils.isChinaModelWatch -> false")
+        }
+
+        safely("wearable region ui utils watch model") {
+            val cls = Reflect.loadClassOrNull(WATERPLUGIN_UI_UTILS, cl) ?: return@safely
+            val method = Reflect.findMatchingMethod(cls) {
+                it.name == "isChinaModelWatch" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Context::class.java &&
+                    it.parameterTypes[1] == String::class.java &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            } ?: return@safely
+            HookRuntime.hook(method).intercept { false }
+            HookLog.i("wearable region: UIUtils.isChinaModelWatch -> false")
         }
 
         safely("wearable region watchapps store") {

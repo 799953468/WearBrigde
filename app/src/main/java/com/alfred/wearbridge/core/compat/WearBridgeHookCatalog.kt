@@ -377,6 +377,9 @@ object WearBridgeHookCatalog {
                     ResolutionStrategy.ExactSymbol(
                         ExactSymbolTarget(CAM_ENABLE_SENDER, "sendMessage\$lambda\$0", isStatic = true),
                     ),
+                    ResolutionStrategy.ExactSymbol(
+                        ExactSymbolTarget(CAM_ENABLE_SENDER, "sendMessage\$lambda\$3", isStatic = true),
+                    ),
                 ),
                 postValidators = listOf(
                     MemberValidator.StaticModifier(true),
@@ -409,6 +412,9 @@ object WearBridgeHookCatalog {
                     ),
                     ResolutionStrategy.ExactSymbol(
                         ExactSymbolTarget(CAM_ENABLE_SENDER, "sendMessage\$lambda\$1", isStatic = true),
+                    ),
+                    ResolutionStrategy.ExactSymbol(
+                        ExactSymbolTarget(CAM_ENABLE_SENDER, "sendMessage\$lambda\$7", isStatic = true),
                     ),
                 ),
                 postValidators = listOf(

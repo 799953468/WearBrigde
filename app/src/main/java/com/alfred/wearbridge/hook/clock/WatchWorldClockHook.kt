@@ -183,13 +183,14 @@ internal object WatchWorldClockHook {
         }
 
         for (method in Reflect.findMethods(companionCls, "getClockData")) {
+            val returnType = method.returnType
             safely("hook WCDataHelper.getClockData") {
                 HookRuntime.hook(method).intercept { chain ->
                     if (!isEnabled) return@intercept chain.proceed()
                     val context = chain.args.getOrNull(0) as? Context ?: return@intercept chain.proceed()
                     val timestamp = (chain.args.getOrNull(1) as? Long) ?: System.currentTimeMillis()
                     val cities = queryDeskClockWorldClocks(context) ?: latestSnapshot.get().orEmpty()
-                    val built = buildClockSyncData(cl, cities, timestamp)
+                    val built = buildWorldClockReturnValue(cl, returnType, cities, timestamp)
                     if (built != null) {
                         HookLog.i("WCDataHelper.getClockData bridged ${cities.size} world clock cities")
                         built
@@ -274,31 +275,46 @@ internal object WatchWorldClockHook {
         return list
     }
 
-    private fun buildClockSyncData(
+    /**
+     * Builds the return object expected by `WCDataHelper.Companion.getClockData(Context, long)`:
+     * - Watch7 plugin (`2.2.15.x`): returns `ArrayList<CitySyncItem>` directly (`ClockSyncData` absent).
+     * - WatchUnite plugin: returns `ClockSyncData(ArrayList<CitySyncItem>, String sseCityJson)`.
+     */
+    internal fun buildWorldClockReturnValue(
         cl: ClassLoader,
+        returnType: Class<*>,
         cities: List<BridgeWorldClockCity>,
         timestampMs: Long,
+        citySyncItemClassName: String = CITY_SYNC_ITEM_CLASS,
+        clockSyncDataClassName: String = CLOCK_SYNC_DATA_CLASS,
     ): Any? = try {
-        val itemCls = Reflect.loadClass(CITY_SYNC_ITEM_CLASS, cl)
+        val itemCls = Reflect.loadClass(citySyncItemClassName, cl)
         val itemCtor = Reflect.findConstructorExact(
             itemCls,
             Int::class.javaPrimitiveType!!,
             Long::class.javaPrimitiveType!!,
-        )
-        val syncDataCls = Reflect.loadClass(CLOCK_SYNC_DATA_CLASS, cl)
-        val syncDataCtor = Reflect.findConstructorExact(
-            syncDataCls,
-            ArrayList::class.java,
-            String::class.java,
         )
         val payload = WorldClockCodec.toSamsungPayload(cities, timestampMs)
         val syncItems = ArrayList<Any>(payload.items.size)
         for (item in payload.items) {
             syncItems.add(itemCtor.newInstance(item.cityUniqueId, item.timestamp))
         }
-        syncDataCtor.newInstance(syncItems, payload.sseCityJson)
+        if (List::class.java.isAssignableFrom(returnType)) {
+            syncItems
+        } else {
+            val syncDataCls = Reflect.loadClass(clockSyncDataClassName, cl)
+            val syncDataCtor = Reflect.findConstructorExact(
+                syncDataCls,
+                ArrayList::class.java,
+                String::class.java,
+            )
+            syncDataCtor.newInstance(syncItems, payload.sseCityJson)
+        }
     } catch (t: Throwable) {
-        HookLog.e("buildClockSyncData failed (cities=${cities.size})", t)
+        HookLog.e(
+            "buildWorldClockReturnValue failed (cities=${cities.size}, returnType=${returnType.name})",
+            t,
+        )
         null
     }
 

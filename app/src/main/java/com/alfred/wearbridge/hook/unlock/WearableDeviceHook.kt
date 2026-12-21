@@ -15,6 +15,7 @@ import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
@@ -28,8 +29,10 @@ import java.lang.reflect.Modifier
 internal object WearableDeviceHook {
     private const val SHARED_UTILS = "com.samsung.android.plugin.sharedlib.utils.SharedCommonUtils"
     private const val DEVICE_BAR_UTIL = "com.samsung.android.waterplugin.dashboard.devicebar.Util"
-    private const val CALL_SERVICE_UTILS =
-        "com.samsung.android.companionapps.callservice.util.CallServiceUtils"
+    private val CALL_SERVICE_UTILS_CLASSES = setOf(
+        "com.samsung.android.companionapps.callservice.util.CallServiceUtils",
+        "com.samsung.android.companionapps.callservice.utils.CallServiceUtils",
+    )
     private const val CALL_SERVICE_PHONE_ACCOUNT_MANAGER =
         "com.samsung.android.companionapps.callservice.phoneaccount.CallServicePhoneAccountManager"
     private const val NOTI_BRIDGE_COMMON_UTIL =
@@ -85,6 +88,7 @@ internal object WearableDeviceHook {
         // Android 16+ SemBlurInfo.Builder crashes & broken watch rename button.
         "com.samsung.android.waterplugin.quickpanel.util.QuickPanelUIUtils",
         "com.samsung.android.waterplugin.commonui.i",
+        "com.samsung.android.waterplugin.commonui.c",
         "com.samsung.android.waterplugin.watchstatus.fragments.AboutWatchMainFragment",
         // WalkieTalkie unguarded SemSystemProperties / SemImsManager crashes.
         "com.samsung.android.companionapps.walkietalkie.controller.WalkieTalkieController",
@@ -209,13 +213,56 @@ internal object WearableDeviceHook {
         ) {
             return true
         }
+        // Watch7/WatchUnite R8-obfuscated RenameDialogFragment subclasses in waterplugin.commonui
+        // invoke SemBlurInfo.Builder directly inside onResume() on API > 35.
+        if (outerClass.startsWith("com.samsung.android.waterplugin.commonui.") &&
+            methodName == "onResume"
+        ) {
+            return true
+        }
         return false
     }
 
     internal fun shouldSpoofCallServiceDevice(stackTrace: Array<StackTraceElement>): Boolean {
-        val caller = findImmediateSamsungCaller(stackTrace, CALL_SERVICE_UTILS, "isSamsungDevice")
-            ?: return false
+        val caller = stackTrace.firstOrNull { frame ->
+            frame.className.startsWith("com.samsung.") &&
+                !(frame.className in CALL_SERVICE_UTILS_CLASSES && frame.methodName == "isSamsungDevice")
+        } ?: return false
         return caller.className.substringBefore('$') == CALL_SERVICE_PHONE_ACCOUNT_MANAGER
+    }
+
+    /**
+     * Resolves stubbable methods on an SDL adapter class. Falls back to resolving declared
+     * interface methods individually when `cls.declaredMethods` throws `NoClassDefFoundError`
+     * (e.g., Watch6/Watch7 `sdllibrary.floatingfeature.a` exposes `d(): CscFeature` referencing
+     * the Samsung-framework-only `com.sec.android.app.CscFeature`).
+     */
+    internal fun resolveStubbableMethods(cls: Class<*>): List<Method> {
+        val direct = try {
+            cls.declaredMethods.filter { !it.isSynthetic }
+        } catch (_: Throwable) {
+            null
+        }
+        if (direct != null) return direct
+
+        val resolved = LinkedHashMap<String, Method>()
+        for (iface in cls.interfaces) {
+            val ifaceMethods = try {
+                iface.declaredMethods
+            } catch (_: Throwable) {
+                continue
+            }
+            for (ifaceMethod in ifaceMethods) {
+                if (ifaceMethod.isSynthetic) continue
+                val concrete = runOrNull {
+                    cls.getDeclaredMethod(ifaceMethod.name, *ifaceMethod.parameterTypes)
+                } ?: continue
+                if (concrete.isSynthetic) continue
+                val key = "${concrete.name}(${concrete.parameterTypes.joinToString(",") { it.name }})"
+                resolved.putIfAbsent(key, concrete)
+            }
+        }
+        return resolved.values.toList()
     }
 
     internal fun shouldSpoofNotiBridgeDevice(stackTrace: Array<StackTraceElement>): Boolean {
@@ -542,8 +589,8 @@ internal object WearableDeviceHook {
                         "com.samsung.android.app.watchmanager.plugin.sdllibrary.floatingfeature.$suffix",
                         cl,
                     ) ?: return@runOrNull
-                    for (method in cls.declaredMethods) {
-                        if (method.isSynthetic) continue
+                    var classStubbed = 0
+                    for (method in resolveStubbableMethods(cls)) {
                         val params = method.parameterTypes
                         when {
                             Reflect.isBooleanType(method.returnType) &&
@@ -553,16 +600,21 @@ internal object WearableDeviceHook {
                                 HookRuntime.hook(method).intercept { chain ->
                                     (chain.args.getOrNull(1) as? Boolean) ?: false
                                 }
+                                classStubbed++
                             }
                             Reflect.isBooleanType(method.returnType) -> {
                                 HookRuntime.hook(method).intercept { false }
+                                classStubbed++
                             }
                             method.returnType == String::class.java -> {
                                 HookRuntime.hook(method).intercept { "" }
+                                classStubbed++
                             }
                         }
                     }
-                    stubbed++
+                    if (classStubbed > 0) {
+                        stubbed++
+                    }
                 }
             }
             if (stubbed > 0) {
@@ -804,20 +856,26 @@ internal object WearableDeviceHook {
         // Unlock 3: Call Service multi-SIM / PhoneAccount info sync to watch (pure AOSP TelecomManager).
         // Scoped to CallServicePhoneAccountManager so CallServiceCommandManager/AudioManager stay on AOSP paths.
         safely("wearable unlock callservice phoneaccount") {
-            val cls = Reflect.loadClassOrNull(CALL_SERVICE_UTILS, cl) ?: return@safely
-            val method = Reflect.findMatchingMethod(cls) {
-                it.name == "isSamsungDevice" &&
-                    it.parameterCount == 0 &&
-                    Reflect.isBooleanType(it.returnType)
-            } ?: return@safely
-            HookRuntime.hook(method).intercept { chain ->
-                if (shouldSpoofCallServiceDevice(Throwable().stackTrace)) {
-                    true
-                } else {
-                    chain.proceed()
+            var hooked = false
+            for (clsName in CALL_SERVICE_UTILS_CLASSES) {
+                val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
+                val method = Reflect.findMatchingMethod(cls) {
+                    it.name == "isSamsungDevice" &&
+                        it.parameterCount == 0 &&
+                        Reflect.isBooleanType(it.returnType)
+                } ?: continue
+                HookRuntime.hook(method).intercept { chain ->
+                    if (shouldSpoofCallServiceDevice(Throwable().stackTrace)) {
+                        true
+                    } else {
+                        chain.proceed()
+                    }
                 }
+                hooked = true
             }
-            HookLog.i("wearable unlock: CallServicePhoneAccountManager multi-SIM sync enabled")
+            if (hooked) {
+                HookLog.i("wearable unlock: CallServicePhoneAccountManager multi-SIM sync enabled")
+            }
         }
 
         // Unlock 4: Watch Apps list filter (scoped to WatchAppsUtils so PhoneStatus skips SemDesktopModeManager).
