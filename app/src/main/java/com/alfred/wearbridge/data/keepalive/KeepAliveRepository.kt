@@ -300,7 +300,8 @@ class KeepAliveRepository(
             PackageNames.PLUGIN -> "Galaxy Watch 插件"
             PackageNames.PLUGIN_WATCH7 -> "Galaxy Watch7 插件"
             PackageNames.PLUGIN_WATCH6 -> "Galaxy Watch6 插件"
-            PackageNames.WATER_PLUGIN -> "Galaxy Watch 插件 (Watch4~5/FE)"
+            PackageNames.HEART_PLUGIN -> "Galaxy Watch5 插件"
+            PackageNames.WATER_PLUGIN -> "Galaxy Watch 插件 (Watch4/FE)"
             else -> "Galaxy Watch 插件"
         }
 

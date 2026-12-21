@@ -21,8 +21,21 @@ object PackageNames {
      * [PLUGIN_PACKAGES]-gated hooks accept it automatically.
      */
     const val PLUGIN_WATCH6 = "com.samsung.wearable.watch6plugin"
+
+    /**
+     * Per-model plugin generation shipped with Galaxy Watch5 / Watch5 Pro (`WearOS_heartRelease`).
+     * Shares the same internal `waterplugin`/`companionservice`/`companionapps` codebase as
+     * [PLUGIN], so every [PLUGIN_PACKAGES]-gated hook and DexKit catalog unit applies directly.
+     */
+    const val HEART_PLUGIN = "com.samsung.android.heartplugin"
     const val WATER_PLUGIN = "com.samsung.android.waterplugin"
-    val PLUGIN_PACKAGES: List<String> = listOf(PLUGIN, PLUGIN_WATCH7, PLUGIN_WATCH6, WATER_PLUGIN)
+    val PLUGIN_PACKAGES: List<String> = listOf(
+        PLUGIN,
+        PLUGIN_WATCH7,
+        PLUGIN_WATCH6,
+        HEART_PLUGIN,
+        WATER_PLUGIN,
+    )
     fun isWatchPlugin(packageName: String): Boolean = packageName in PLUGIN_PACKAGES
     const val WEARABLE = "com.samsung.android.app.watchmanager"
     const val SAMSUNG_ACCESSORY = "com.samsung.accessory"
@@ -52,6 +65,7 @@ object PackageNames {
         PLUGIN,
         PLUGIN_WATCH7,
         PLUGIN_WATCH6,
+        HEART_PLUGIN,
         WATER_PLUGIN,
         SPAY_GEAR,
         SHM,

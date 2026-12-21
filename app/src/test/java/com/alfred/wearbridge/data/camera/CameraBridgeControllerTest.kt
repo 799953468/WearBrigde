@@ -155,6 +155,10 @@ class CameraBridgeControllerTest {
             CameraBridgeController.resolveTargetPluginPackage(PackageNames.PLUGIN_WATCH6),
         )
         assertEquals(
+            PackageNames.HEART_PLUGIN,
+            CameraBridgeController.resolveTargetPluginPackage(PackageNames.HEART_PLUGIN),
+        )
+        assertEquals(
             PackageNames.WATER_PLUGIN,
             CameraBridgeController.resolveTargetPluginPackage(PackageNames.WATER_PLUGIN),
         )

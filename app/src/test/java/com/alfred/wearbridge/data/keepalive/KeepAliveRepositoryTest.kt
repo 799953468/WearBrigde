@@ -46,9 +46,10 @@ class KeepAliveRepositoryTest {
     }
 
     @Test
-    fun resolvesWatch6AndWaterPluginsAsCorePluginTargets() {
+    fun resolvesWatch6HeartAndWaterPluginsAsCorePluginTargets() {
         val installed = setOf(
             PackageNames.PLUGIN_WATCH6,
+            PackageNames.HEART_PLUGIN,
             PackageNames.WATER_PLUGIN,
         )
         val repo = KeepAliveRepository(
@@ -62,11 +63,13 @@ class KeepAliveRepositoryTest {
             listOf(
                 PackageNames.MODULE,
                 PackageNames.PLUGIN_WATCH6,
+                PackageNames.HEART_PLUGIN,
                 PackageNames.WATER_PLUGIN,
             ),
             targets.map { it.packageName },
         )
         assertTrue(targets.first { it.packageName == PackageNames.PLUGIN_WATCH6 }.isPlugin)
+        assertTrue(targets.first { it.packageName == PackageNames.HEART_PLUGIN }.isPlugin)
         assertTrue(targets.first { it.packageName == PackageNames.WATER_PLUGIN }.isPlugin)
     }
 

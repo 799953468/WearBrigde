@@ -37,11 +37,13 @@ class WearBridgeHookCatalogTest {
         val moduleUnitIds = HookOrchestrator.defaultManagedModules().map { it.unitId }.toSet()
         assertEquals(catalogUnitIds, moduleUnitIds)
 
-        // All 4 watch plugins (including Watch6) are covered by plugin units & display labels.
-        assertEquals(4, PackageNames.PLUGIN_PACKAGES.size)
-        assertEquals(10, PackageNames.ALL_HOOK_SCOPES.size)
+        // All 5 watch plugins (including Watch6 & Watch5 heartplugin) are covered by plugin units & display labels.
+        assertEquals(5, PackageNames.PLUGIN_PACKAGES.size)
+        assertEquals(11, PackageNames.ALL_HOOK_SCOPES.size)
         assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_GUARD_SUPPORT_API)!!.targetPackages)
         assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)!!.targetPackages)
+        assertTrue(PackageNames.HEART_PLUGIN in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_GUARD_SUPPORT_API)!!.targetPackages)
+        assertTrue(PackageNames.HEART_PLUGIN in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)!!.targetPackages)
         for (pkg in PackageNames.ALL_HOOK_SCOPES) {
             assertNotEquals("Missing TargetPackageLabels entry for $pkg", pkg, TargetPackageLabels.displayName(pkg))
         }

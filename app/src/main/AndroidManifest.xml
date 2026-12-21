@@ -13,6 +13,7 @@
         <package android:name="com.samsung.wearable.watchuniteplugin" />
         <package android:name="com.samsung.wearable.watch7plugin" />
         <package android:name="com.samsung.wearable.watch6plugin" />
+        <package android:name="com.samsung.android.heartplugin" />
         <package android:name="com.samsung.android.waterplugin" />
         <package android:name="com.samsung.android.app.watchmanager" />
         <package android:name="com.samsung.accessory" />
