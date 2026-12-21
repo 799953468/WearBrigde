@@ -76,6 +76,7 @@ fun WatchPluginToolkitSections(
     var showDpiDialog by remember { mutableStateOf(false) }
     var showPermDialog by remember { mutableStateOf(false) }
     var showGestureDialog by remember { mutableStateOf(false) }
+    var showBgSuppressDialog by remember { mutableStateOf(false) }
 
     val silentApkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -409,6 +410,187 @@ fun WatchPluginToolkitSections(
         }
 
         // =====================================================================
+        // Group 3: 省电与后台压制 (#10 Power Optimize)
+        // =====================================================================
+        Column {
+            SectionHeader(title = "省电与后台压制")
+            Spacer(Modifier.height(4.dp))
+            SurfaceCard {
+                ToolkitSubBlock(
+                    title = "耗电体检与一键省电",
+                    subtitle = "检测内存/唤醒大户，调优 Deep Doze 与进程冻结器（重启保留，随时还原）",
+                ) {
+                    ActionChip(
+                        text = "耗电体检",
+                        prominent = canSend,
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = { dispatch(WatchPluginCommand.POWER_OPTIMIZE, argsObj("action" to "audit")) },
+                    )
+                    ActionChip(
+                        text = "一键无痛省电",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "执行一键无痛省电？",
+                                summary = "关闭 Wi-Fi/BLE 常驻扫描与位置自动时区，启用 15 秒缓存进程冻结器，冻结 L1 遥测/画像并温和压制冗余跨设备后台（重启保留，可随时还原）。",
+                                confirmText = "立即生效",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "apply_safe"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "深度省电 + Doze",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "执行深度省电与 Doze 调优？",
+                                summary = "在无痛省电基础上：将夜间 Deep Doze 维护间隔从 28 分钟拉长至 1~3 小时，冻结 Bixby 语音套件并精简非核心系统白名单，可随时一键还原。",
+                                confirmText = "深度优化",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "apply_deep", "includeBixby" to true),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "仅调优 Doze/冻结器",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.POWER_OPTIMIZE,
+                                argsObj("action" to "tune_doze", "mode" to "optimize"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "还原 Doze/扫描",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.POWER_OPTIMIZE,
+                                argsObj("action" to "tune_doze", "mode" to "reset"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "一键全部还原",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "还原全部省电与后台改动？",
+                                summary = "将恢复所有分级精简包、解除预设与应用后台限制，并重置 Doze 参数、射频扫描与系统白名单。",
+                                confirmText = "全部还原",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "restore_all"),
+                            )
+                        },
+                    )
+                }
+
+                CardDivider()
+
+                ToolkitSubBlock(
+                    title = "后台压制与分级精简",
+                    subtitle = "通过 Standby Bucket + AppOps 限制后台与 WakeLock，核心健康/通知链路自动保护",
+                ) {
+                    ActionChip(
+                        text = "压制第三方后台",
+                        enabled = canSend,
+                        accentColor = colors.primary,
+                        onClick = {
+                            askConfirm(
+                                title = "批量压制非核心应用后台？",
+                                summary = "将第三方及非核心应用的待机分桶设为 restricted 并禁止后台唤醒与 WakeLock；自动跳过健康、SHM、闹钟、天气、支付与 WearBridge。",
+                                confirmText = "开始压制",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "suppress_third_party"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "指定包压制 / 解除",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { showBgSuppressDialog = true },
+                    )
+                    ActionChip(
+                        text = "冻 L1 遥测广告",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "冻结 L1 遥测与广告组件？",
+                                summary = "冻结 DiagMon、DQAgent、SelfDiagnostics、Runestone 行为画像及 Android 广告/联邦学习组件。",
+                                confirmText = "立即冻结",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "debloat_tier", "tier" to "l1", "mode" to "freeze"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "冻 Bixby 语音",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "冻结 Bixby 语音套件？",
+                                summary = "冻结 Bixby 主体、语音唤醒与智能语音服务并清除抬腕助手绑定，释放约 110 MB 内存。",
+                                confirmText = "立即冻结",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "debloat_tier", "tier" to "bixby", "mode" to "freeze"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "冻 L2 跨设备协同",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "冻结 L2 跨设备协同组件？",
+                                summary = "冻结非三星手机基本无用的 MCFDS、MDEC、SCloud、SmartThings、Buds 控制器与眼镜扩展，可随时一键恢复。",
+                                confirmText = "立即冻结",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "debloat_tier", "tier" to "l2", "mode" to "freeze"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "冻 SMT 语音合成",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            askConfirm(
+                                title = "冻结三星语音合成 (SMT)？",
+                                summary = "不使用手表朗读/语音播报时可冻结，可释放约 160 MB 常驻内存；需要时可一键恢复。",
+                                confirmText = "立即冻结",
+                                command = WatchPluginCommand.POWER_OPTIMIZE,
+                                args = argsObj("action" to "debloat_tier", "tier" to "tts", "mode" to "freeze"),
+                            )
+                        },
+                    )
+                    ActionChip(
+                        text = "恢复精简包",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = {
+                            dispatch(
+                                WatchPluginCommand.POWER_OPTIMIZE,
+                                argsObj("action" to "debloat_tier", "tier" to "all", "mode" to "restore"),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        // =====================================================================
         // Group 3: 手表模式直控与参数调优 (#7 Mode Control + #6 System Tweaks)
         // =====================================================================
         Column {
@@ -530,6 +712,12 @@ fun WatchPluginToolkitSections(
                         enabled = canSend,
                         accentColor = colors.inkSecondary,
                         onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "anim", "scale" to "1.0")) },
+                    )
+                    ActionChip(
+                        text = "息屏 15 秒",
+                        enabled = canSend,
+                        accentColor = colors.inkSecondary,
+                        onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 15_000)) },
                     )
                     ActionChip(
                         text = "息屏 2 分钟",
@@ -752,6 +940,16 @@ fun WatchPluginToolkitSections(
         onSetGestureApp = { comp ->
             showGestureDialog = false
             dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "gesture", "launchApp" to comp))
+        },
+    )
+
+    // Dialog: Single-Package Background Suppression
+    CustomBgSuppressDialog(
+        show = showBgSuppressDialog,
+        onDismiss = { showBgSuppressDialog = false },
+        onExecute = { action, pkg ->
+            showBgSuppressDialog = false
+            dispatch(WatchPluginCommand.POWER_OPTIMIZE, argsObj("action" to action, "pkg" to pkg))
         },
     )
 }
@@ -1039,6 +1237,53 @@ private fun CustomGestureDialog(
                     onClick = { onSetGestureApp(component.trim()) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            TextButton(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomBgSuppressDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onExecute: (action: String, pkg: String) -> Unit,
+) {
+    var pkg by remember(show) { mutableStateOf("") }
+    val valid = pkg.trim().contains('.')
+    WindowDialog(
+        show = show,
+        title = "手表应用后台压制 / 解除",
+        summary = "压制后台会将应用设为 restricted 分桶并禁止后台运行与 WakeLock（不影响前台手动打开，核心系统组件自动拦截）。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToolkitInputField(
+                value = pkg,
+                onValueChange = { pkg = it },
+                placeholder = "例如 com.tencent.watchwechat",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "压制后台",
+                    enabled = valid,
+                    onClick = { onExecute("suppress_bg", pkg.trim()) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "解除限制",
+                    enabled = valid,
+                    onClick = { onExecute("release_bg", pkg.trim()) },
+                    modifier = Modifier.weight(1f),
                 )
             }
             TextButton(

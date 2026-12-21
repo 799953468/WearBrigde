@@ -158,5 +158,6 @@ class WatchLinkProtocolTest {
         for (cmd in WatchPluginCommand.entries) {
             assertEquals(cmd, WatchPluginCommand.fromWire(cmd.wire))
         }
+        assertEquals(WatchPluginCommand.POWER_OPTIMIZE, WatchPluginCommand.fromWire("POWER_OPTIMIZE"))
     }
 }

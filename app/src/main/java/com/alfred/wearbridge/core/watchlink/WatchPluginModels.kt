@@ -61,6 +61,11 @@ enum class WatchPluginCommand(
         title = "运行时地区伪装",
         description = "仅在内存中原地替换 ro.csc 销售代码与国家码，不改 EFS、重启自动复原",
     ),
+    POWER_OPTIMIZE(
+        wire = "POWER_OPTIMIZE",
+        title = "省电与后台压制",
+        description = "耗电体检、Deep Doze 与冻结器调优、单包与批量后台压制及分级精简",
+    ),
     ;
 
     companion object {
