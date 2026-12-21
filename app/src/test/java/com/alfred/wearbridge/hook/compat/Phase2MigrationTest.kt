@@ -464,6 +464,19 @@ class Phase2MigrationTest {
                 paramTypes = listOf("android.content.Context"),
                 strings = setOf("countryCd"),
             ),
+            MockMethod(
+                owner = "zz.cm",
+                name = "dispatch",
+                descriptor = "(Lcom/samsung/android/shealthmonitor/util/CommonConstants\$ACTION_TYPE;Ljava/lang/Object;)V",
+                isStatic = false,
+                returnDesc = "V",
+                paramCount = 2,
+                paramTypes = listOf(
+                    "$shmPkg.util.CommonConstants\$ACTION_TYPE",
+                    "java.lang.Object",
+                ),
+                callers = setOf("$shmPkg.ui.activity.MainActivity#onCreate"),
+            ),
             MockMethod("com.samsung.android.sdk.SsdkVendorCheck", "isSamsungDevice", "()Z", true, "Z", 0),
             MockMethod("$shmPkg.ui.activity.MainActivity", "onCreate", "(Landroid/os/Bundle;)V", false, "V", 1),
             MockMethod(
@@ -506,6 +519,7 @@ class Phase2MigrationTest {
         assertEquals(StaticUnitStatus.AVAILABLE, core.status)
         assertEquals(PointResolveStatus.MISSING_OPTIONAL, core.points.getValue("ecg_tnc").status)
         assertEquals("zz.r", core.points.getValue("root_check").members.single().owner)
+        assertEquals("zz.cm", core.points.getValue("control_manager_action").members.single().owner)
 
         val ageGate = manifest.units.getValue(WearBridgeHookCatalog.UNIT_SHM_AGE_GATE)
         assertEquals(StaticUnitStatus.AVAILABLE, ageGate.status)
@@ -514,6 +528,305 @@ class Phase2MigrationTest {
         val syncRetry = manifest.units.getValue(WearBridgeHookCatalog.UNIT_SHM_SYNC_RETRY)
         assertEquals(StaticUnitStatus.AVAILABLE, syncRetry.status)
         assertEquals("rr.s", syncRetry.points.getValue("sync_all").members.single().owner)
+    }
+
+    @Test
+    fun shmRegion_resolves154And152WithoutSingleLetterCollisions() {
+        val shmPkg = PackageNames.SHM
+        val utilO = "$shmPkg.util.o"
+        val classes = listOf(
+            MockClass("$shmPkg.home.ui.activity.SHealthMonitorMainActivity"),
+            MockClass("$shmPkg.bp.ui.activity.SHealthMonitorDeepLinkActivity"),
+        )
+
+        // SHM 1.5.4.004 layout including real decoy util.o.o() region-group method and shifted symbols.
+        val methods154 = listOf(
+            MockMethod(
+                owner = utilO,
+                name = "J",
+                descriptor = "()Lcom/samsung/android/shealthmonitor/util/CommonConstants\$SupportedType;",
+                isStatic = true,
+                returnDesc = "Lcom/samsung/android/shealthmonitor/util/CommonConstants\$SupportedType;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                returnEnumConstants = setOf("ALL_SUPPORT", "ALL_NOT_SUPPORT"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "E",
+                descriptor = "()Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("shealth_monitor_base_app_setup_saved_sim_country"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "B",
+                descriptor = "(Landroid/content/Context;)Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+                invokes = setOf("android.telephony.TelephonyManager#getNetworkCountryIso"),
+            ),
+            // Decoy o() in 1.5.4 (region-group mapper with same ()Ljava/lang/String; descriptor as 1.5.2 CSC!)
+            MockMethod(
+                owner = utilO,
+                name = "o",
+                descriptor = "()Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("EU", "SGE", "SELA"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "p",
+                descriptor = "()Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("android.os.SemSystemProperties", "ro.csc.countryiso_code"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "n0",
+                descriptor = "(Landroid/content/Context;)V",
+                isStatic = true,
+                returnDesc = "V",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "c0",
+                descriptor = "(I)Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 1,
+                paramTypes = listOf("int"),
+                invokes = setOf("$shmPkg.data.DateOfBirth#isPastThanOrEqual"),
+            ),
+            MockMethod(
+                owner = "io.reactivex.internal.operators.observable.b",
+                name = "k",
+                descriptor = "(Landroid/content/Context;)Ljava/util/Map;",
+                isStatic = true,
+                returnDesc = "Ljava/util/Map;",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+                strings = setOf("countryCd", "lang"),
+            ),
+            MockMethod(
+                owner = "ra.b",
+                name = "g",
+                descriptor = "(Lcom/samsung/android/shealthmonitor/util/CommonConstants\$ACTION_TYPE;Ljava/lang/Object;)V",
+                isStatic = false,
+                returnDesc = "V",
+                paramCount = 2,
+                paramTypes = listOf("$shmPkg.util.CommonConstants\$ACTION_TYPE", "java.lang.Object"),
+                callers = setOf("$shmPkg.ui.activity.MainActivity#onCreate"),
+            ),
+            MockMethod("com.samsung.android.sdk.SsdkVendorCheck", "isSamsungDevice", "()Z", true, "Z", 0),
+            MockMethod("$shmPkg.ui.activity.MainActivity", "onCreate", "(Landroid/os/Bundle;)V", false, "V", 1),
+            MockMethod(
+                owner = "ol.a",
+                name = "k",
+                descriptor = "()Z",
+                isStatic = false,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("AES/GCM/NoPadding", "test-keys", "/system/xbin/which"),
+            ),
+            MockMethod(
+                owner = "gb.f",
+                name = "e",
+                descriptor = "()Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("shealth_monitor_ecg_on_boarding_complete"),
+            ),
+            MockMethod(
+                owner = "ud.a",
+                name = "c",
+                descriptor = "()Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("S HealthMonitor - HomeWearableHelper", "syncAll()"),
+            ),
+        )
+
+        val m154 = runScan(shmPkg, "1.5.4.004", 1504004L, InMemoryDexSession(classes, methods154))
+        val core154 = m154.units.getValue(WearBridgeHookCatalog.UNIT_SHM_CORE)
+        assertEquals(StaticUnitStatus.AVAILABLE, core154.status)
+        assertEquals("J", core154.points.getValue("supported_type_method").members.single().name)
+        assertEquals("E", core154.points.getValue("saved_country").members.single().name)
+        assertEquals("B", core154.points.getValue("direct_sim_country").members.single().name)
+        assertEquals("p", core154.points.getValue("direct_csc_country").members.single().name)
+        assertEquals("n0", core154.points.getValue("cancel_notification").members.single().name)
+        assertEquals(
+            "io.reactivex.internal.operators.observable.b",
+            core154.points.getValue("contact_us_map").members.single().owner,
+        )
+        assertEquals("ra.b", core154.points.getValue("control_manager_action").members.single().owner)
+        assertEquals("ol.a", core154.points.getValue("root_check").members.single().owner)
+        assertEquals("gb.f", core154.points.getValue("ecg_onboarding").members.single().owner)
+        assertEquals(
+            "c0",
+            m154.units.getValue(WearBridgeHookCatalog.UNIT_SHM_AGE_GATE)
+                .points.getValue("age_gate_method").members.single().name,
+        )
+        assertEquals(
+            "ud.a",
+            m154.units.getValue(WearBridgeHookCatalog.UNIT_SHM_SYNC_RETRY)
+                .points.getValue("sync_all").members.single().owner,
+        )
+
+        // SHM 1.5.2.002 layout must continue resolving identically without regression.
+        val methods152 = listOf(
+            MockMethod(
+                owner = utilO,
+                name = "I",
+                descriptor = "()Lcom/samsung/android/shealthmonitor/util/CommonConstants\$SupportedType;",
+                isStatic = true,
+                returnDesc = "Lcom/samsung/android/shealthmonitor/util/CommonConstants\$SupportedType;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                returnEnumConstants = setOf("ALL_SUPPORT", "ALL_NOT_SUPPORT"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "D",
+                descriptor = "()Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("shealth_monitor_base_app_setup_saved_sim_country"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "A",
+                descriptor = "(Landroid/content/Context;)Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+                invokes = setOf("android.telephony.TelephonyManager#getNetworkCountryIso"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "o",
+                descriptor = "()Ljava/lang/String;",
+                isStatic = true,
+                returnDesc = "Ljava/lang/String;",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("ro.csc.countryiso_code"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "h0",
+                descriptor = "(Landroid/content/Context;)V",
+                isStatic = true,
+                returnDesc = "V",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+            ),
+            MockMethod(
+                owner = utilO,
+                name = "X",
+                descriptor = "(I)Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 1,
+                paramTypes = listOf("int"),
+                invokes = setOf("$shmPkg.data.DateOfBirth#isPastThanOrEqual"),
+            ),
+            MockMethod(
+                owner = "s7.e",
+                name = "C",
+                descriptor = "(Landroid/content/Context;)Ljava/util/Map;",
+                isStatic = true,
+                returnDesc = "Ljava/util/Map;",
+                paramCount = 1,
+                paramTypes = listOf("android.content.Context"),
+                strings = setOf("countryCd"),
+            ),
+            MockMethod(
+                owner = "qa.b",
+                name = "t0",
+                descriptor = "(Lcom/samsung/android/shealthmonitor/util/CommonConstants\$ACTION_TYPE;Ljava/lang/Object;)V",
+                isStatic = false,
+                returnDesc = "V",
+                paramCount = 2,
+                paramTypes = listOf("$shmPkg.util.CommonConstants\$ACTION_TYPE", "java.lang.Object"),
+                callers = setOf("$shmPkg.ui.activity.MainActivity#onCreate"),
+            ),
+            MockMethod("com.samsung.android.sdk.SsdkVendorCheck", "isSamsungDevice", "()Z", true, "Z", 0),
+            MockMethod("$shmPkg.ui.activity.MainActivity", "onCreate", "(Landroid/os/Bundle;)V", false, "V", 1),
+            MockMethod(
+                owner = "ll.a",
+                name = "j",
+                descriptor = "()Z",
+                isStatic = false,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("AES/GCM/NoPadding", "test-keys", "/system/xbin/which"),
+            ),
+            MockMethod(
+                owner = "fb.f",
+                name = "e",
+                descriptor = "()Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("shealth_monitor_ecg_on_boarding_complete"),
+            ),
+            MockMethod(
+                owner = "td.a",
+                name = "c",
+                descriptor = "()Z",
+                isStatic = true,
+                returnDesc = "Z",
+                paramCount = 0,
+                paramTypes = emptyList(),
+                strings = setOf("S HealthMonitor - HomeWearableHelper", "syncAll()"),
+            ),
+        )
+
+        val m152 = runScan(shmPkg, "1.5.2.002", 1502002L, InMemoryDexSession(classes, methods152))
+        val core152 = m152.units.getValue(WearBridgeHookCatalog.UNIT_SHM_CORE)
+        assertEquals(StaticUnitStatus.AVAILABLE, core152.status)
+        assertEquals("D", core152.points.getValue("saved_country").members.single().name)
+        assertEquals("A", core152.points.getValue("direct_sim_country").members.single().name)
+        assertEquals("o", core152.points.getValue("direct_csc_country").members.single().name)
+        assertEquals("h0", core152.points.getValue("cancel_notification").members.single().name)
+        assertEquals("s7.e", core152.points.getValue("contact_us_map").members.single().owner)
+        assertEquals("qa.b", core152.points.getValue("control_manager_action").members.single().owner)
+        assertEquals("ll.a", core152.points.getValue("root_check").members.single().owner)
+        assertEquals("fb.f", core152.points.getValue("ecg_onboarding").members.single().owner)
+        assertEquals(
+            "X",
+            m152.units.getValue(WearBridgeHookCatalog.UNIT_SHM_AGE_GATE)
+                .points.getValue("age_gate_method").members.single().name,
+        )
+        assertEquals(
+            "td.a",
+            m152.units.getValue(WearBridgeHookCatalog.UNIT_SHM_SYNC_RETRY)
+                .points.getValue("sync_all").members.single().owner,
+        )
     }
 
     @Test

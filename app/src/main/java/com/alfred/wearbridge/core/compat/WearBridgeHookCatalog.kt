@@ -755,11 +755,23 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = true,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        anchorRef = "supported_type_method",
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "java.lang.String",
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("shealth_monitor_base_app_setup_saved_sim_country"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "E", "()Ljava/lang/String;", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "D", "()Ljava/lang/String;", isStatic = true),
                             ),
                             VersionProfileEntry(
@@ -779,8 +791,13 @@ object WearBridgeHookCatalog {
                         modifierConstraint = ModifierConstraint.STATIC_ONLY,
                         returnType = "java.lang.String",
                         paramTypes = emptyList(),
-                        methodNameCandidates = listOf("D", "h", "getSavedSimNetworkCountry"),
+                        methodNameCandidates = listOf("E", "D", "h", "getSavedSimNetworkCountry"),
                     ),
+                ),
+                postValidators = listOf(
+                    MemberValidator.StaticModifier(true),
+                    MemberValidator.ParamCount(exact = 0),
+                    MemberValidator.ReturnTypeIs("Ljava/lang/String;"),
                 ),
             ),
             HookPointSpec(
@@ -791,11 +808,28 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = true,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        anchorRef = "supported_type_method",
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "java.lang.String",
+                        paramTypes = listOf("android.content.Context"),
+                        invokedMethods = listOf("android.telephony.TelephonyManager#getNetworkCountryIso"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget(
+                                    "$SHM_UTIL_PKG.o",
+                                    "B",
+                                    "(Landroid/content/Context;)Ljava/lang/String;",
+                                    isStatic = true,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget(
                                     "$SHM_UTIL_PKG.o",
                                     "A",
@@ -842,11 +876,23 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = true,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        anchorRef = "supported_type_method",
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "java.lang.String",
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("ro.csc.countryiso_code"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "p", "()Ljava/lang/String;", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "o", "()Ljava/lang/String;", isStatic = true),
                             ),
                             VersionProfileEntry(
@@ -883,7 +929,7 @@ object WearBridgeHookCatalog {
                         modifierConstraint = ModifierConstraint.STATIC_ONLY,
                         returnType = "void",
                         paramTypes = listOf("android.content.Context"),
-                        methodNameCandidates = listOf("h0", "cancelNotification"),
+                        methodNameCandidates = listOf("n0", "h0", "cancelNotification"),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
                         anchorRef = "supported_type_method",
@@ -901,24 +947,75 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = false,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
-                    ResolutionStrategy.VersionProfiledMap(
-                        profiles = listOf(
-                            VersionProfileEntry(
-                                packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
-                                target = ExactSymbolTarget("s7.e", "C", isStatic = true),
-                            ),
-                        ),
-                    ),
                     ResolutionStrategy.DexStructuralSignature(
                         modifierConstraint = ModifierConstraint.STATIC_ONLY,
                         paramTypes = listOf("android.content.Context"),
                         usingStrings = listOf("countryCd"),
                     ),
+                    ResolutionStrategy.VersionProfiledMap(
+                        profiles = listOf(
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("io.reactivex.internal.operators.observable.b", "k", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
+                                target = ExactSymbolTarget("s7.e", "C", isStatic = true),
+                            ),
+                        ),
+                    ),
                 ),
                 postValidators = listOf(
                     MemberValidator.StaticModifier(true),
                     MemberValidator.ParamCount(exact = 1),
+                ),
+            ),
+            HookPointSpec(
+                pointId = "control_manager_action",
+                kind = MemberKind.METHOD,
+                role = PointRole.REFLECT_CALL,
+                importance = PointImportance.OPTIONAL_CAPABILITY,
+                allowInProcessFallback = true,
+                cardinality = MatchCardinality.EXACT_ONE,
+                strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        paramTypes = listOf(
+                            "$SHM_UTIL_PKG.CommonConstants\$ACTION_TYPE",
+                            "java.lang.Object",
+                        ),
+                        callerMethods = listOf("$SHM_PKG.ui.activity.MainActivity#onCreate"),
+                    ),
+                    ResolutionStrategy.VersionProfiledMap(
+                        profiles = listOf(
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget(
+                                    "ra.b",
+                                    "g",
+                                    "(Lcom/samsung/android/shealthmonitor/util/CommonConstants\$ACTION_TYPE;Ljava/lang/Object;)V",
+                                    isStatic = false,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
+                                target = ExactSymbolTarget(
+                                    "qa.b",
+                                    "t0",
+                                    "(Lcom/samsung/android/shealthmonitor/util/CommonConstants\$ACTION_TYPE;Ljava/lang/Object;)V",
+                                    isStatic = false,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                postValidators = listOf(
+                    MemberValidator.StaticModifier(false),
+                    MemberValidator.ParamCount(exact = 2),
                 ),
             ),
             HookPointSpec(
@@ -987,7 +1084,12 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("ol.a", "k", "()Z", isStatic = false),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget("ll.a", "j", "()Z", isStatic = false),
                             ),
                             VersionProfileEntry(
@@ -1017,22 +1119,33 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = false,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "boolean",
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("shealth_monitor_ecg_on_boarding_complete"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
-                                target = ExactSymbolTarget("fb.f", "e", "()Z"),
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("gb.f", "e", "()Z", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
+                                target = ExactSymbolTarget("fb.f", "e", "()Z", isStatic = true),
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
                                 versionNamePrefix = "1.4.",
-                                target = ExactSymbolTarget("v8.d", "e", "()Z"),
+                                target = ExactSymbolTarget("v8.d", "e", "()Z", isStatic = true),
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
                                 versionNamePrefix = "1.3.",
-                                target = ExactSymbolTarget("v8.d", "e", "()Z"),
+                                target = ExactSymbolTarget("v8.d", "e", "()Z", isStatic = true),
                             ),
                         ),
                     ),
@@ -1110,11 +1223,23 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = true,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        anchorRef = "supported_type_anchor",
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "boolean",
+                        paramTypes = listOf("int"),
+                        invokedMethods = listOf("$SHM_PKG.data.DateOfBirth#isPastThanOrEqual"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "c0", "(I)Z", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget("$SHM_UTIL_PKG.o", "X", "(I)Z", isStatic = true),
                             ),
                         ),
@@ -1124,7 +1249,7 @@ object WearBridgeHookCatalog {
                         modifierConstraint = ModifierConstraint.STATIC_ONLY,
                         returnType = "boolean",
                         paramTypes = listOf("int"),
-                        methodNameCandidates = listOf("X", "isUnderAge", "isAgeRestricted"),
+                        methodNameCandidates = listOf("c0", "X", "isUnderAge", "isAgeRestricted"),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
                         anchorRef = "supported_type_anchor",
@@ -1160,11 +1285,26 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = false,
                 cardinality = MatchCardinality.EXACT_ONE,
                 strategies = listOf(
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("S HealthMonitor - HomeWearableHelper", "syncAll()"),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("syncAll"),
+                    ),
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
-                                versionNamePrefix = "1.5.",
+                                versionNamePrefix = "1.5.4.",
+                                target = ExactSymbolTarget("ud.a", "c", isStatic = true),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
+                                versionNamePrefix = "1.5.2.",
                                 target = ExactSymbolTarget("td.a", "c", isStatic = true),
                             ),
                             VersionProfileEntry(
@@ -1178,11 +1318,6 @@ object WearBridgeHookCatalog {
                                 target = ExactSymbolTarget("fb.a", "h", isStatic = true),
                             ),
                         ),
-                    ),
-                    ResolutionStrategy.DexStructuralSignature(
-                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
-                        paramTypes = emptyList(),
-                        usingStrings = listOf("syncAll"),
                     ),
                 ),
                 postValidators = listOf(

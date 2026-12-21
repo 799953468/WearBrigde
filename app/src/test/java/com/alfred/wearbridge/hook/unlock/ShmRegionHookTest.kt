@@ -16,6 +16,32 @@ class ShmRegionHookTest {
     }
 
     @Suppress("unused")
+    private class FakeOnboardingUtil154 {
+        companion object {
+            @JvmStatic
+            fun E(): String = "CN"
+
+            @JvmStatic
+            fun B(context: Context): String = "CN"
+
+            @JvmStatic
+            fun A(): String = "1.5.4.004"
+
+            @JvmStatic
+            fun o(): String = "EU"
+
+            @JvmStatic
+            fun p(): String = "CN"
+
+            @JvmStatic
+            fun c0(minAge: Int): Boolean = minAge >= 22
+
+            @JvmStatic
+            fun n0(context: Context) = Unit
+        }
+    }
+
+    @Suppress("unused")
     private class FakeOnboardingUtil152 {
         companion object {
             @JvmStatic
@@ -73,10 +99,28 @@ class ShmRegionHookTest {
     }
 
     @Suppress("unused")
+    private class FakeContactUsUtil154 {
+        companion object {
+            @JvmStatic
+            fun k(context: Context): Map<String, String> = mapOf("countryCd" to "CN", "lang" to "zh")
+        }
+    }
+
+    @Suppress("unused")
     private class FakeContactUsUtil152 {
         companion object {
             @JvmStatic
             fun C(context: Context): Map<String, String> = mapOf("countryCd" to "CN", "lang" to "zh")
+        }
+    }
+
+    @Suppress("unused")
+    private class FakeControlManager154 {
+        fun g(action: FakeActionType, target: Any?) = Unit
+
+        companion object {
+            @JvmStatic
+            fun h(): FakeControlManager154 = FakeControlManager154()
         }
     }
 
@@ -88,6 +132,16 @@ class ShmRegionHookTest {
             @JvmStatic
             fun w0(): FakeControlManager152 = FakeControlManager152()
         }
+    }
+
+    @Suppress("unused")
+    private class FakeRootCheckUtil154 {
+        private var b: Array<ByteArray>? = null
+        private var c: Array<ByteArray>? = null
+        private var f: SecretKeySpec? = null
+        private var g: Cipher? = null
+
+        fun k(): Boolean = true
     }
 
     @Suppress("unused")
@@ -109,6 +163,10 @@ class ShmRegionHookTest {
 
     @Test
     fun findsSavedCountryMethodAcrossShmVersions() {
+        val m154 = ShmRegionHook.findSavedCountryMethod(FakeOnboardingUtil154::class.java)
+        assertNotNull(m154)
+        assertEquals("E", m154!!.name)
+
         val m152 = ShmRegionHook.findSavedCountryMethod(FakeOnboardingUtil152::class.java)
         assertNotNull(m152)
         assertEquals("D", m152!!.name)
@@ -122,6 +180,10 @@ class ShmRegionHookTest {
 
     @Test
     fun matchesRootCheckUtilOnlyWhenSignatureAndFieldsMatch() {
+        val matched154 = ShmRegionHook.matchRootCheckMethod(FakeRootCheckUtil154::class.java, "k")
+        assertNotNull(matched154)
+        assertEquals("k", matched154!!.name)
+
         val matched = ShmRegionHook.matchRootCheckMethod(FakeRootCheckUtil::class.java, "j")
         assertNotNull(matched)
         assertEquals("j", matched!!.name)
@@ -188,6 +250,14 @@ class ShmRegionHookTest {
 
     @Test
     fun matchesControlManagerSingletonAndActionMethod() {
+        val binding154 = ShmRegionHook.matchControlManagerBinding(
+            FakeControlManager154::class.java,
+            FakeActionType::class.java,
+        )
+        assertNotNull(binding154)
+        assertEquals("h", binding154!!.singletonMethod.name)
+        assertEquals("g", binding154.actionMethod.name)
+
         val binding = ShmRegionHook.matchControlManagerBinding(
             FakeControlManager152::class.java,
             FakeActionType::class.java,
@@ -206,6 +276,12 @@ class ShmRegionHookTest {
 
     @Test
     fun findsDirectSimAndCscCountryMethodsKeyedByLayout() {
+        // 1.5.4 layout must resolve B()/p() and never collide with region-group o().
+        val sim154 = ShmRegionHook.findDirectSimCountryMethod(FakeOnboardingUtil154::class.java, "E")
+        val csc154 = ShmRegionHook.findDirectCscCountryMethod(FakeOnboardingUtil154::class.java, "E")
+        assertEquals("B", sim154?.name)
+        assertEquals("p", csc154?.name)
+
         val sim152 = ShmRegionHook.findDirectSimCountryMethod(FakeOnboardingUtil152::class.java, "D")
         val csc152 = ShmRegionHook.findDirectCscCountryMethod(FakeOnboardingUtil152::class.java, "D")
         assertEquals("A", sim152?.name)
@@ -224,6 +300,10 @@ class ShmRegionHookTest {
 
     @Test
     fun rewritesContactUsCountryCodeMapOnlyWhenCountryCdPresent() {
+        val method154 = ShmRegionHook.findContactUsCountryMapMethod(FakeContactUsUtil154::class.java, "k")
+        assertNotNull(method154)
+        assertEquals("k", method154!!.name)
+
         val method = ShmRegionHook.findContactUsCountryMapMethod(FakeContactUsUtil152::class.java)
         assertNotNull(method)
         assertEquals("C", method!!.name)
@@ -241,6 +321,14 @@ class ShmRegionHookTest {
 
     @Test
     fun findsAgeGateAndCancelNotificationMethodsSafely() {
+        val age154 = ShmRegionHook.findAgeGateMethod(FakeOnboardingUtil154::class.java, "E")
+        assertNotNull(age154)
+        assertEquals("c0", age154!!.name)
+
+        val cancel154 = ShmRegionHook.findCancelNotificationMethod(FakeOnboardingUtil154::class.java)
+        assertNotNull(cancel154)
+        assertEquals("n0", cancel154!!.name)
+
         val age152 = ShmRegionHook.findAgeGateMethod(FakeOnboardingUtil152::class.java, "D")
         assertNotNull(age152)
         assertEquals("X", age152!!.name)

@@ -28,22 +28,26 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Samsung Health Monitor (`com.samsung.android.shealthmonitor`) device, root, region, and optional
- * age-gate bypass (verified against SHM 1.5.2.002 & legacy 1.3.x/1.4.x):
+ * age-gate bypass (verified against SHM 1.5.4.004, 1.5.2.002 & legacy 1.3.x/1.4.x):
  * 1. Launcher redirect on non-Samsung devices so MainActivity doesn't exit immediately, preserving
- *    BP, Sleep Apnea, and IHRN/ECG `shealthmonitor://` deep links (`qa.b.w0().t0(...)` +
- *    `target_tab` extra + notification 1004 cancellation via `o.h0(this)`),
- * 2. Root & APK signature check bypass (`ll.a.j()` in 1.5.x / `eg.a.e()` in older builds) so
- *    rooted non-Samsung devices don't get blocked by `RootingDetectedDialog`,
+ *    BP, Sleep Apnea (`uuid` + `action`), and IHRN/ECG `shealthmonitor://` deep links
+ *    (`ra.b.h().g(...)` / `qa.b.w0().t0(...)` + `target_tab` extra + notification 1004 cancellation
+ *    via `o.n0(this)` / `o.h0(this)`),
+ * 2. Root & APK signature check bypass (`ol.a.k()` in 1.5.4 / `ll.a.j()` in 1.5.2 / `eg.a.e()` in
+ *    older builds) so rooted non-Samsung devices don't get blocked by `RootingDetectedDialog`,
  * 3. Country check pinned to `SupportedType.ALL_SUPPORT` (resilient across obfuscated renames),
- * 4. Saved SIM/network country (`o.D()` / `q.h()`), direct SIM/network country (`o.A(Context)` /
- *    `q.g(Context)`), CSC country (`o.o()` / `q.d()`), and Contact Us country map (`s7.e.C(Context)`)
- *    spoofed to `"SG"` (in BP, ECG2+IHRN, and Sleep Apnea allowlists, with no country-specific
- *    branching),
+ * 4. Saved SIM/network country (`o.E()` / `o.D()` / `q.h()`), direct SIM/network country
+ *    (`o.B(Context)` / `o.A(Context)` / `q.g(Context)`), CSC country (`o.p()` / `o.o()` / `q.d()`),
+ *    and Contact Us country map (`io.reactivex.internal.operators.observable.b.k(Context)` /
+ *    `s7.e.C(Context)`) spoofed to `"SG"` (in BP, ECG2+IHRN, and Sleep Apnea allowlists, with no
+ *    country-specific branching),
  * 5. Samsung Accessory SDK vendor check (`SsdkVendorCheck.isSamsungDevice()`) pinned to `true`,
- * 6. Opt-in age-22 / Sleep Apnea age-gate bypass (`o.X(int)`) gated by `"unlock_shm_age_gate"`,
- * 7. ECG onboarding flag forced true,
+ * 6. Opt-in age-22 / Sleep Apnea age-gate bypass (`o.c0(int)` / `o.X(int)`) gated by
+ *    `"unlock_shm_age_gate"`,
+ * 7. ECG onboarding flag forced true (`gb.f.e()` / `fb.f.e()` / `v8.d.e()`),
  * 8. Legacy ECG TNC flag forced true when present,
- * 9. Delayed retry of `syncAll()` after the wearable channel opens.
+ * 9. Delayed retry of `syncAll()` (`ud.a.c()` / `td.a.c()` / `fb.a.h()`) after the wearable channel
+ *    opens.
  */
 internal object ShmRegionHook {
     private const val PKG = PackageNames.SHM
@@ -53,7 +57,9 @@ internal object ShmRegionHook {
     private const val ACTION_TYPE_CLASS = "$UTIL_PKG.CommonConstants\$ACTION_TYPE"
     private const val ACTION_DEEPLINK_LOGGING = "DO_DEEPLINK_LAUNCHER_LOGGING"
     private const val SSDK_VENDOR_CHECK_CLASS = "com.samsung.android.sdk.SsdkVendorCheck"
+    private const val CONTACT_US_UTIL_154_CLASS = "io.reactivex.internal.operators.observable.b"
     private const val CONTACT_US_UTIL_152_CLASS = "s7.e"
+    private const val CONTROL_MANAGER_154_CLASS = "ra.b"
     private const val CONTROL_MANAGER_152_CLASS = "qa.b"
     private const val SHM_NOTIFICATION_ID = 1004
     private const val SYNC_RETRY_DELAY_MS = 1_200L
@@ -61,23 +67,27 @@ internal object ShmRegionHook {
     internal const val KEY_UNLOCK_SHM_AGE_GATE = "unlock_shm_age_gate"
 
     /**
-     * Country ISO present in Blood Pressure (`o.i`), ECG2 + IHRN (`o.l`), and Sleep Apnea (`o.m`),
-     * absent from legacy ECG-only lists (`o.j`/`o.k`), and free of country-specific UI branches.
+     * Country ISO present in Blood Pressure (`o.f8573j` / `o.i`), ECG2 + IHRN (`o.f8576m` / `o.l`),
+     * and Sleep Apnea (`o.n` / `o.m`), absent from legacy ECG-only lists, and free of
+     * country-specific UI branches.
      */
     internal const val SPOOFED_SIM_COUNTRY = "SG"
 
     private val rootCheckCandidates = listOf(
-        "ll.a" to "j", // 1.5.x
+        "ol.a" to "k", // 1.5.4
+        "ll.a" to "j", // 1.5.2
         "eg.a" to "e", // 1.3.x / 1.4.x
     )
 
     private val savedCountryMethodNames = listOf(
-        "D", // 1.5.x (util.o)
+        "E", // 1.5.4 (util.o)
+        "D", // 1.5.2 (util.o)
         "h", // 1.3.x / 1.4.x (util.q)
         "getSavedSimNetworkCountry",
     )
 
     private val controlManagerClassCandidates = listOf(
+        CONTROL_MANAGER_154_CLASS, // 1.5.4.004
         CONTROL_MANAGER_152_CLASS, // 1.5.2.002
         "$PKG.controller.ControlManager",
     )
@@ -230,6 +240,7 @@ internal object ShmRegionHook {
                 null
             }
         val resolvedCancelMethod = context.optionalMethod("cancel_notification")
+        val resolvedControlActionMethod = context.optionalMethod("control_manager_action")
 
         context.hookExecutable(
             pointId = "launcher_on_create",
@@ -245,6 +256,7 @@ internal object ShmRegionHook {
                                 bpDeepLinkCls = bpDeepLinkCls,
                                 onboardingClass = onboardingClass,
                                 cancelMethodOverride = resolvedCancelMethod,
+                                controlActionMethodOverride = resolvedControlActionMethod,
                             )
                         ) {
                             cancelShmNotification(activity, onboardingClass, resolvedCancelMethod)
@@ -441,6 +453,7 @@ internal object ShmRegionHook {
         bpDeepLinkCls: Class<*>?,
         onboardingClass: Class<*>?,
         cancelMethodOverride: Method? = null,
+        controlActionMethodOverride: Method? = null,
     ): Boolean {
         val dataString = activity.intent?.dataString ?: return false
         val uri = Uri.parse(dataString)
@@ -463,13 +476,16 @@ internal object ShmRegionHook {
                 val broadcast = Intent("$PKG.sleep.deeplink").apply {
                     setPackage(activity.packageName)
                     putExtra("uuid", plan.uuid)
+                    if (!plan.action.isNullOrEmpty()) {
+                        putExtra("action", plan.action)
+                    }
                 }
                 activity.sendBroadcast(broadcast)
                 HookLog.i("launcher dispatched SLEEP deeplink broadcast (${plan.action})")
                 true
             }
             DeepLinkRoute.MAIN_TARGET_TAB -> {
-                notifyDeepLinkLauncherLogging(cl, plan.target)
+                notifyDeepLinkLauncherLogging(cl, plan.target, controlActionMethodOverride)
                 cancelShmNotification(activity, onboardingClass, cancelMethodOverride)
                 val homeIntent = Intent(activity, homeCls).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -485,13 +501,20 @@ internal object ShmRegionHook {
         }
     }
 
-    private fun notifyDeepLinkLauncherLogging(cl: ClassLoader, targetTab: String?) {
+    private fun notifyDeepLinkLauncherLogging(
+        cl: ClassLoader,
+        targetTab: String?,
+        controlActionMethodOverride: Method? = null,
+    ) {
         safely("SHM deeplink ControlManager logging") {
             val actionTypeCls = Reflect.loadClassOrNull(ACTION_TYPE_CLASS, cl) ?: return@safely
             val loggingAction = actionTypeCls.enumConstants
                 ?.firstOrNull { (it as? Enum<*>)?.name == ACTION_DEEPLINK_LOGGING }
                 ?: return@safely
-            val binding = findControlManagerBinding(cl, actionTypeCls) ?: return@safely
+            val binding = controlActionMethodOverride?.let { actionMethod ->
+                matchControlManagerBinding(actionMethod.declaringClass, actionTypeCls)
+                    ?.copy(actionMethod = actionMethod.apply { isAccessible = true })
+            } ?: findControlManagerBinding(cl, actionTypeCls) ?: return@safely
             val manager = binding.singletonMethod.invoke(null) ?: return@safely
             binding.actionMethod.invoke(manager, loggingAction, targetTab)
         }
@@ -552,7 +575,7 @@ internal object ShmRegionHook {
 
     internal fun findCancelNotificationMethod(onboardingClass: Class<*>): Method? {
         val named = Reflect.findMatchingMethod(onboardingClass) {
-            it.name in setOf("h0", "cancelNotification") &&
+            it.name in setOf("n0", "h0", "cancelNotification") &&
                 Modifier.isStatic(it.modifiers) &&
                 it.parameterCount == 1 &&
                 it.parameterTypes[0] == Context::class.java &&
@@ -667,10 +690,18 @@ internal object ShmRegionHook {
             } ?: HookLog.i("SHM direct CSC country method not found in ${targetClass.name}")
         }
 
-        // s7/e.java:58-64 (1.5.2.002): guard by verifying the returned Map contains "countryCd".
-        if (savedName == null || savedName == "D") {
-            val contactUtilCls = Reflect.loadClassOrNull(CONTACT_US_UTIL_152_CLASS, cl)
-            val contactCountryMethod = contactUtilCls?.let { findContactUsCountryMapMethod(it) }
+        // 1.5.4 (io.reactivex.internal.operators.observable.b.k) / 1.5.2 (s7.e.C): guard by
+        // verifying the returned Map contains "countryCd".
+        val contactCandidates = when (savedName) {
+            "E" -> listOf(CONTACT_US_UTIL_154_CLASS to "k")
+            "D" -> listOf(CONTACT_US_UTIL_152_CLASS to "C")
+            null -> listOf(CONTACT_US_UTIL_154_CLASS to "k", CONTACT_US_UTIL_152_CLASS to "C")
+            else -> emptyList()
+        }
+        if (contactCandidates.isNotEmpty()) {
+            val contactCountryMethod = contactCandidates.firstNotNullOfOrNull { (clsName, methodName) ->
+                Reflect.loadClassOrNull(clsName, cl)?.let { findContactUsCountryMapMethod(it, methodName) }
+            }
             if (contactCountryMethod != null) {
                 HookRuntime.hook(contactCountryMethod).intercept { chain ->
                     val original = chain.proceed()
@@ -759,6 +790,7 @@ internal object ShmRegionHook {
         savedCountryMethodName: String?,
     ): Method? {
         val names = when (savedCountryMethodName) {
+            "E" -> listOf("B", "getNetworkCountryIso", "getSimNetworkCountry")
             "D" -> listOf("A", "getNetworkCountryIso", "getSimNetworkCountry")
             "h" -> listOf("g", "getNetworkCountryIso", "getSimNetworkCountry")
             else -> listOf("getNetworkCountryIso", "getSimNetworkCountry")
@@ -781,6 +813,7 @@ internal object ShmRegionHook {
         savedCountryMethodName: String?,
     ): Method? {
         val names = when (savedCountryMethodName) {
+            "E" -> listOf("p", "getCscCountryIso", "getCountryIso")
             "D" -> listOf("o", "getCscCountryIso", "getCountryIso")
             "h" -> listOf("d", "getCscCountryIso", "getCountryIso")
             else -> listOf("getCscCountryIso", "getCountryIso")
@@ -797,14 +830,19 @@ internal object ShmRegionHook {
         return null
     }
 
-    internal fun findContactUsCountryMapMethod(cls: Class<*>): Method? =
-        Reflect.findMatchingMethod(cls) {
-            it.name == "C" &&
+    internal fun findContactUsCountryMapMethod(
+        cls: Class<*>,
+        expectedName: String? = null,
+    ): Method? {
+        val allowedNames = if (expectedName != null) setOf(expectedName) else setOf("k", "C")
+        return Reflect.findMatchingMethod(cls) {
+            it.name in allowedNames &&
                 Modifier.isStatic(it.modifiers) &&
                 it.parameterCount == 1 &&
                 it.parameterTypes[0] == Context::class.java &&
                 Map::class.java.isAssignableFrom(it.returnType)
         }
+    }
 
     internal fun rewriteCountryCodeMap(raw: Any?, countryIso: String): Map<Any?, Any?>? {
         val map = raw as? Map<*, *> ?: return null
@@ -819,7 +857,10 @@ internal object ShmRegionHook {
         savedCountryMethodName: String?,
     ): Method? {
         val preferredNames = buildList {
-            if (savedCountryMethodName == "D") add("X")
+            when (savedCountryMethodName) {
+                "E" -> add("c0")
+                "D" -> add("X")
+            }
             add("isUnderAge")
             add("isAgeRestricted")
         }
@@ -869,7 +910,8 @@ internal object ShmRegionHook {
 
     private fun installEcgOnboarding(target: HookTarget) {
         val cl = target.classLoader
-        val method = HookDsl.findNoArgBool(cl, "fb.f", "e") // 1.5.x
+        val method = HookDsl.findNoArgBool(cl, "gb.f", "e") // 1.5.4
+            ?: HookDsl.findNoArgBool(cl, "fb.f", "e") // 1.5.2
             ?: HookDsl.findNoArgBool(cl, "v8.d", "e") // older releases
             ?: error("no ECG onboarding flag method")
         HookDsl.hookProceedThenReturn(method, true)
@@ -888,7 +930,8 @@ internal object ShmRegionHook {
 
     private fun installSyncRetry(target: HookTarget) {
         val cl = target.classLoader
-        val sync = HookDsl.findStaticNoArg(cl, "td.a", "c") // 1.5.x
+        val sync = HookDsl.findStaticNoArg(cl, "ud.a", "c") // 1.5.4
+            ?: HookDsl.findStaticNoArg(cl, "td.a", "c") // 1.5.2
             ?: HookDsl.findStaticNoArg(cl, "fb.a", "h") // older releases
             ?: error("no syncAll method")
         val mainHandler = Handler(Looper.getMainLooper())
