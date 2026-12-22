@@ -7,10 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import com.alfred.wearbridge.core.apk.WatchApkFileNamePolicy
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransport
+import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -20,6 +22,8 @@ import com.alfred.wearbridge.hook.runtime.Reflect
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.reflect.Modifier
@@ -86,9 +90,21 @@ internal object WatchApkInstallHook {
         appRef.set(app)
         if (hooksInstalled.compareAndSet(false, true)) {
             installObservationHooks(target.classLoader)
+            WatchWifiDirectTurboHook.install(target.classLoader)
         }
         registerPushReceiver(app, target.classLoader)
     }
+
+    internal fun hasLiveWifiDirectPush(): Boolean {
+        val push = currentLivePush() ?: return false
+        return !push.finalReported.get()
+    }
+
+    internal fun currentActiveFileName(): String? =
+        currentLivePush()?.fileName?.takeIf(String::isNotBlank)
+
+    internal fun queryWatchDeviceIdOrEmpty(context: Context, cl: ClassLoader): String =
+        queryConnectedWatchDeviceId(context, cl)
 
     private fun installObservationHooks(cl: ClassLoader) {
         val messengerCls = Reflect.loadClassOrNull(RESOURCE_MESSENGER_CLASS, cl)
@@ -291,22 +307,40 @@ internal object WatchApkInstallHook {
             return
         }
 
-        val canTryWifiDirect = preferWifiDirect &&
-            hasPluginWifiPermission(app, cl) &&
-            hasMethod(wrInterface.javaClass, "sendAPKFileToWatch", String::class.java)
+        // Stage the APK into the plugin's own filesDir once upfront using a 128 KB buffer so both
+        // Wi-Fi Direct (via WatchWifiDirectTurboHook's zero-copy fast path) and instant/fallback
+        // Bluetooth transfers share the exact sanitized file without repeated ContentProvider IPC.
+        val stagedFile = copyUriToPluginFilesDir(app, uri, fileName)
+        if (stagedFile == null) {
+            reportFinal(
+                context = app,
+                push = push,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                detail = "手表插件无法读取或暂存安装包，请重新选择 APK 文件",
+            )
+            return
+        }
+
+        val stagedFileUri = Uri.fromFile(stagedFile)
+        updateTransportingCacheUri(cl, stagedFileUri)
+
+        val hasWifiPerm = preferWifiDirect && hasPluginWifiPermission(app, cl)
+        val hasWifiSendApi = preferWifiDirect && hasMethod(wrInterface.javaClass, "sendAPKFileToWatch", String::class.java)
+        val phoneWifiReady = preferWifiDirect && hasWifiPerm && hasWifiSendApi && ensurePhoneWifiEnabled(app)
+        val canTryWifiDirect = preferWifiDirect && hasWifiPerm && hasWifiSendApi && phoneWifiReady
 
         if (canTryWifiDirect) {
-            if (!isUriReadable(app, uri)) {
-                reportFinal(
-                    context = app,
-                    push = push,
-                    success = false,
-                    transport = WatchApkTransport.UNKNOWN,
-                    detail = "手表插件无法读取安装包 URI，请重新选择 APK 文件",
-                )
-                return
+            WatchWifiDirectTurboHook.resetStaleTransferState(cl, messenger)
+            val targetUriForSend = if (WatchWifiDirectTurboHook.isCopyUriFastPathActive()) {
+                stagedFileUri.toString()
+            } else {
+                uriString
             }
-            HookLog.i("watch apk push starting via sendAPKFileToWatch ($fileName, device=$deviceId)")
+            HookLog.i(
+                "watch apk push starting via sendAPKFileToWatch ($fileName, ${stagedFile.length()} bytes, " +
+                    "device=$deviceId, fastUri=${targetUriForSend.startsWith("file:")})",
+            )
             reportResult(
                 context = app,
                 stage = WatchApkPushStage.SENDING,
@@ -318,26 +352,18 @@ internal object WatchApkInstallHook {
                 detail = "正在推送「$label」（优先 Wi-Fi Direct，失败自动回退蓝牙）…",
                 pushId = push.pushId,
             )
-            Reflect.callMethod(wrInterface, "sendAPKFileToWatch", uriString)
+            Reflect.callMethod(wrInterface, "sendAPKFileToWatch", targetUriForSend)
             return
         }
 
-        // Direct Bluetooth Channel path (user chose Bluetooth-only, or plugin lacks Wi-Fi permission).
-        val stagedFile = copyUriToPluginFilesDir(app, uri, fileName)
-        if (stagedFile == null) {
-            reportFinal(
-                context = app,
-                push = push,
-                success = false,
-                transport = WatchApkTransport.BLUETOOTH,
-                detail = "复制安装包到手表插件目录失败，请重新选择 APK 文件",
-            )
-            return
+        // Direct Bluetooth Channel path (user chose Bluetooth-only, phone Wi-Fi is off, or plugin lacks Wi-Fi permission).
+        val reasonSuffix = when {
+            !preferWifiDirect -> "（蓝牙通道）"
+            !hasWifiPerm -> "（插件未授 Wi-Fi 权限，已自动改走蓝牙通道）"
+            !hasWifiSendApi -> "（当前插件不支持 Wi-Fi 推送接口，已改走蓝牙通道）"
+            else -> "（手机 Wi-Fi 未开启，已自动改走蓝牙通道）"
         }
-
-        updateTransportingCacheUri(cl, Uri.fromFile(stagedFile))
-        val reasonSuffix = if (preferWifiDirect) "（插件未授 Wi-Fi 权限，已自动改走蓝牙通道）" else "（蓝牙通道）"
-        HookLog.i("watch apk push starting via Bluetooth channel ($fileName, ${stagedFile.length()} bytes)")
+        HookLog.i("watch apk push starting via Bluetooth channel ($fileName, ${stagedFile.length()} bytes) $reasonSuffix")
         reportResult(
             context = app,
             stage = WatchApkPushStage.SENDING,
@@ -492,7 +518,7 @@ internal object WatchApkInstallHook {
         return runOrNull { Reflect.callMethod(wfCompanion, "getWatchFaceResourceMessenger") }
     }
 
-    private fun queryConnectedWatchDeviceId(app: Application, cl: ClassLoader): String {
+    private fun queryConnectedWatchDeviceId(context: Context, cl: ClassLoader): String {
         val utilCls = Reflect.loadClassOrNull(WATCHFACE_SHARED_UTIL_CLASS, cl) ?: return ""
         val method = Reflect.findMatchingMethod(utilCls) {
             it.name == "getDeviceID" &&
@@ -500,7 +526,7 @@ internal object WatchApkInstallHook {
                 it.parameterCount == 1 &&
                 it.parameterTypes[0] == Context::class.java
         } ?: return ""
-        return runOrNull { method.invoke(null, app) as? String }.orEmpty().trim()
+        return runOrNull { method.invoke(null, context) as? String }.orEmpty().trim()
     }
 
     private fun hasPluginWifiPermission(app: Application, cl: ClassLoader): Boolean {
@@ -525,26 +551,46 @@ internal object WatchApkInstallHook {
     private fun hasMethod(cls: Class<*>, name: String, vararg paramTypes: Class<*>): Boolean =
         runOrNull { Reflect.findMethodExact(cls, name, *paramTypes) } != null
 
-    private fun isUriReadable(app: Application, uri: Uri): Boolean = try {
-        app.contentResolver.openInputStream(uri)?.use { true } ?: false
-    } catch (t: Throwable) {
-        HookLog.e("watch apk uri not readable: $uri", t)
-        false
+    private fun ensurePhoneWifiEnabled(app: Application): Boolean {
+        val wifiManager = runOrNull {
+            app.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        } ?: return true
+        if (runOrNull { wifiManager.isWifiEnabled } == true) return true
+        // Best-effort enable attempt for privileged/OEM configurations; returns false immediately on AOSP 10+.
+        ignoreErrors { Reflect.callMethod(wifiManager, "setWifiEnabled", true) }
+        return runOrNull { wifiManager.isWifiEnabled } == true
     }
 
     private fun copyUriToPluginFilesDir(app: Application, uri: Uri, fileName: String): File? {
         val dest = File(app.filesDir, fileName)
+        val temp = File(app.filesDir, "$fileName.staging.tmp")
         return try {
-            app.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
-                    output.flush()
+            app.contentResolver.openInputStream(uri)?.use { rawIn ->
+                BufferedInputStream(rawIn, WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES).use { input ->
+                    BufferedOutputStream(
+                        FileOutputStream(temp),
+                        WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES,
+                    ).use { output ->
+                        input.copyTo(output, bufferSize = WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES)
+                        output.flush()
+                    }
                 }
             } ?: return null
+            if (!temp.isFile || temp.length() <= 0L) {
+                ignoreErrors { temp.delete() }
+                return null
+            }
+            if (dest.exists()) {
+                ignoreErrors { dest.delete() }
+            }
+            if (!temp.renameTo(dest)) {
+                temp.copyTo(dest, overwrite = true, bufferSize = WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES)
+                ignoreErrors { temp.delete() }
+            }
             if (dest.isFile && dest.length() > 0L) dest else null
         } catch (t: Throwable) {
             HookLog.e("copyUriToPluginFilesDir failed ($fileName)", t)
-            ignoreErrors { dest.delete() }
+            ignoreErrors { temp.delete() }
             null
         }
     }

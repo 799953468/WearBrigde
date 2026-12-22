@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Log
 import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.health.PureJson
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -1105,28 +1108,36 @@ private class PlayServicesWatchLinkTransport(
                 val digest = MessageDigest.getInstance("SHA-256")
                 var sent = 0L
                 var lastEmitAt = 0L
-                openInputStream().use { input ->
-                    outputStream.use { output ->
-                        val buf = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buf)
-                            if (read < 0) break
-                            if (read == 0) continue
-                            digest.update(buf, 0, read)
-                            output.write(buf, 0, read)
-                            sent += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmitAt >= 150L) {
-                                lastEmitAt = now
-                                val frac = if (totalBytes > 0L) {
-                                    (sent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    null
+                openInputStream().use { rawInput ->
+                    BufferedInputStream(
+                        rawInput,
+                        WifiDirectTransferPolicy.WATCHLINK_CHANNEL_BUFFER_BYTES,
+                    ).use { input ->
+                        BufferedOutputStream(
+                            outputStream,
+                            WifiDirectTransferPolicy.WATCHLINK_CHANNEL_BUFFER_BYTES,
+                        ).use { output ->
+                            val buf = ByteArray(WifiDirectTransferPolicy.WATCHLINK_CHANNEL_BUFFER_BYTES)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                digest.update(buf, 0, read)
+                                output.write(buf, 0, read)
+                                sent += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitAt >= 150L) {
+                                    lastEmitAt = now
+                                    val frac = if (totalBytes > 0L) {
+                                        (sent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        null
+                                    }
+                                    onProgress(frac)
                                 }
-                                onProgress(frac)
                             }
+                            output.flush()
                         }
-                        output.flush()
                     }
                 }
                 onProgress(1f)

@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkPushStatus
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
+import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
@@ -139,7 +140,8 @@ class WatchApkRepository(
         return try {
             val copiedBytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024).also { output.flush() }
+                    input.copyTo(output, bufferSize = WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES)
+                        .also { output.flush() }
                 }
             } ?: return WatchApkStageResult.Invalid("无法读取所选文件，请重试")
 
@@ -176,7 +178,8 @@ class WatchApkRepository(
         return try {
             val copiedBytes = sourceFile.inputStream().use { input ->
                 FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024).also { output.flush() }
+                    input.copyTo(output, bufferSize = WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES)
+                        .also { output.flush() }
                 }
             }
             if (copiedBytes <= 0L || !tempFile.isFile) {
