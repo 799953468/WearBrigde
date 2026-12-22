@@ -60,6 +60,8 @@ class CameraProtocolCodecTest {
         val bridged = listOf(
             MediaBridgeContract.CMD_REQUEST_CAMERA_START,
             MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            MediaBridgeContract.CMD_NOTIFY_APP_PAUSED,
+            MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
             MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE,
             MediaBridgeContract.CMD_REQUEST_START_RECORDING,
             MediaBridgeContract.CMD_REQUEST_STOP_RECORDING,
@@ -67,6 +69,7 @@ class CameraProtocolCodecTest {
             MediaBridgeContract.CMD_SET_ZOOM_LEVEL,
             MediaBridgeContract.CMD_SET_LENS_STATE,
             MediaBridgeContract.CMD_SET_FLASH_STATE,
+            MediaBridgeContract.CMD_SET_TOUCH_FOCUS,
         )
         for (cmd in bridged) {
             assertTrue("Expected bridged: $cmd", CameraProtocolCodec.isBridgedCommand(cmd))
@@ -174,7 +177,22 @@ class CameraProtocolCodecTest {
         assertTrue(statesJson.contains("\"zoomMin\":100"))
         assertTrue(statesJson.contains("\"zoomMax\":1000"))
         assertTrue(statesJson.contains("\"zoomStep\":50"))
+        assertTrue(statesJson.contains("\"previewWidth\":640"))
+        assertTrue(statesJson.contains("\"previewHeight\":640"))
         assertTrue(statesJson.contains("\"callStatus\":\"call_state_off\""))
+        assertTrue(CameraProtocolCodec.buildSpecialStatesZoomJson().contains("\"supportTouchFocus\":true"))
+
+        val touchCoords = CameraProtocolCodec.parseTouchFocusCoordinates("""{"touchX":320.5,"touchY":180.25}""")
+        assertNotNull(touchCoords)
+        assertEquals(320.5, touchCoords!!.first, 0.001)
+        assertEquals(180.25, touchCoords.second, 0.001)
+        assertNull(CameraProtocolCodec.parseTouchFocusCoordinates("""{"touchX":-1,"touchY":20}"""))
+        assertNull(CameraProtocolCodec.parseTouchFocusCoordinates("invalid"))
+
+        assertTrue(CameraProtocolCodec.isValidBluetoothMac("AA:BB:CC:11:22:33"))
+        assertFalse(CameraProtocolCodec.isValidBluetoothMac("wearbridge"))
+        assertFalse(CameraProtocolCodec.isValidBluetoothMac("02:00:00:00:00:00"))
+        assertFalse(CameraProtocolCodec.isValidBluetoothMac(null))
 
         val cameraStateJson = CameraProtocolCodec.buildCameraStateJson("Photo", isSupported = true, timestampMs = 123L)
         assertTrue(cameraStateJson.contains("\"isSupported\":1"))

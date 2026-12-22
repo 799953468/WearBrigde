@@ -511,8 +511,9 @@ class BridgeEventProcessor(
         if (command.isEmpty()) return
         val value = intent.getStringExtra(MediaBridgeContract.EXTRA_VALUE).orEmpty()
         val pluginPackage = intent.getStringExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE).orEmpty()
+        val watchBtMac = intent.getStringExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC)
 
-        cameraBridgeController?.handleCameraCommand(command, value, pluginPackage)
+        cameraBridgeController?.handleCameraCommand(command, value, pluginPackage, watchBtMac)
         if (config.reportEvents) {
             val detail = if (value.isBlank()) {
                 "手表相机指令：$command"

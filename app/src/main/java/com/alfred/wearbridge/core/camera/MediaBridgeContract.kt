@@ -26,6 +26,7 @@ object MediaBridgeContract {
     const val EXTRA_COMMAND = "command"
     const val EXTRA_VALUE = "value"
     const val EXTRA_PLUGIN_PACKAGE = "plugin_package"
+    const val EXTRA_WATCH_BT_MAC = "watch_bt_mac"
     const val EXTRA_THUMBNAIL_BYTES = "thumbnail_bytes"
     const val EXTRA_MIME_TYPE = "mime_type"
     const val EXTRA_TIMESTAMP = "timestamp"
@@ -51,6 +52,8 @@ object MediaBridgeContract {
     // ---- Camera Controller Watch -> Phone command IDs (verified against ProviderConstant.java) ----
     const val CMD_REQUEST_CAMERA_START = "request-camera-start"
     const val CMD_NOTIFY_APP_LAUNCHED = "notify-camera-controller-app-launched"
+    const val CMD_NOTIFY_APP_PAUSED = "notify-camera-controller-app-paused"
+    const val CMD_NOTIFY_APP_RESUMED = "notify-camera-controller-app-resumed"
     const val CMD_REQUEST_CAMERA_TERMINATE = "request-camera-terminate"
     const val CMD_NOTIFY_APP_TERMINATED = "notify-camera-controller-app-terminated"
     const val CMD_REQUEST_TAKE_PICTURE = "request-take-picture"
@@ -68,6 +71,7 @@ object MediaBridgeContract {
     const val CMD_DECREASE_ZOOM_VALUE = "decrease-zoom-value"
     const val CMD_SET_LENS_STATE = "set-lens-state"
     const val CMD_SET_FLASH_STATE = "set-flash-state"
+    const val CMD_SET_TOUCH_FOCUS = "set-touch-focus"
     const val CMD_REQUEST_WFD_ON = "request-wfd-on"
     const val CMD_REQUEST_WFD_DISCONNECT = "request-wfd-disconnect"
     const val CMD_NOTIFY_IS_WATCH_MEMORY_FULL = "notify-is-watch-memory-full"
@@ -100,6 +104,16 @@ object MediaBridgeContract {
     const val EVT_SCREEN_UNLOCKED = "screen-unlocked"
     const val EVT_SCREEN_LOCKED = "screen-locked"
     const val EVT_ENABLE_WATCH_APP = "wearbridge-enable-watch-app"
+
+    // ---- LiteMirroringAgent Bluetooth RFCOMM H.264 live preview constants ----
+    const val BT_SPP_MEDIA_UUID = "bbe255c0-200a-11e0-ac64-0800200c9a66"
+    const val BT_SPP_CONTROL_UUID = "79910020-a8ec-11ed-afa1-0242ac120002"
+    const val PREVIEW_STREAM_WIDTH = 640
+    const val PREVIEW_STREAM_HEIGHT = 640
+    const val PREVIEW_STREAM_FPS = 20
+    const val PREVIEW_STREAM_BITRATE = 400_000
+    const val PREVIEW_PROCESS_NICE_NAME = "wearbridge_cam_preview"
+    const val PREVIEW_CTL_SOCKET_NAME = "wearbridge_cam_preview_ctl"
 
     // ---- Voice Recorder paths ----
     const val DEFAULT_MI_SOUND_RECORDER_DIR = "/sdcard/MIUI/sound_recorder"

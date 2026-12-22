@@ -1,14 +1,20 @@
 package com.alfred.wearbridge.data.camera
 
+import android.app.KeyguardManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
+import com.alfred.wearbridge.core.camera.LiteMirroringProtocol
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.shell.ShellExecutor
@@ -56,6 +62,12 @@ class CameraBridgeController internal constructor(
     private val sleepMs: (Long) -> Unit,
     private val nowMs: () -> Long,
     private val logger: (String) -> Unit,
+    private val previewStreamer: CameraPreviewStreamer = NoOpCameraPreviewStreamer,
+    private val isScreenInteractive: () -> Boolean = { true },
+    private val isKeyguardLocked: () -> Boolean = { false },
+    private val resolveDisplaySize: () -> Pair<Int, Int> = {
+        DEFAULT_DISPLAY_WIDTH to DEFAULT_DISPLAY_HEIGHT
+    },
 ) {
     /** Production constructor used by `AppContainer` and `BridgeReceiver`. */
     constructor(context: Context, shell: ShellExecutor) : this(
@@ -63,7 +75,12 @@ class CameraBridgeController internal constructor(
         shell = shell,
         executor = defaultExecutor,
         launchCameraIntent = { mode, frontLens ->
-            launchXiaomiCameraViaIntent(context.applicationContext, mode, frontLens)
+            launchXiaomiCameraViaIntent(
+                context = context.applicationContext,
+                mode = mode,
+                frontLens = frontLens,
+                secureLockscreen = isDeviceKeyguardLocked(context.applicationContext),
+            )
         },
         fetchLatestThumbnail = { sinceMs ->
             loadLatestCameraThumbnail(context.applicationContext, sinceMs)
@@ -77,6 +94,10 @@ class CameraBridgeController internal constructor(
         sleepMs = { ms -> Thread.sleep(ms) },
         nowMs = { System.currentTimeMillis() },
         logger = { msg -> Log.i(PackageNames.LOG_TAG, "CameraBridgeController: $msg") },
+        previewStreamer = ProcessCameraPreviewStreamer(context.applicationContext, shell),
+        isScreenInteractive = { isDeviceInteractive(context.applicationContext) },
+        isKeyguardLocked = { isDeviceKeyguardLocked(context.applicationContext) },
+        resolveDisplaySize = { queryActiveDisplaySize(context.applicationContext) },
     )
 
     private val stateLock = Any()
@@ -92,7 +113,12 @@ class CameraBridgeController internal constructor(
     /**
      * Dispatches an incoming watch camera command asynchronously onto the camera worker thread.
      */
-    fun handleCameraCommand(command: String, value: String, pluginPackage: String) {
+    fun handleCameraCommand(
+        command: String,
+        value: String,
+        pluginPackage: String,
+        watchBtMac: String? = null,
+    ) {
         val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
         if (normalizedCmd.isEmpty()) return
 
@@ -108,7 +134,7 @@ class CameraBridgeController internal constructor(
         val safePlugin = resolveTargetPluginPackage(pluginPackage)
         executor.execute {
             try {
-                executeCommandSync(normalizedCmd, value, safePlugin)
+                executeCommandSync(normalizedCmd, value, safePlugin, watchBtMac)
             } catch (t: Throwable) {
                 logger("command '$normalizedCmd' failed: ${t.message ?: t.javaClass.simpleName}")
             }
@@ -120,15 +146,18 @@ class CameraBridgeController internal constructor(
         command: String,
         value: String,
         pluginPackage: String,
+        watchBtMac: String? = null,
     ) {
         val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
         val targetPlugin = resolveTargetPluginPackage(pluginPackage)
         when (normalizedCmd) {
             MediaBridgeContract.CMD_REQUEST_CAMERA_START -> {
                 val snap = state
+                ensureScreenAwakeForCamera()
                 launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
+                previewStreamer.startOrReconnect(watchBtMac)
                 broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
-                // Cancel the watch's 30s WFD mirroring timeout and hide the connecting spinner
+                // Cancel the watch's 30s mirroring timeout and hide the connecting spinner
                 // before pushing CurrentStates (ServiceConnection delays ON_PRESENTATION_INITIALIZED by 200ms).
                 broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED, "")
                 safeSleep(PRESENTATION_SETTLE_MS)
@@ -138,6 +167,15 @@ class CameraBridgeController internal constructor(
                     MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
                     CameraProtocolCodec.buildSpecialStatesZoomJson(),
                 )
+            }
+
+            MediaBridgeContract.CMD_NOTIFY_APP_RESUMED -> {
+                ensureScreenAwakeForCamera()
+                previewStreamer.startOrReconnect(watchBtMac)
+            }
+
+            MediaBridgeContract.CMD_NOTIFY_APP_PAUSED -> {
+                // Watch pauses/resumes H.264 frames directly over the BT control socket (PAUS/RESU).
             }
 
             MediaBridgeContract.CMD_REQUEST_SWITCH_TO_PHOTO -> {
@@ -267,10 +305,27 @@ class CameraBridgeController internal constructor(
                 pushCurrentStates(targetPlugin)
             }
 
+            MediaBridgeContract.CMD_SET_TOUCH_FOCUS -> {
+                val coords = CameraProtocolCodec.parseTouchFocusCoordinates(value)
+                if (coords != null) {
+                    val (dispW, dispH) = resolveDisplaySize()
+                    val point = LiteMirroringProtocol.ViewfinderCropPolicy.mapWatchTouchToDisplayPx(
+                        touchX = coords.first,
+                        touchY = coords.second,
+                        previewWidth = CameraProtocolCodec.DEFAULT_PREVIEW_WIDTH,
+                        previewHeight = CameraProtocolCodec.DEFAULT_PREVIEW_HEIGHT,
+                        displayWidth = dispW,
+                        displayHeight = dispH,
+                    )
+                    shell.exec("input tap ${point.xPx} ${point.yPx}", timeoutSec = 3L)
+                }
+            }
+
             MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE -> {
                 timerCancelled.set(true)
                 activeTimerGeneration.incrementAndGet()
                 updateState { it.copy(isRecording = false) }
+                previewStreamer.stop()
             }
 
             else -> {
@@ -310,11 +365,22 @@ class CameraBridgeController internal constructor(
         pollAndBroadcastThumbnail(pluginPackage, captureBaselineMs)
     }
 
+    private fun ensureScreenAwakeForCamera() {
+        if (!isScreenInteractive()) {
+            shell.exec(CMD_KEYEVENT_WAKEUP, timeoutSec = 3L)
+            safeSleep(SCREEN_WAKE_SETTLE_MS)
+        }
+    }
+
     private fun launchCameraWithFallback(mode: String, frontLens: Boolean) {
         if (launchCameraIntent(mode, frontLens)) {
             return
         }
-        val cmd = buildRootCameraLaunchCommand(mode, frontLens)
+        val cmd = buildRootCameraLaunchCommand(
+            mode = mode,
+            frontLens = frontLens,
+            secureLockscreen = isKeyguardLocked(),
+        )
         val result = shell.exec(cmd, timeoutSec = 10L)
         if (!result.ok) {
             shell.exec(CMD_LAUNCH_XIAOMI_CAMERA_COMPONENT, timeoutSec = 10L)
@@ -383,9 +449,13 @@ class CameraBridgeController internal constructor(
         internal const val CMD_KEYEVENT_VOLUME_DOWN = "input keyevent 25"
         internal const val CMD_KEYEVENT_ZOOM_IN = "input keyevent 168"
         internal const val CMD_KEYEVENT_ZOOM_OUT = "input keyevent 169"
+        internal const val CMD_KEYEVENT_WAKEUP = "input keyevent 224"
         internal const val CMD_LAUNCH_XIAOMI_CAMERA_COMPONENT =
             "am start -n ${MediaBridgeContract.XIAOMI_CAMERA_ACTIVITY}"
 
+        private const val DEFAULT_DISPLAY_WIDTH = 1080
+        private const val DEFAULT_DISPLAY_HEIGHT = 2400
+        private const val SCREEN_WAKE_SETTLE_MS = 150L
         private const val PRESENTATION_SETTLE_MS = 250L
         private const val MODE_SWITCH_SETTLE_MS = 600L
         private const val TIMER_POLL_SLICE_MS = 200L
@@ -404,11 +474,15 @@ class CameraBridgeController internal constructor(
         /**
          * Builds a constant, injection-free Root `am start` command for Xiaomi Camera.
          */
-        internal fun buildRootCameraLaunchCommand(mode: String, frontLens: Boolean): String {
-            val action = if (mode.equals("Video", ignoreCase = true)) {
-                MediaStore.INTENT_ACTION_VIDEO_CAMERA
-            } else {
-                MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+        internal fun buildRootCameraLaunchCommand(
+            mode: String,
+            frontLens: Boolean,
+            secureLockscreen: Boolean = false,
+        ): String {
+            val action = when {
+                mode.equals("Video", ignoreCase = true) -> MediaStore.INTENT_ACTION_VIDEO_CAMERA
+                secureLockscreen -> MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
+                else -> MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
             }
             val facing = if (frontLens) 1 else 0
             val useFront = if (frontLens) "true" else "false"
@@ -421,22 +495,71 @@ class CameraBridgeController internal constructor(
             context: Context,
             mode: String,
             frontLens: Boolean,
-        ): Boolean = try {
-            val action = if (mode.equals("Video", ignoreCase = true)) {
-                MediaStore.INTENT_ACTION_VIDEO_CAMERA
+            secureLockscreen: Boolean = false,
+        ): Boolean {
+            val isVideo = mode.equals("Video", ignoreCase = true)
+            val actions = if (!isVideo && secureLockscreen) {
+                listOf(
+                    MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE,
+                    MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA,
+                )
             } else {
-                MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                listOf(
+                    if (isVideo) {
+                        MediaStore.INTENT_ACTION_VIDEO_CAMERA
+                    } else {
+                        MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                    },
+                )
             }
-            val intent = Intent(action).apply {
-                setPackage(MediaBridgeContract.XIAOMI_CAMERA_PACKAGE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
-                putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
+            for (action in actions) {
+                val started = try {
+                    val intent = Intent(action).apply {
+                        setPackage(MediaBridgeContract.XIAOMI_CAMERA_PACKAGE)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
+                        putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
+                    }
+                    context.startActivity(intent)
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+                if (started) return true
             }
-            context.startActivity(intent)
+            return false
+        }
+
+        private fun isDeviceInteractive(context: Context): Boolean = try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isInteractive ?: true
+        } catch (_: Throwable) {
             true
+        }
+
+        private fun isDeviceKeyguardLocked(context: Context): Boolean = try {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            km?.isKeyguardLocked == true
         } catch (_: Throwable) {
             false
+        }
+
+        private fun queryActiveDisplaySize(context: Context): Pair<Int, Int> = try {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val displays = dm?.displays?.toList().orEmpty()
+            val chosen = displays.firstOrNull {
+                it.displayId == Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
+            } ?: displays.firstOrNull {
+                it.state == Display.STATE_ON && it.name != "WearBridgeWatchPreview"
+            } ?: dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            chosen?.getRealMetrics(metrics)
+            val w = metrics.widthPixels.takeIf { it > 0 } ?: DEFAULT_DISPLAY_WIDTH
+            val h = metrics.heightPixels.takeIf { it > 0 } ?: DEFAULT_DISPLAY_HEIGHT
+            w to h
+        } catch (_: Throwable) {
+            DEFAULT_DISPLAY_WIDTH to DEFAULT_DISPLAY_HEIGHT
         }
 
         private fun loadLatestCameraThumbnail(

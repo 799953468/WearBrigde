@@ -12,3 +12,8 @@
 
 # Methods hooked inside the module itself: must not be inlined or removed
 -keep class com.alfred.wearbridge.core.ModuleStatus { *; }
+
+# Out-of-process uid-2000 live camera preview daemon invoked by class name via app_process
+-keep class com.alfred.wearbridge.data.camera.CameraPreviewStreamerMain {
+    public static void main(java.lang.String[]);
+}

@@ -32,6 +32,8 @@ object CameraProtocolCodec {
     val BRIDGED_COMMANDS: Set<String> = setOf(
         MediaBridgeContract.CMD_REQUEST_CAMERA_START,
         MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+        MediaBridgeContract.CMD_NOTIFY_APP_PAUSED,
+        MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
         MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE,
         MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED,
         MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE,
@@ -49,6 +51,7 @@ object CameraProtocolCodec {
         MediaBridgeContract.CMD_DECREASE_ZOOM_VALUE,
         MediaBridgeContract.CMD_SET_LENS_STATE,
         MediaBridgeContract.CMD_SET_FLASH_STATE,
+        MediaBridgeContract.CMD_SET_TOUCH_FOCUS,
     )
 
     /**
@@ -69,8 +72,8 @@ object CameraProtocolCodec {
     const val MIN_ZOOM_PROTOCOL: Int = 100
     const val MAX_ZOOM_PROTOCOL: Int = 1000
     const val ZOOM_STEP_PROTOCOL: Int = 50
-    const val DEFAULT_PREVIEW_WIDTH: Int = 480
-    const val DEFAULT_PREVIEW_HEIGHT: Int = 640
+    const val DEFAULT_PREVIEW_WIDTH: Int = MediaBridgeContract.PREVIEW_STREAM_WIDTH
+    const val DEFAULT_PREVIEW_HEIGHT: Int = MediaBridgeContract.PREVIEW_STREAM_HEIGHT
 
     /** Returns `true` when [msgId] should be bridged to WearBridge's phone camera controller. */
     fun isBridgedCommand(msgId: String?): Boolean = msgId != null && msgId in BRIDGED_COMMANDS
@@ -175,9 +178,41 @@ object CameraProtocolCodec {
         }
     }
 
-    /** Encodes `on-set-special-states` payload enabling watch zoom bezel/button controls. */
+    /** Encodes `on-set-special-states` payload enabling watch zoom controls and tap-to-focus. */
     fun buildSpecialStatesZoomJson(): String =
-        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\"}"
+        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\",\"supportTouchFocus\":true}"
+
+    /**
+     * Parses watch `set-touch-focus` JSON payload `{"touchX":320.0,"touchY":240.0}` into
+     * `(touchX, touchY)` coordinates in preview space (`[0..DEFAULT_PREVIEW_WIDTH]`).
+     */
+    fun parseTouchFocusCoordinates(raw: String?): Pair<Double, Double>? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+        val xStr = extractJsonRawOrStringValue(trimmed, "touchX") ?: return null
+        val yStr = extractJsonRawOrStringValue(trimmed, "touchY") ?: return null
+        val x = xStr.toDoubleOrNull() ?: return null
+        val y = yStr.toDoubleOrNull() ?: return null
+        if (!x.isFinite() || !y.isFinite() || x < 0.0 || y < 0.0) return null
+        return x to y
+    }
+
+    /** Validates a colon-delimited 48-bit Bluetooth MAC address (`AA:BB:CC:DD:EE:FF`). */
+    fun isValidBluetoothMac(raw: String?): Boolean {
+        if (raw == null || raw.length != 17) return false
+        for (i in raw.indices) {
+            val ch = raw[i]
+            if ((i + 1) % 3 == 0) {
+                if (ch != ':') return false
+            } else {
+                val isHex = (ch in '0'..'9') || (ch in 'a'..'f') || (ch in 'A'..'F')
+                if (!isHex) return false
+            }
+        }
+        return !raw.equals("02:00:00:00:00:00", ignoreCase = true) &&
+            !raw.equals("00:00:00:00:00:00", ignoreCase = true)
+    }
 
     /** Encodes `on-set-camera-state` payload expected by `AidlStubBinder.java:371` (`isSupported` is int `0`/`1`). */
     fun buildCameraStateJson(

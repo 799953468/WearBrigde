@@ -307,8 +307,15 @@ internal object WatchCameraControllerHook {
                     ) {
                         sendLaunchHandshakeToWatch(sc, ctx)
                     }
-                    forwardCommandToWearBridge(ctx, normalizedCmd, value)
-                    return@hookExecutable CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+                    forwardCommandToWearBridge(ctx, cl, normalizedCmd, value)
+                    return@hookExecutable if (
+                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_PAUSED ||
+                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_RESUMED
+                    ) {
+                        CircuitBreakerEngine.BeforeResult.Proceed
+                    } else {
+                        CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
+                    }
                 }
 
                 CircuitBreakerEngine.BeforeResult.Proceed
@@ -509,8 +516,15 @@ internal object WatchCameraControllerHook {
                     ) {
                         sendLaunchHandshakeToWatch(sc, ctx)
                     }
-                    forwardCommandToWearBridge(ctx, normalizedCmd, value)
-                    return@intercept null
+                    forwardCommandToWearBridge(ctx, cl, normalizedCmd, value)
+                    return@intercept if (
+                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_PAUSED ||
+                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_RESUMED
+                    ) {
+                        chain.proceed()
+                    } else {
+                        null
+                    }
                 }
 
                 chain.proceed()
@@ -723,12 +737,18 @@ internal object WatchCameraControllerHook {
         }
     }
 
-    private fun forwardCommandToWearBridge(context: Context?, command: String, value: String) {
+    private fun forwardCommandToWearBridge(
+        context: Context?,
+        cl: ClassLoader,
+        command: String,
+        value: String,
+    ) {
         if (context == null) {
             HookLog.e("camera controller: context unavailable, cannot forward $command")
             return
         }
         try {
+            val watchBtMac = resolveWatchBluetoothMac(cl)
             context.sendBroadcast(
                 Intent(MediaBridgeContract.ACTION_CAMERA_COMMAND).apply {
                     component = bridgeReceiverComponent
@@ -736,12 +756,26 @@ internal object WatchCameraControllerHook {
                     putExtra(MediaBridgeContract.EXTRA_COMMAND, command)
                     putExtra(MediaBridgeContract.EXTRA_VALUE, value)
                     putExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE, hostPackageName)
+                    if (watchBtMac != null) {
+                        putExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC, watchBtMac)
+                    }
                 },
             )
             HookLog.i("camera controller: forwarded command=$command to WearBridge")
         } catch (t: Throwable) {
             HookLog.e("camera controller: failed to forward command=$command", t)
         }
+    }
+
+    private fun resolveWatchBluetoothMac(cl: ClassLoader): String? = runOrNull {
+        val senderCls = Reflect.loadClassOrNull(ENABLE_SENDER_CLASS, cl) ?: return@runOrNull null
+        val sender = Reflect.getStaticFieldByType(
+            senderCls,
+            setOf(ENABLE_SENDER_CLASS),
+            "INSTANCE",
+        ) ?: return@runOrNull null
+        val addr = (Reflect.callMethod(sender, "getDeviceAddress") as? String)?.trim()
+        addr?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
     }
 
     private fun applySupportApiOneUiVersion(cl: ClassLoader) {
