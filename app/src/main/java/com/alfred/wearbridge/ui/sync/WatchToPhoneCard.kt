@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.DndLevel
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.data.compat.HookCompatUiState
@@ -18,8 +17,11 @@ import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
-private val DndLevelOptions = DndLevel.entries.map { ChoiceOption(it, it.label) }
+private val DndLevelOptions = DndLevel.entries.map { level ->
+    ChoiceOption(level, level.label)
+}
 
 private val OffDelayOptions = SyncConfig.OFF_DELAY_CHOICES.map { ms ->
     val label = when {
@@ -45,11 +47,23 @@ fun WatchToPhoneCard(
     Column(modifier = modifier) {
         SectionHeader(
             title = "手表到手机",
-            badgeText = if (active) "已启用" else "已关闭",
-            badgeContentColor = if (active) colors.primary else colors.inkTertiary,
-            badgeContainerColor = if (active) colors.primaryContainer else colors.well,
+            badgeText = if (active) {
+                "主链路 · 已开"
+            } else {
+                "已关闭"
+            },
+            badgeContentColor = if (active) {
+                colors.onSuccessContainer
+            } else {
+                colors.inkTertiary
+            },
+            badgeContainerColor = if (active) {
+                colors.successContainer
+            } else {
+                colors.well
+            },
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "睡眠模式同步勿扰",
@@ -89,7 +103,7 @@ fun WatchToPhoneCard(
             CardDivider()
             ChoiceChipsRow(
                 title = "退出防抖延迟",
-                summary = "手表退出睡眠后稍作等待再关闭勿扰，避免状态抖动闪断",
+                summary = "手表退出睡眠后稍作等待再关闭勿扰，避免状态抖动",
                 options = OffDelayOptions,
                 selected = config.offDelayMs,
                 enabled = active,

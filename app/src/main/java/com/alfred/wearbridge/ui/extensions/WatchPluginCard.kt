@@ -3,10 +3,12 @@ package com.alfred.wearbridge.ui.extensions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,11 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
@@ -48,9 +56,12 @@ import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.TonalWell
+import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -66,20 +77,23 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val watchPluginTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+private val watchPluginShortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /**
- * Watch plugin bridge card for the DirtyFrag Wear OS app (`/Users/alfred/Developer/DirtyFragCheck`).
+ * Channel 2: DirtyFrag Watch Plugin Console (Wear OS Data Layer).
  *
- * The watch plugin opens into a minimal waiting screen and advertises itself via the Wear OS
- * Data Layer; this card shows the link status and lets the phone trigger watch-side unlock
- * features (starting with Sleep Apnea unlock, which runs the shared environment check first)
- * while streaming live progress and results back.
+ * Includes:
+ * - Connection, certificate verification, and device/version status header (`更新` / `刷新`)
+ * - 7-phase watch plugin APK installation & update manager + [WatchPluginReleaseSheet]
+ * - 4 distinct collapsible accordion groups covering all 55+ privileged watch commands ([WatchPluginToolkitSections])
+ * - Live streaming & final command output surfaced via sticky [WatchPluginTerminalBar] + [WatchPluginTerminalSheet]
  */
 @Composable
 fun WatchPluginCard(
     state: AppUiState,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTerminal: () -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -104,191 +118,190 @@ fun WatchPluginCard(
         else -> "未连接"
     }
     val badgeFg = when {
-        plugin.securityError != null -> colors.danger
-        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primary
+        plugin.securityError != null -> colors.onDangerContainer
+        plugin.silentApkUploading || plugin.executing -> colors.onPrimaryContainer
+        plugin.connected -> colors.onSuccessContainer
+        plugin.isRefreshing -> colors.onPrimaryContainer
         else -> colors.inkTertiary
     }
     val badgeBg = when {
         plugin.securityError != null -> colors.dangerContainer
-        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primaryContainer
+        plugin.silentApkUploading || plugin.executing -> colors.primaryContainer
+        plugin.connected -> colors.successContainer
+        plugin.isRefreshing -> colors.primaryContainer
         else -> colors.well
     }
-    val statusTint = when {
+    val badgeDot = when {
         plugin.securityError != null -> colors.danger
-        plugin.silentApkUploading || plugin.executing || plugin.connected -> colors.primary
-        else -> colors.inkTertiary
+        plugin.silentApkUploading || plugin.executing || plugin.isRefreshing -> colors.primary
+        plugin.connected -> colors.success
+        else -> null
     }
 
-    Column(modifier = modifier) {
-        SectionHeader(
-            title = "手表插件",
-            badgeText = badgeText,
-            badgeContentColor = badgeFg,
-            badgeContainerColor = badgeBg,
-        )
-        Spacer(Modifier.height(4.dp))
-        SurfaceCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    val deviceMeta = buildString {
+        if (plugin.connected && plugin.model.isNotBlank()) {
+            append(plugin.model)
+            if (plugin.sdk > 0) {
+                append(" · API ")
+                append(plugin.sdk)
+            }
+            if (plugin.appVersion.isNotBlank()) {
+                append(" · v")
+                append(plugin.appVersion.removePrefix("v").removePrefix("V"))
+            }
+        } else if (pluginUpdate.installedVersion != null) {
+            append("已记录 v")
+            append(pluginUpdate.installedVersion.removePrefix("v").removePrefix("V"))
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap),
+    ) {
+        Column {
+            SectionHeader(
+                title = "DirtyFrag 手表插件控制台",
+                subtitle = "通过 Wear OS Data Layer 证书校验通道直接执行手表特权工具",
+                badgeText = "Data Layer",
+                badgeContentColor = colors.onTealContainer,
+                badgeContainerColor = colors.tealContainer,
+            )
+            Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
+
+            SurfaceCard(
+                borderColor = if (plugin.securityError != null) {
+                    colors.danger.copy(alpha = if (colors.isDark) 0.34f else 0.25f)
+                } else {
+                    Color.Transparent
+                },
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(statusTint, CircleShape),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = sanitizeWatchPluginText(plugin.statusText),
-                            style = type.cardSummary,
-                            color = statusTint,
+                    // Connection, auth & version header row with quick `更新` / `刷新` actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatusPill(
+                            text = badgeText,
+                            contentColor = badgeFg,
+                            containerColor = badgeBg,
+                            dotColor = badgeDot,
                         )
-                        if (plugin.connected && plugin.model.isNotBlank()) {
-                            val deviceMeta = buildString {
-                                append("手表：")
-                                append(plugin.model)
-                                if (plugin.sdk > 0) {
-                                    append(" / API ")
-                                    append(plugin.sdk)
-                                }
-                                if (plugin.appVersion.isNotBlank()) {
-                                    append(" / v")
-                                    append(plugin.appVersion.removePrefix("v").removePrefix("V"))
-                                }
-                            }
+                        if (deviceMeta.isNotBlank()) {
                             Text(
                                 text = deviceMeta,
+                                modifier = Modifier.weight(1f),
                                 style = type.monoMeta,
                                 color = colors.inkTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
+                        if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
+                            InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+                        } else {
+                            HeaderMiniButton(
+                                text = if (pluginUpdate.hasUpdate) "更新" else "版本",
+                                highlighted = pluginUpdate.hasUpdate,
+                                enabled = !pluginUpdate.isBusy,
+                                onClick = {
+                                    if (pluginUpdate.latestRelease != null) {
+                                        showReleaseSheet = true
+                                    } else {
+                                        onAction(AppUiAction.CheckWatchPluginUpdate(manual = true))
+                                    }
+                                },
+                            )
+                            HeaderMiniButton(
+                                text = "刷新",
+                                highlighted = false,
+                                enabled = !plugin.isRefreshing && !plugin.executing && !plugin.silentApkUploading,
+                                onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
                             )
                         }
                     }
-                    if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
-                        InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+
+                    Text(
+                        text = sanitizeWatchPluginText(plugin.statusText),
+                        style = type.cardSummary,
+                        color = if (plugin.securityError != null) colors.danger else colors.inkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    plugin.securityError?.let { errorMsg ->
+                        InlineCallout(
+                            text = errorMsg,
+                            tone = CalloutTone.DANGER,
+                            icon = MiuixIcons.Info,
+                        )
                     }
-                }
 
-                plugin.securityError?.let { errorMsg ->
-                    InlineCallout(
-                        text = errorMsg,
-                        tone = CalloutTone.DANGER,
-                        icon = MiuixIcons.Info,
-                    )
-                }
-
-                if ((plugin.executing || plugin.silentApkUploading) && plugin.progressLines.isNotEmpty()) {
-                    LogPreviewBox(
-                        text = plugin.progressLines.joinToString("\n"),
-                        autoScrollToEnd = true,
-                    )
-                }
-
-                plugin.lastResult?.let { result ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (plugin.executing || plugin.silentApkUploading || plugin.lastResult != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            val summaryHint = when {
+                                plugin.executing || plugin.silentApkUploading -> {
+                                    plugin.progressLines.lastOrNull()?.takeIf { it.isNotBlank() }
+                                        ?: "正在接收手表实时日志…"
+                                }
+
+                                plugin.lastResult != null -> {
+                                    val res = plugin.lastResult
+                                    val titleText = res.title.ifBlank { res.command?.title ?: "执行结果" }
+                                    if (res.ok) "最近完成：$titleText" else "最近失败：$titleText"
+                                }
+
+                                else -> ""
+                            }
                             Text(
-                                text = (if (result.ok) "✓ " else "✗ ") + result.title.ifBlank {
-                                    result.command?.title ?: "执行结果"
-                                },
+                                text = summaryHint,
                                 modifier = Modifier.weight(1f),
-                                style = type.tileTitle,
-                                color = if (result.ok) colors.primary else colors.danger,
-                                maxLines = 2,
+                                style = type.caption,
+                                color = when {
+                                    plugin.executing || plugin.silentApkUploading -> colors.primary
+                                    plugin.lastResult?.ok == false -> colors.danger
+                                    plugin.lastResult?.ok == true -> colors.success
+                                    else -> colors.inkSecondary
+                                },
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (result.receivedAtMs > 0L) {
-                                Text(
-                                    text = formatWatchPluginTime(result.receivedAtMs),
-                                    style = type.monoMeta,
-                                    color = colors.inkTertiary,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                            }
-                        }
-                        if (result.summary.isNotBlank()) {
-                            Text(
-                                text = result.summary,
-                                style = type.cardSummary,
-                                color = colors.inkSecondary,
+                            HeaderMiniButton(
+                                text = "查看终端",
+                                highlighted = false,
+                                enabled = true,
+                                onClick = onOpenTerminal,
                             )
-                        }
-                        if (result.text.isNotBlank()) {
-                            LogPreviewBox(text = result.text)
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (result.text.isNotBlank()) {
-                                ActionChip(
-                                    text = "复制完整结果",
-                                    icon = MiuixIcons.Copy,
-                                    accentColor = colors.inkSecondary,
-                                    onClick = {
-                                        onAction(
-                                            AppUiAction.CopyText(
-                                                label = "手表插件结果",
-                                                text = buildString {
-                                                    appendLine(result.title)
-                                                    if (result.summary.isNotBlank()) appendLine(result.summary)
-                                                    if (result.text.isNotBlank()) appendLine().append(result.text)
-                                                }.trim(),
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                            if (!plugin.executing) {
-                                ActionChip(
-                                    text = "清除",
-                                    icon = MiuixIcons.Close,
-                                    accentColor = colors.inkSecondary,
-                                    onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
-                                )
-                            }
                         }
                     }
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ActionChip(
-                        text = if (plugin.isRefreshing) "探测中…" else "刷新连接",
-                        icon = MiuixIcons.Refresh,
-                        enabled = !plugin.isRefreshing && !plugin.executing && !plugin.silentApkUploading,
-                        accentColor = colors.inkSecondary,
-                        onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
-                    )
-                }
+                CardDivider()
+
+                WatchPluginUpdateSubSection(
+                    pluginUpdate = pluginUpdate,
+                    watchConnected = plugin.connected,
+                    onAction = onAction,
+                    onOpenDetails = { showReleaseSheet = true },
+                )
             }
-
-            CardDivider()
-
-            WatchPluginUpdateSubSection(
-                pluginUpdate = pluginUpdate,
-                watchConnected = plugin.connected,
-                onAction = onAction,
-                onOpenDetails = { showReleaseSheet = true },
-            )
         }
 
-        Spacer(Modifier.height(14.dp))
-
+        // 4 Distinct Collapsible Accordion Groups (55+ Privileged Commands)
         WatchPluginToolkitSections(
             state = state,
             onAction = onAction,
@@ -302,6 +315,336 @@ fun WatchPluginCard(
         onAction = onAction,
         onDismiss = { showReleaseSheet = false },
     )
+}
+
+/**
+ * Sticky bottom live terminal log bar anchored above the bottom navigation bar in Segment 2 (`工具与插件`).
+ * Displays latest live streaming output or completed result summary with a 1-tap `终端` button.
+ */
+@Composable
+fun WatchPluginTerminalBar(
+    plugin: WatchPluginUiState,
+    onOpenTerminal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val isRunning = plugin.executing || plugin.silentApkUploading
+    val lastResult = plugin.lastResult
+
+    val dotColor: Color? = when {
+        isRunning -> null
+        plugin.securityError != null -> colors.danger
+        lastResult != null -> if (lastResult.ok) colors.success else colors.danger
+        else -> null
+    }
+
+    val lineText = when {
+        isRunning -> {
+            val latestProgress = plugin.progressLines.lastOrNull { it.isNotBlank() }
+            latestProgress ?: plugin.activeCommand?.title?.let { "正在执行：$it…" } ?: "正在执行手表命令…"
+        }
+
+        plugin.securityError != null -> plugin.securityError
+
+        lastResult != null -> {
+            val titleText = lastResult.title.ifBlank { lastResult.command?.title ?: "命令已完成" }
+            val statePrefix = if (lastResult.ok) "成功" else "失败"
+            val timeSuffix = if (lastResult.receivedAtMs > 0L) {
+                " · ${formatWatchPluginShortTime(lastResult.receivedAtMs)}"
+            } else {
+                ""
+            }
+            "$statePrefix · $titleText$timeSuffix"
+        }
+
+        else -> "手表插件终端就绪 · 点击展开输出"
+    }
+
+    val textColor = when {
+        isRunning -> colors.primary
+        plugin.securityError != null -> colors.danger
+        lastResult?.ok == false -> colors.danger
+        lastResult?.ok == true -> colors.inkPrimary
+        else -> colors.inkSecondary
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (colors.isDark) 10.dp else 6.dp,
+                shape = WearBridgeTokens.WellShape,
+                clip = false,
+            )
+            .clip(WearBridgeTokens.WellShape)
+            .background(colors.cardElevated)
+            .border(
+                width = WearBridgeTokens.HairlineBorder,
+                color = if (isRunning) {
+                    colors.primary.copy(alpha = 0.45f)
+                } else {
+                    colors.controlBorder
+                },
+                shape = WearBridgeTokens.WellShape,
+            )
+            .clickable(
+                role = Role.Button,
+                onClick = onOpenTerminal,
+            )
+            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (isRunning) {
+            InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
+        } else if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(dotColor, CircleShape),
+            )
+        } else {
+            Icon(
+                imageVector = WearBridgeIcons.WatchTerminal,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = colors.inkTertiary,
+            )
+        }
+
+        Text(
+            text = lineText,
+            modifier = Modifier.weight(1f),
+            style = type.monoMeta,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Box(
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .clip(WearBridgeTokens.ChipShape)
+                .background(if (isRunning) colors.primarySolid else colors.primaryContainer)
+                .clickable(
+                    role = Role.Button,
+                    onClick = onOpenTerminal,
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "终端",
+                style = type.chip.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isRunning) colors.onPrimary else colors.onPrimaryContainer,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Full scrollable live terminal sheet for DirtyFrag watch plugin streaming output & completed results,
+ * providing 1-tap full copy and clear controls.
+ */
+@Composable
+fun WatchPluginTerminalSheet(
+    show: Boolean,
+    plugin: WatchPluginUiState,
+    onAction: (AppUiAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val isRunning = plugin.executing || plugin.silentApkUploading
+    val result = plugin.lastResult
+
+    WindowBottomSheet(
+        show = show,
+        title = "手表插件终端日志",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    isRunning -> {
+                        StatusPill(
+                            text = plugin.activeCommand?.title ?: "命令执行中",
+                            contentColor = colors.onPrimaryContainer,
+                            containerColor = colors.primaryContainer,
+                            dotColor = colors.primary,
+                        )
+                    }
+
+                    result != null -> {
+                        StatusPill(
+                            text = if (result.ok) "执行成功" else "执行失败",
+                            contentColor = if (result.ok) colors.onSuccessContainer else colors.onDangerContainer,
+                            containerColor = if (result.ok) colors.successContainer else colors.dangerContainer,
+                            dotColor = if (result.ok) colors.success else colors.danger,
+                        )
+                    }
+
+                    else -> {
+                        StatusPill(
+                            text = if (plugin.connected) "已连接就绪" else "未连接",
+                            contentColor = if (plugin.connected) colors.onSuccessContainer else colors.inkTertiary,
+                            containerColor = if (plugin.connected) colors.successContainer else colors.well,
+                            dotColor = if (plugin.connected) colors.success else null,
+                        )
+                    }
+                }
+
+                if (plugin.connected && plugin.model.isNotBlank()) {
+                    StatusPill(
+                        text = plugin.model,
+                        contentColor = colors.inkSecondary,
+                        containerColor = colors.well,
+                    )
+                }
+
+                if (result != null && result.receivedAtMs > 0L) {
+                    Text(
+                        text = formatWatchPluginTime(result.receivedAtMs),
+                        style = type.monoMeta,
+                        color = colors.inkTertiary,
+                    )
+                }
+            }
+
+            if (isRunning) {
+                val streamText = if (plugin.progressLines.isNotEmpty()) {
+                    plugin.progressLines.joinToString("\n")
+                } else {
+                    "已发送命令，正在等待手表端回传实时日志…"
+                }
+                LogPreviewBox(
+                    text = streamText,
+                    autoScrollToEnd = true,
+                )
+            } else if (result != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = result.title.ifBlank { result.command?.title ?: "执行结果" },
+                        style = type.rowTitle,
+                        color = if (result.ok) colors.inkPrimary else colors.danger,
+                    )
+                    if (result.summary.isNotBlank()) {
+                        Text(
+                            text = result.summary,
+                            style = type.cardSummary,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                    if (result.text.isNotBlank()) {
+                        LogPreviewBox(
+                            text = result.text,
+                            autoScrollToEnd = false,
+                        )
+                    }
+                }
+            } else {
+                TonalWell(
+                    cornerRadius = WearBridgeTokens.WellRadius,
+                    containerColor = colors.well,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Text(
+                        text = "尚未产生命令输出。展开下方 4 组工具箱并执行任意手表命令后，实时流式进度与完整返回日志将汇聚在此处。",
+                        style = type.cardSummary,
+                        color = colors.inkSecondary,
+                    )
+                }
+            }
+
+            val copyPayload = when {
+                isRunning && plugin.progressLines.isNotEmpty() -> plugin.progressLines.joinToString("\n")
+                result != null -> buildString {
+                    appendLine(result.title)
+                    if (result.summary.isNotBlank()) {
+                        appendLine(result.summary)
+                    }
+                    if (result.text.isNotBlank()) {
+                        appendLine()
+                        append(result.text)
+                    }
+                }.trim()
+
+                else -> ""
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (copyPayload.isNotBlank()) {
+                    ActionChip(
+                        text = "复制完整结果",
+                        icon = MiuixIcons.Copy,
+                        accentColor = colors.primary,
+                        onClick = {
+                            onAction(
+                                AppUiAction.CopyText(
+                                    label = "手表插件结果",
+                                    text = copyPayload,
+                                ),
+                            )
+                        },
+                    )
+                }
+                if (!isRunning && result != null) {
+                    ActionChip(
+                        text = "清除记录",
+                        icon = MiuixIcons.Close,
+                        accentColor = colors.inkSecondary,
+                        onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderMiniButton(
+    text: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    Box(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(WearBridgeTokens.ChipShape)
+            .alpha(if (enabled) 1f else 0.42f)
+            .background(if (highlighted) colors.primaryContainer else colors.well)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = type.chip.copy(fontWeight = FontWeight.SemiBold),
+            color = if (highlighted) colors.onPrimaryContainer else colors.inkPrimary,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -318,31 +661,35 @@ private fun WatchPluginUpdateSubSection(
     val installedVer = pluginUpdate.installedVersion
 
     val statusPill = when {
-        pluginUpdate.isChecking -> Triple("检测中", colors.primary, colors.primaryContainer)
+        pluginUpdate.isChecking -> Triple("检测中", colors.onPrimaryContainer, colors.primaryContainer)
         phase is WatchPluginInstallPhase.Downloading -> Triple(
             phase.percent?.let { "$it%" } ?: "下载中",
-            if (latest?.isPrerelease == true) colors.warning else colors.primary,
+            if (latest?.isPrerelease == true) colors.onWarningContainer else colors.onPrimaryContainer,
             if (latest?.isPrerelease == true) colors.warningContainer else colors.primaryContainer,
         )
-        phase is WatchPluginInstallPhase.Verifying -> Triple("校验中", colors.primary, colors.primaryContainer)
+
+        phase is WatchPluginInstallPhase.Verifying -> Triple("校验中", colors.onPrimaryContainer, colors.primaryContainer)
         phase is WatchPluginInstallPhase.Pushing -> Triple(
             if (phase.transport.label.isNotEmpty()) "${phase.transport.label}推送中" else "推送中",
-            colors.primary,
+            colors.onPrimaryContainer,
             colors.primaryContainer,
         )
-        phase is WatchPluginInstallPhase.Pushed -> Triple("已推送", colors.primary, colors.primaryContainer)
-        phase is WatchPluginInstallPhase.Failed -> Triple("操作失败", colors.danger, colors.dangerContainer)
+
+        phase is WatchPluginInstallPhase.Pushed -> Triple("已推送", colors.onSuccessContainer, colors.successContainer)
+        phase is WatchPluginInstallPhase.Failed -> Triple("操作失败", colors.onDangerContainer, colors.dangerContainer)
         latest != null && installedVer != null && pluginUpdate.hasUpdate -> Triple(
             "有更新 ${latest.tag}",
-            if (latest.isPrerelease) colors.warning else colors.primary,
+            if (latest.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
             if (latest.isPrerelease) colors.warningContainer else colors.primaryContainer,
         )
+
         latest != null && installedVer == null -> Triple(
             "可安装 ${latest.tag}",
-            if (latest.isPrerelease) colors.warning else colors.primary,
+            if (latest.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
             if (latest.isPrerelease) colors.warningContainer else colors.primaryContainer,
         )
-        latest != null && !pluginUpdate.hasUpdate -> Triple("已是最新", colors.primary, colors.primaryContainer)
+
+        latest != null && !pluginUpdate.hasUpdate -> Triple("已是最新", colors.onSuccessContainer, colors.successContainer)
         else -> null
     }
 
@@ -373,7 +720,7 @@ private fun WatchPluginUpdateSubSection(
                 if (latest?.isPrerelease == true) {
                     MicroBadge(
                         text = "测试版",
-                        contentColor = colors.warning,
+                        contentColor = colors.onWarningContainer,
                         containerColor = colors.warningContainer,
                     )
                 }
@@ -398,14 +745,10 @@ private fun WatchPluginUpdateSubSection(
                     targetValue = targetProgress,
                     label = "watch_plugin_download_progress",
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(WearBridgeTokens.ChipShape)
-                        .background(colors.well)
-                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                TonalWell(
+                    cornerRadius = WearBridgeTokens.WellRadius,
+                    containerColor = colors.well,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -430,22 +773,24 @@ private fun WatchPluginUpdateSubSection(
                         }
                     }
                     if (phase.progress != null) {
+                        Spacer(Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
-                                .clip(WearBridgeTokens.MicroBadgeShape)
-                                .background(colors.divider),
+                                .clip(WearBridgeTokens.PillShape)
+                                .background(colors.gaugeTrack),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                                     .fillMaxHeight()
-                                    .clip(WearBridgeTokens.MicroBadgeShape)
+                                    .clip(WearBridgeTokens.PillShape)
                                     .background(accentColor),
                             )
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -516,8 +861,8 @@ private fun WatchPluginUpdateSubSection(
         }
 
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (phase is WatchPluginInstallPhase.Downloading) {
@@ -609,7 +954,6 @@ private fun WatchPluginReleaseSheet(
         onDismissRequest = onDismiss,
     ) {
         if (latest != null) {
-            val accentColor = if (latest.isPrerelease) colors.warning else colors.primary
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -623,7 +967,7 @@ private fun WatchPluginReleaseSheet(
                 ) {
                     StatusPill(
                         text = if (latest.isPrerelease) "测试版" else "正式版",
-                        contentColor = accentColor,
+                        contentColor = if (latest.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
                         containerColor = if (latest.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
                     StatusPill(
@@ -657,7 +1001,7 @@ private fun WatchPluginReleaseSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 220.dp)
-                        .clip(WearBridgeTokens.TileShape)
+                        .clip(WearBridgeTokens.WellShape)
                         .background(colors.well)
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp),
@@ -666,7 +1010,7 @@ private fun WatchPluginReleaseSheet(
                         text = latest.notes.ifBlank {
                             "此手表插件通过 GitHub Releases 发布，下载校验完成后可直接推送至手表安装。"
                         },
-                        style = type.cardSummary,
+                        style = type.body,
                         color = colors.inkPrimary,
                     )
                 }
@@ -819,12 +1163,11 @@ private fun LogPreviewBox(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
-            .clip(WearBridgeTokens.ChipShape)
+            .heightIn(min = 100.dp, max = 320.dp)
+            .clip(WearBridgeTokens.WellShape)
             .background(colors.well)
-            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
             .verticalScroll(scrollState)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
             text = text,
@@ -834,12 +1177,20 @@ private fun LogPreviewBox(
     }
 }
 
-private fun sanitizeWatchPluginText(raw: String): String =
-    raw.replace("DirtyFrag 插件", "手表插件")
+private fun sanitizeWatchPluginText(raw: String): String {
+    return raw.replace("DirtyFrag 插件", "手表插件")
         .replace("DirtyFrag", "手表")
         .replace("手表手表", "手表")
+}
 
-private fun formatWatchPluginTime(epochMs: Long): String =
-    watchPluginTimeFormatter.format(
+private fun formatWatchPluginTime(epochMs: Long): String {
+    return watchPluginTimeFormatter.format(
         Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
     )
+}
+
+private fun formatWatchPluginShortTime(epochMs: Long): String {
+    return watchPluginShortTimeFormatter.format(
+        Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
+    )
+}

@@ -11,12 +11,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /**
- * Root WearBridge theme wrapping [MiuixTheme] with Xiaomi HyperOS's default Light/Dark
- * and Monet system color schemes, providing [WearBridgeColors] and [WearBridgeTypography].
+ * Root WearBridge 2.0 theme wrapping [MiuixTheme] with HyperOS Precision Telemetry
+ * Light, OLED Dark, and Monet dynamic color schemes.
  */
 @Composable
 fun WearBridgeTheme(
@@ -29,6 +27,7 @@ fun WearBridgeTheme(
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM, ThemeMode.MONET -> systemDark
     }
+    val isMonet = themeMode == ThemeMode.MONET
 
     val controller = remember(themeMode) {
         val schemeMode = when (themeMode) {
@@ -39,8 +38,8 @@ fun WearBridgeTheme(
         }
         ThemeController(
             colorSchemeMode = schemeMode,
-            lightColors = lightColorScheme(),
-            darkColors = darkColorScheme(),
+            lightColors = wearBridgeMiuixLightColors(),
+            darkColors = wearBridgeMiuixDarkColors(),
             colorSpec = ThemeColorSpec.Spec2025,
             paletteStyle = ThemePaletteStyle.TonalSpot,
         )
@@ -50,8 +49,12 @@ fun WearBridgeTheme(
 
     MiuixTheme(controller = controller) {
         val miuixColors = MiuixTheme.colorScheme
-        val palette = remember(miuixColors, effectiveDark) {
-            miuixWearBridgeColors(miuixColors, isDark = effectiveDark)
+        val palette = remember(miuixColors, effectiveDark, isMonet) {
+            miuixWearBridgeColors(
+                miuix = miuixColors,
+                isDark = effectiveDark,
+                isMonet = isMonet,
+            )
         }
 
         CompositionLocalProvider(

@@ -7,10 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -36,9 +40,11 @@ import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.StatusPill
+import com.alfred.wearbridge.ui.components.TonalWell
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Copy
@@ -55,12 +61,10 @@ import java.time.format.DateTimeFormatter
 private val compatTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
 
 /**
- * Per-APK compatibility diagnostic & recovery sheet displaying:
- * - Target APK metadata (`packageName`, `versionName (longVersionCode)`, split count, scan mode,
- *   LSPosed scope state, last scan time)
- * - Quick actions (`重新扫描`, `请求作用域`, `重启应用`, `导出诊断`, `复制摘要`)
- * - Expandable `HookUnit` -> per-`HookPoint` resolution table + collapsible `高级控制`
- * - Recent `RUNTIME_FAULT` stack tops
+ * Flattened 2-level per-APK compatibility diagnostic & recovery sheet:
+ * - Level 1: `WindowBottomSheet` with package metadata pills, reflection fallback notice, and quick actions
+ * - Level 2: Single-depth borderless `TonalWell` cards per `HookUnit` with flat divider-separated
+ *   `HookPoint` rows (no 3rd-level card nesting), direct recovery controls, and recent runtime faults.
  */
 @Composable
 fun ApkCompatDetailSheet(
@@ -77,7 +81,7 @@ fun ApkCompatDetailSheet(
 
     WindowBottomSheet(
         show = show && pkg != null,
-        title = pkg?.displayName,
+        title = pkg?.let { "${it.displayName} · Hook 兼容诊断" },
         onDismissRequest = onDismiss,
     ) {
         if (pkg != null) {
@@ -85,7 +89,7 @@ fun ApkCompatDetailSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
+                    .heightIn(max = 580.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -95,6 +99,7 @@ fun ApkCompatDetailSheet(
                     style = type.monoMeta,
                     color = colors.inkTertiary,
                 )
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -120,8 +125,18 @@ fun ApkCompatDetailSheet(
                         )
                     }
                     when (pkg.inLspScope) {
-                        true -> StatusPill("作用域已勾选", colors.primary, colors.primaryContainer)
-                        false -> StatusPill("未勾选作用域", colors.warning, colors.warningContainer)
+                        true -> StatusPill(
+                            text = "作用域已勾选",
+                            contentColor = colors.onSuccessContainer,
+                            containerColor = colors.successContainer,
+                        )
+
+                        false -> StatusPill(
+                            text = "未勾选作用域",
+                            contentColor = colors.onWarningContainer,
+                            containerColor = colors.warningContainer,
+                        )
+
                         null -> Unit
                     }
                     if (pkg.scannedAtMs > 0L) {
@@ -139,22 +154,25 @@ fun ApkCompatDetailSheet(
                         tone = CalloutTone.INFO,
                         icon = MiuixIcons.Info,
                     )
+
                     ScanFallbackReason.APK_UNREADABLE -> InlineCallout(
                         text = "目标 APK 文件受限无法直读，已退回运行期反射验证；授予 Root 权限后可启用静态扫描。",
                         tone = CalloutTone.WARNING,
                         icon = MiuixIcons.Info,
                     )
+
                     ScanFallbackReason.DEXKIT_INIT_ERROR -> InlineCallout(
                         text = "静态扫描引擎初始化异常，已自动退回运行期反射验证。",
                         tone = CalloutTone.WARNING,
                         icon = MiuixIcons.Info,
                     )
+
                     null -> Unit
                 }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ActionChip(
                         text = if (pkg.isScanning) "扫描中…" else "重新扫描",
@@ -192,23 +210,26 @@ fun ApkCompatDetailSheet(
                     )
                 }
 
-                HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                HorizontalDivider(
+                    thickness = WearBridgeTokens.DividerThickness,
+                    color = colors.divider,
+                )
 
                 Text(
                     text = "Hook 单元详情（${pkg.units.size}）",
-                    style = type.label,
-                    color = colors.inkPrimary,
+                    style = type.sectionHeader,
+                    color = colors.inkSecondary,
                 )
                 if (pkg.units.isEmpty()) {
                     Text(
-                        text = "当前阶段该应用尚未注册声明式扫描单元（仍由现有 Hook 正常运行，将在后续迁移阶段逐步接入自动扫描）。",
+                        text = "当前阶段该应用尚未注册声明式扫描单元（仍由现有 Hook 正常运行）。",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pkg.units.forEach { unit ->
-                            UnitCompatExpandableCard(
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (unit in pkg.units) {
+                            UnitCompatFlatCard(
                                 unit = unit,
                                 onResetBreaker = {
                                     onAction(AppUiAction.ResetUnitCircuitBreaker(pkg.packageName, unit.unitId))
@@ -226,38 +247,56 @@ fun ApkCompatDetailSheet(
                 }
 
                 if (pkg.recentFaults.isNotEmpty()) {
-                    HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                    HorizontalDivider(
+                        thickness = WearBridgeTokens.DividerThickness,
+                        color = colors.divider,
+                    )
                     Text(
                         text = "最近运行期异常（${pkg.recentFaults.size}）",
-                        style = type.label,
+                        style = type.sectionHeader,
                         color = colors.danger,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pkg.recentFaults.take(10).forEach { fault ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(WearBridgeTokens.ChipShape)
-                                    .background(colors.well)
-                                    .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.30f), WearBridgeTokens.ChipShape)
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(WearBridgeTokens.WellShape)
+                            .background(colors.dangerContainer)
+                            .border(
+                                width = WearBridgeTokens.HairlineBorder,
+                                color = colors.danger.copy(alpha = if (colors.isDark) 0.36f else 0.25f),
+                                shape = WearBridgeTokens.WellShape,
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val faultsToShow = pkg.recentFaults.take(10)
+                        faultsToShow.forEachIndexed { index, fault ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    thickness = WearBridgeTokens.DividerThickness,
+                                    color = colors.danger.copy(alpha = 0.20f),
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${fault.payload.unitId} / ${fault.payload.phase.name}",
-                                        style = type.label,
-                                        color = colors.inkPrimary,
+                                        text = "[RuntimeFault x${fault.payload.failureCount}] ${fault.payload.unitId} / ${fault.payload.phase.name}",
+                                        style = type.monoMeta,
+                                        color = colors.onDangerContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (fault.payload.tripped) {
-                                        MicroBadge("已熔断", colors.danger, colors.dangerContainer)
+                                        MicroBadge(
+                                            text = "已熔断",
+                                            contentColor = colors.onDangerContainer,
+                                            containerColor = colors.danger.copy(alpha = 0.16f),
+                                        )
                                     }
                                 }
                                 Text(
@@ -273,7 +312,7 @@ fun ApkCompatDetailSheet(
                                     )
                                 }
                                 Text(
-                                    text = "${formatCompatTime(fault.timestampMs)} proc=${fault.processName} count=${fault.payload.failureCount}",
+                                    text = "${formatCompatTime(fault.timestampMs)} · proc=${fault.processName}",
                                     style = type.monoMeta,
                                     color = colors.inkTertiary,
                                 )
@@ -302,8 +341,12 @@ fun ApkCompatDetailSheet(
     )
 }
 
+/**
+ * Single-depth unit block inside [ApkCompatDetailSheet] — points render as flat divider-separated rows
+ * rather than 3rd-level nested cards.
+ */
 @Composable
-private fun UnitCompatExpandableCard(
+private fun UnitCompatFlatCard(
     unit: UnitCompatUiItem,
     onResetBreaker: () -> Unit,
     onSetOverride: (UnitOverride?) -> Unit,
@@ -318,19 +361,17 @@ private fun UnitCompatExpandableCard(
     }
     var showAdvanced by remember(unit.unitId) { mutableStateOf(false) }
     val pill = unitStatePillStyle(unit.effectiveState)
+    val isTripped = unit.trippedRecord != null || unit.effectiveState == HookAvailabilityState.RUNTIME_FAILED
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(WearBridgeTokens.ChipShape)
-            .background(colors.well)
-            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    TonalWell(
+        cornerRadius = WearBridgeTokens.WellRadius,
+        containerColor = colors.well,
+        contentPadding = PaddingValues(14.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 40.dp)
                 .clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -338,12 +379,13 @@ private fun UnitCompatExpandableCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = unit.unitId,
-                    style = type.label,
+                    style = type.rowTitle,
                     color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!unit.summaryReason.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = unit.summaryReason,
                         style = type.caption,
@@ -365,9 +407,16 @@ private fun UnitCompatExpandableCard(
                 containerColor = pill.bg,
                 dotColor = pill.dot,
             )
+            Icon(
+                imageVector = if (expanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                modifier = Modifier.size(16.dp),
+                tint = colors.inkTertiary,
+            )
         }
 
         if (unit.override != null || unit.runtimeObservation != null) {
+            Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -375,7 +424,7 @@ private fun UnitCompatExpandableCard(
                 unit.override?.let { ov ->
                     MicroBadge(
                         text = "覆盖：${ov.name}",
-                        contentColor = colors.warning,
+                        contentColor = colors.onWarningContainer,
                         containerColor = colors.warningContainer,
                     )
                 }
@@ -393,54 +442,85 @@ private fun UnitCompatExpandableCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (unit.points.isNotEmpty()) {
-                    unit.points.forEach { (pointId, rec) ->
+                    HorizontalDivider(
+                        thickness = WearBridgeTokens.DividerThickness,
+                        color = colors.divider,
+                    )
+                    val pointEntries = unit.points.entries.toList()
+                    pointEntries.forEachIndexed { index, (pointId, rec) ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                thickness = WearBridgeTokens.DividerThickness,
+                                color = colors.divider,
+                            )
+                        }
                         val pointColor = when (rec.status) {
-                            PointResolveStatus.RESOLVED -> colors.primary
+                            PointResolveStatus.RESOLVED -> colors.onSuccessContainer
                             PointResolveStatus.RUNTIME_DEFERRED -> colors.inkSecondary
-                            PointResolveStatus.MISSING_OPTIONAL -> colors.warning
+                            PointResolveStatus.MISSING_OPTIONAL -> colors.onWarningContainer
                             PointResolveStatus.MISSING_REQUIRED,
                             PointResolveStatus.MISSING_GUARD,
                             PointResolveStatus.AMBIGUOUS,
-                            -> colors.danger
+                            -> colors.onDangerContainer
                         }
+                        val strategyName = rec.strategyUsed?.name?.lowercase() ?: "none"
+                        val statusTag = when (rec.status) {
+                            PointResolveStatus.RESOLVED -> "$strategyName · 正常"
+                            PointResolveStatus.RUNTIME_DEFERRED -> "runtime · 延迟"
+                            PointResolveStatus.MISSING_OPTIONAL -> "可选缺失"
+                            else -> rec.status.name
+                        }
+                        val memberSummary = rec.members.firstOrNull()?.let { m ->
+                            if (m.name.isNotEmpty()) {
+                                "${m.owner}#${m.name}${m.descriptor}"
+                            } else {
+                                m.owner
+                            }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(WearBridgeTokens.ChipShape)
-                                .background(colors.card)
-                                .padding(8.dp),
+                                .padding(vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = pointId,
                                     style = type.monoMeta,
                                     color = colors.inkPrimary,
                                     modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = rec.status.name,
-                                    style = type.microBadge,
+                                    text = statusTag,
+                                    style = type.monoMeta,
                                     color = pointColor,
+                                    maxLines = 1,
                                 )
                             }
-                            val strat = rec.strategyUsed?.name ?: "NONE"
-                            val memberSummary = rec.members.firstOrNull()?.let { m ->
-                                if (m.name.isNotEmpty()) "${m.owner}#${m.name}${m.descriptor}" else m.owner
+                            if (!memberSummary.isNullOrBlank()) {
+                                Text(
+                                    text = "$memberSummary (candidates=${rec.candidatesFound})",
+                                    style = type.monoMeta,
+                                    color = colors.inkSecondary,
+                                )
+                            } else {
+                                Text(
+                                    text = "strategy=$strategyName · candidates=${rec.candidatesFound}",
+                                    style = type.monoMeta,
+                                    color = colors.inkSecondary,
+                                )
                             }
-                            Text(
-                                text = "strategy=$strat candidates=${rec.candidatesFound}" +
-                                    (memberSummary?.let { "\n$it" } ?: ""),
-                                style = type.monoMeta,
-                                color = colors.inkSecondary,
-                            )
                             if (!rec.diagnosticHint.isNullOrBlank()) {
                                 Text(
                                     text = rec.diagnosticHint,
@@ -452,26 +532,45 @@ private fun UnitCompatExpandableCard(
                     }
                 }
 
-                ActionChip(
-                    text = if (showAdvanced) "收起高级控制" else "高级控制",
-                    icon = if (showAdvanced) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
-                    accentColor = colors.inkSecondary,
-                    onClick = { showAdvanced = !showAdvanced },
+                HorizontalDivider(
+                    thickness = WearBridgeTokens.DividerThickness,
+                    color = colors.divider,
                 )
+
+                // Direct primary recovery actions + collapsible advanced overrides
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (isTripped) {
+                        ActionChip(
+                            text = "重置熔断并重试",
+                            prominent = true,
+                            accentColor = colors.warning,
+                            onClick = onResetBreaker,
+                        )
+                    }
+                    if (unit.override != null) {
+                        ActionChip(
+                            text = "恢复自动策略",
+                            accentColor = colors.primary,
+                            onClick = { onSetOverride(null) },
+                        )
+                    }
+                    ActionChip(
+                        text = if (showAdvanced) "收起高级控制" else "高级控制",
+                        icon = if (showAdvanced) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+                        accentColor = colors.inkSecondary,
+                        onClick = { showAdvanced = !showAdvanced },
+                    )
+                }
+
                 AnimatedVisibility(visible = showAdvanced) {
                     FlowRow(
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (unit.trippedRecord != null || unit.effectiveState == HookAvailabilityState.RUNTIME_FAILED) {
-                            ActionChip(
-                                text = "重置熔断",
-                                prominent = true,
-                                accentColor = colors.warning,
-                                onClick = onResetBreaker,
-                            )
-                        }
                         if (unit.override != UnitOverride.FORCE_DISABLE) {
                             ActionChip(
                                 text = "强制禁用",
@@ -486,13 +585,6 @@ private fun UnitCompatExpandableCard(
                                 onClick = { onSetOverride(UnitOverride.FORCE_ENABLE) },
                             )
                         }
-                        if (unit.override != null) {
-                            ActionChip(
-                                text = "恢复自动策略",
-                                accentColor = colors.primary,
-                                onClick = { onSetOverride(null) },
-                            )
-                        }
                     }
                 }
             }
@@ -500,5 +592,8 @@ private fun UnitCompatExpandableCard(
     }
 }
 
-private fun formatCompatTime(epochMs: Long): String =
-    compatTimeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+private fun formatCompatTime(epochMs: Long): String {
+    return compatTimeFormatter.format(
+        Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
+    )
+}

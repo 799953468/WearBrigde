@@ -2,26 +2,35 @@ package com.alfred.wearbridge.ui.sync
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
+import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
+import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
+import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Info
 
-/** Event telemetry preferences and quick fallback-path sleep simulation strip. */
+/**
+ * Event telemetry preferences and collapsible fallback-path sleep simulation accordion
+ * (collapsed by default to avoid accidental triggers).
+ */
 @Composable
 fun SyncExtrasCard(
     config: SyncConfig,
@@ -29,15 +38,14 @@ fun SyncExtrasCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
 
     Column(modifier = modifier) {
-        SectionHeader(title = "联动记录与提示")
-        Spacer(Modifier.height(4.dp))
+        SectionHeader(title = "事件记录与提示")
+        Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             BridgeSwitchRow(
                 title = "记录联动事件",
-                summary = "在概览页日志与趋势图中追踪每次状态联动",
+                summary = "在总览页日志与近 7 天趋势图中追踪每次状态联动",
                 checked = config.reportEvents,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = checked) })
@@ -46,7 +54,7 @@ fun SyncExtrasCard(
             CardDivider()
             BridgeSwitchRow(
                 title = "切换勿扰时弹出提示",
-                summary = "后台自动切换勿扰时在手机屏幕弹出 Toast",
+                summary = "后台自动切换手机勿扰时在屏幕弹出 Toast 通知",
                 checked = config.syncToast,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(syncToast = checked) })
@@ -54,37 +62,48 @@ fun SyncExtrasCard(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(WearBridgeTokens.CardGap))
 
-        SectionHeader(
+        CollapsibleSectionCard(
             title = "快捷联调测试",
-            subtitle = "走本应用备用链路验证手机勿扰切换，不会影响手表状态",
-        )
-        Spacer(Modifier.height(4.dp))
-        SurfaceCard(contentPadding = PaddingValues(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            subtitle = "通过本应用备用链路模拟手表睡眠，不会影响真实手表状态",
+            icon = WearBridgeIcons.WatchTerminal,
+            iconTint = colors.primary,
+            iconContainer = colors.primaryContainer,
+            badgeText = "模拟睡眠",
+            badgeContentColor = colors.inkSecondary,
+            badgeContainerColor = colors.well,
+            initiallyExpanded = false,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
-                    text = "模拟进入睡眠",
-                    onClick = { onAction(AppUiAction.SimulateWatchSleep(true)) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-                TextButton(
-                    text = "模拟退出睡眠",
-                    onClick = { onAction(AppUiAction.SimulateWatchSleep(false)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (!config.syncEnabled) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "当前勿扰联动总开关已暂停，模拟睡眠事件将被忽略。",
-                    style = type.caption,
-                    color = colors.warning,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        text = "模拟进入睡眠",
+                        onClick = { onAction(AppUiAction.SimulateWatchSleep(true)) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                    TextButton(
+                        text = "模拟退出睡眠",
+                        onClick = { onAction(AppUiAction.SimulateWatchSleep(false)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!config.syncEnabled) {
+                    InlineCallout(
+                        text = "当前勿扰联动总开关已暂停，模拟睡眠事件将被忽略。",
+                        tone = CalloutTone.WARNING,
+                        icon = MiuixIcons.Info,
+                    )
+                }
             }
         }
     }

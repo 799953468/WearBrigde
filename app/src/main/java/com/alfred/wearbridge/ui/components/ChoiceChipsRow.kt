@@ -12,16 +12,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
@@ -35,8 +38,11 @@ data class ChoiceOption<T>(
 )
 
 /**
- * Direct-manipulation single-select choice tiles for DND level, off-delay,
- * echo suppression window, and cadence — crisp rectangular geometry with immediate visibility.
+ * Direct-manipulation single-select choice chips for DND level, off-delay,
+ * echo suppression window, full-charge thresholds, and sync intervals.
+ *
+ * Shows a 1-2 line [summary] by default, enforces >= 48dp accessible touch height,
+ * and spaces chips by >= 8dp.
  */
 @Composable
 fun <T> ChoiceChipsRow(
@@ -45,7 +51,8 @@ fun <T> ChoiceChipsRow(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") summary: String? = null,
+    summary: String? = null,
+    showSummary: Boolean = true,
     enabled: Boolean = true,
     accentColor: Color = WearBridgeTheme.colors.primary,
 ) {
@@ -61,24 +68,41 @@ fun <T> ChoiceChipsRow(
         modifier = modifier
             .fillMaxWidth()
             .alpha(contentAlpha)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(
+                horizontal = WearBridgeTokens.RowHorizontalPadding,
+                vertical = WearBridgeTokens.RowVerticalPadding,
+            ),
     ) {
         Text(
             text = title,
-            style = type.cardTitle,
+            style = type.rowTitle,
             color = colors.inkPrimary,
         )
-        Spacer(Modifier.height(10.dp))
+        if (showSummary && !summary.isNullOrBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = summary,
+                style = type.cardSummary,
+                color = colors.inkSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             options.forEach { option ->
                 val isSelected = option.value == selected
                 val bg by animateColorAsState(
                     targetValue = if (isSelected) {
-                        accentColor.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
+                        if (accentColor == colors.primary) {
+                            colors.primaryContainer
+                        } else {
+                            accentColor.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
+                        }
                     } else {
                         colors.well
                     },
@@ -86,39 +110,57 @@ fun <T> ChoiceChipsRow(
                     label = "chip_bg",
                 )
                 val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) accentColor else colors.cardBorder,
+                    targetValue = if (isSelected) accentColor else Color.Transparent,
                     animationSpec = WearBridgeTokens.crispSpring(),
                     label = "chip_border",
                 )
                 val textColor by animateColorAsState(
-                    targetValue = if (isSelected) accentColor else colors.inkSecondary,
+                    targetValue = if (isSelected) {
+                        if (accentColor == colors.primary) colors.onPrimaryContainer else accentColor
+                    } else {
+                        colors.inkSecondary
+                    },
                     animationSpec = WearBridgeTokens.crispSpring(),
                     label = "chip_text",
                 )
 
                 Box(
                     modifier = Modifier
-                        .clip(WearBridgeTokens.ChipShape)
-                        .background(bg)
-                        .border(
-                            width = if (isSelected) 1.25.dp else WearBridgeTokens.HairlineBorder,
-                            color = borderColor,
-                            shape = WearBridgeTokens.ChipShape,
-                        )
+                        .heightIn(min = WearBridgeTokens.MinTouchTarget)
                         .clickable(
                             enabled = enabled,
                             role = Role.RadioButton,
                             onClick = { onSelect(option.value) },
-                        )
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                ) {
-                    Text(
-                        text = option.label,
-                        style = type.chip.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
-                        color = textColor,
-                    )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(WearBridgeTokens.ChipShape)
+                            .background(bg)
+                            .then(
+                                if (borderColor != Color.Transparent) {
+                                    Modifier.border(
+                                        width = WearBridgeTokens.SelectedBorder,
+                                        color = borderColor,
+                                        shape = WearBridgeTokens.ChipShape,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = type.chip.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

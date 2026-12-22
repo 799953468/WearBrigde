@@ -1,17 +1,28 @@
 package com.alfred.wearbridge.ui.system
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
@@ -23,20 +34,22 @@ import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CardDivider
-import com.alfred.wearbridge.ui.components.ChoiceChipsRow
-import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * About WearBridge card: horological brand emblem, build metadata, update channel & checker,
- * LSPosed scope reference sheet trigger, and GitHub repository link.
+ * Inlined About & Update card on System Home:
+ * - WearBridge emblem, API status pill, build version, and inline Stable/Beta channel toggle
+ * - In-app update check / live download progress / ReleaseNotesSheet trigger
+ * - LSPosed 11-package scope reference sheet trigger
+ * - Open-source GitHub repository link
  */
 @Composable
 fun AboutUpdateCard(
@@ -49,29 +62,30 @@ fun AboutUpdateCard(
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
     val update = state.update
+    val downloadState = update.download
     val isCurrentPrerelease = VersionComparator.isPrerelease(BuildConfig.VERSION_NAME)
 
     Column(modifier = modifier) {
         SectionHeader(title = "关于与更新")
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                WatchMoonEmblem(size = 48.dp)
-                Spacer(Modifier.width(14.dp))
+                WatchMoonEmblem(size = 46.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = "WearBridge",
                             modifier = Modifier.weight(1f, fill = false),
-                            style = type.cardTitle,
+                            style = type.rowTitle,
                             color = colors.inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -84,8 +98,20 @@ fun AboutUpdateCard(
                             } else {
                                 "检查中"
                             },
-                            contentColor = if (state.isModuleActive) colors.primary else colors.inkSecondary,
-                            containerColor = if (state.isModuleActive) colors.primaryContainer else colors.well,
+                            contentColor = if (state.isModuleActive) {
+                                colors.onSuccessContainer
+                            } else if (state.isChecked) {
+                                colors.onDangerContainer
+                            } else {
+                                colors.inkSecondary
+                            },
+                            containerColor = if (state.isModuleActive) {
+                                colors.successContainer
+                            } else if (state.isChecked) {
+                                colors.dangerContainer
+                            } else {
+                                colors.well
+                            },
                         )
                     }
                     Spacer(Modifier.height(3.dp))
@@ -104,50 +130,49 @@ fun AboutUpdateCard(
                         if (isCurrentPrerelease) {
                             MicroBadge(
                                 text = "测试版",
-                                contentColor = colors.warning,
+                                contentColor = colors.onWarningContainer,
                                 containerColor = colors.warningContainer,
                             )
                         }
                     }
                 }
+
+                InlineChannelToggle(
+                    selected = update.channel,
+                    onSelect = { channel ->
+                        onAction(AppUiAction.SetUpdateChannel(channel))
+                    },
+                )
             }
 
             CardDivider()
 
-            ChoiceChipsRow(
-                title = "更新通道",
-                summary = "正式版仅接收稳定发布；测试版可提前体验 Beta 预发布并在正式版发布后自动升级",
-                options = UpdateChannel.entries.map { ChoiceOption(it, it.label) },
-                selected = update.channel,
-                onSelect = { channel -> onAction(AppUiAction.SetUpdateChannel(channel)) },
-                accentColor = if (update.channel == UpdateChannel.BETA) colors.warning else colors.primary,
-            )
-
-            CardDivider()
-
-            val downloadState = update.download
-            BridgeActionRow(
-                title = "检查更新",
-                summary = when {
-                    update.isChecking -> "正在检查更新…"
-                    update.available != null -> when (downloadState) {
-                        is UpdateDownloadState.Downloading -> {
-                            val percentSuffix = downloadState.percent?.let { " $it%" }.orEmpty()
-                            "正在下载 ${update.available.tag}$percentSuffix"
-                        }
-
-                        is UpdateDownloadState.ReadyToInstall ->
-                            "${update.available.tag} 已就绪，点按安装"
-
-                        is UpdateDownloadState.Failed ->
-                            "${update.available.tag} 下载失败，点按重试"
-
-                        UpdateDownloadState.Idle -> "发现新版本 ${update.available.tag}"
+            val updateSummary = when {
+                update.isChecking -> "正在检查 GitHub Release 新版本…"
+                update.available != null -> when (downloadState) {
+                    is UpdateDownloadState.Downloading -> {
+                        val percentSuffix = downloadState.percent?.let { " $it%" }.orEmpty()
+                        "正在应用内下载 ${update.available.tag}$percentSuffix，点按查看详情"
                     }
 
-                    else -> update.statusMessage
-                },
-                showSummary = update.isChecking || update.available != null || !update.statusMessage.isNullOrBlank(),
+                    is UpdateDownloadState.ReadyToInstall ->
+                        "${update.available.tag} 安装包已就绪，点按立即安装"
+
+                    is UpdateDownloadState.Failed ->
+                        "${update.available.tag} 下载失败，点按查看日志或重试"
+
+                    UpdateDownloadState.Idle ->
+                        "发现新版本 ${update.available.tag}，查看更新日志并应用内下载"
+                }
+
+                !update.statusMessage.isNullOrBlank() -> update.statusMessage
+                else -> "查看 GitHub Release 说明并支持应用内下载"
+            }
+
+            BridgeActionRow(
+                title = "检查更新",
+                summary = updateSummary,
+                showSummary = true,
                 endActions = {
                     if (update.isChecking) {
                         InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
@@ -162,23 +187,31 @@ fun AboutUpdateCard(
                                     InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
                                     StatusPill(
                                         text = downloadState.percent?.let { "$it%" } ?: "下载中",
-                                        contentColor = if (isBetaUpdate) colors.warning else colors.primary,
-                                        containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
+                                        contentColor = if (isBetaUpdate) {
+                                            colors.onWarningContainer
+                                        } else {
+                                            colors.onPrimaryContainer
+                                        },
+                                        containerColor = if (isBetaUpdate) {
+                                            colors.warningContainer
+                                        } else {
+                                            colors.primaryContainer
+                                        },
                                     )
                                 }
 
                                 is UpdateDownloadState.ReadyToInstall -> {
                                     StatusPill(
                                         text = "待安装",
-                                        contentColor = colors.primary,
-                                        containerColor = colors.primaryContainer,
+                                        contentColor = colors.onSuccessContainer,
+                                        containerColor = colors.successContainer,
                                     )
                                 }
 
                                 is UpdateDownloadState.Failed -> {
                                     StatusPill(
                                         text = "重试下载",
-                                        contentColor = colors.danger,
+                                        contentColor = colors.onDangerContainer,
                                         containerColor = colors.dangerContainer,
                                     )
                                 }
@@ -187,14 +220,22 @@ fun AboutUpdateCard(
                                     if (isBetaUpdate) {
                                         MicroBadge(
                                             text = "测试版",
-                                            contentColor = colors.warning,
+                                            contentColor = colors.onWarningContainer,
                                             containerColor = colors.warningContainer,
                                         )
                                     }
                                     StatusPill(
-                                        text = update.available.tag,
-                                        contentColor = if (isBetaUpdate) colors.warning else colors.primary,
-                                        containerColor = if (isBetaUpdate) colors.warningContainer else colors.primaryContainer,
+                                        text = "${update.available.tag} 新版",
+                                        contentColor = if (isBetaUpdate) {
+                                            colors.onWarningContainer
+                                        } else {
+                                            colors.onPrimaryContainer
+                                        },
+                                        containerColor = if (isBetaUpdate) {
+                                            colors.warningContainer
+                                        } else {
+                                            colors.primaryContainer
+                                        },
                                     )
                                 }
                             }
@@ -210,21 +251,110 @@ fun AboutUpdateCard(
                 },
             )
 
+            val downloadProgress = (downloadState as? UpdateDownloadState.Downloading)?.progress
+            if (downloadProgress != null) {
+                val animatedProgress by animateFloatAsState(
+                    targetValue = downloadProgress.coerceIn(0f, 1f),
+                    animationSpec = WearBridgeTokens.gentleSpring(),
+                    label = "about_update_download_progress",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        .height(4.dp)
+                        .clip(WearBridgeTokens.PillShape)
+                        .background(colors.gaugeTrack),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedProgress)
+                            .fillMaxHeight()
+                            .clip(WearBridgeTokens.PillShape)
+                            .background(
+                                if (update.available?.isPrerelease == true) {
+                                    colors.warning
+                                } else {
+                                    colors.primary
+                                },
+                            ),
+                    )
+                }
+            }
+
             CardDivider()
 
             BridgeActionRow(
                 title = "LSPosed 作用域清单",
-                summary = "查看 ${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名与功能说明（支持一键复制）",
+                summary = "共 ${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名，支持一键复制与实时兼容查看",
                 onClick = onOpenScopeSheet,
             )
 
             CardDivider()
 
             BridgeActionRow(
-                title = "GitHub 仓库",
+                title = "GitHub 开源仓库",
                 summary = PackageNames.REPO_URL,
                 onClick = { onAction(AppUiAction.OpenUrl(PackageNames.REPO_URL)) },
             )
+        }
+    }
+}
+
+@Composable
+private fun InlineChannelToggle(
+    selected: UpdateChannel,
+    onSelect: (UpdateChannel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    Row(
+        modifier = modifier
+            .clip(WearBridgeTokens.SegmentOuterShape)
+            .background(colors.well)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (channel in UpdateChannel.entries) {
+            val isSelected = channel == selected
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) colors.card else Color.Transparent,
+                animationSpec = WearBridgeTokens.crispSpring(),
+                label = "channel_pill_bg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSelected) {
+                    if (channel == UpdateChannel.BETA) colors.warning else colors.primary
+                } else {
+                    colors.inkSecondary
+                },
+                animationSpec = WearBridgeTokens.crispSpring(),
+                label = "channel_pill_fg",
+            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(WearBridgeTokens.SegmentInnerShape)
+                    .background(bg)
+                    .clickable(
+                        role = Role.RadioButton,
+                        onClick = { onSelect(channel) },
+                    )
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = channel.label,
+                    style = type.micro.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = fg,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

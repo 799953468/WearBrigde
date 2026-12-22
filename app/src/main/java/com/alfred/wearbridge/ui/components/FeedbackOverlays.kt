@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
@@ -49,7 +51,10 @@ import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-/** Floating progress status strip displayed while a Root or Health background task is running. */
+/**
+ * Floating progress status capsule displayed while a Root or Health background task is running.
+ * Applies `statusBarsPadding()` and safe top spacing so it never overlaps punch-hole cutouts or TopAppBar titles.
+ */
 @Composable
 fun BusyBanner(
     taskTitle: String?,
@@ -60,22 +65,35 @@ fun BusyBanner(
         visible = taskTitle != null,
         enter = fadeIn() + slideInVertically { -it },
         exit = fadeOut() + slideOutVertically { -it },
-        modifier = modifier,
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(top = 8.dp, start = 16.dp, end = 16.dp),
     ) {
         Row(
             modifier = Modifier
-                .clip(WearBridgeTokens.ChipShape)
-                .background(colors.card)
-                .border(WearBridgeTokens.HairlineBorder, colors.primary.copy(alpha = 0.45f), WearBridgeTokens.ChipShape)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .shadow(
+                    elevation = if (colors.isDark) 8.dp else 6.dp,
+                    shape = WearBridgeTokens.PillShape,
+                    clip = false,
+                )
+                .clip(WearBridgeTokens.PillShape)
+                .background(colors.cardElevated)
+                .border(
+                    width = WearBridgeTokens.HairlineBorder,
+                    color = colors.controlBorder,
+                    shape = WearBridgeTokens.PillShape,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InfiniteProgressIndicator(modifier = Modifier.size(15.dp))
+            InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
             Text(
                 text = "正在执行：${taskTitle.orEmpty()}…",
                 style = WearBridgeTheme.typography.label,
                 color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -101,14 +119,13 @@ fun FailureDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 260.dp)
-                .clip(WearBridgeTokens.ChipShape)
+                .clip(WearBridgeTokens.WellShape)
                 .background(colors.well)
-                .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                 .verticalScroll(rememberScrollState())
-                .padding(12.dp),
+                .padding(14.dp),
         ) {
             Text(
-                text = output,
+                text = output.ifBlank { "未返回详细日志。" },
                 style = type.monoMeta,
                 color = colors.inkSecondary,
             )
@@ -202,7 +219,7 @@ fun ReleaseNotesSheet(
                 ) {
                     StatusPill(
                         text = if (update.isPrerelease) "测试版" else "正式版",
-                        contentColor = if (update.isPrerelease) colors.warning else colors.primary,
+                        contentColor = if (update.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
                         containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
                     StatusPill(
@@ -212,7 +229,7 @@ fun ReleaseNotesSheet(
                     )
                     StatusPill(
                         text = "最新 ${update.tag}",
-                        contentColor = accentColor,
+                        contentColor = if (update.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
                         containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
                     val apkSize = update.apkSizeBytes
@@ -236,15 +253,16 @@ fun ReleaseNotesSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 240.dp)
-                        .clip(WearBridgeTokens.ChipShape)
+                        .clip(WearBridgeTokens.WellShape)
                         .background(colors.well)
-                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp),
                 ) {
                     Text(
-                        text = update.notes.ifBlank { "此版本通过 GitHub Releases 发布，点击下方按钮即可在应用内直接下载并安装更新。" },
-                        style = type.cardSummary,
+                        text = update.notes.ifBlank {
+                            "此版本通过 GitHub Releases 发布，点击下方按钮即可在应用内直接下载并安装更新。"
+                        },
+                        style = type.body,
                         color = colors.inkPrimary,
                     )
                 }
@@ -272,7 +290,7 @@ fun ReleaseNotesSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(WearBridgeTokens.ChipShape)
+                                .clip(WearBridgeTokens.WellShape)
                                 .background(colors.well)
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,15 +325,15 @@ fun ReleaseNotesSheet(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(WearBridgeTokens.MicroBadgeShape)
-                                        .background(colors.divider),
+                                        .height(6.dp)
+                                        .clip(WearBridgeTokens.PillShape)
+                                        .background(colors.gaugeTrack),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                                             .fillMaxHeight()
-                                            .clip(WearBridgeTokens.MicroBadgeShape)
+                                            .clip(WearBridgeTokens.PillShape)
                                             .background(accentColor),
                                     )
                                 }
@@ -480,7 +498,7 @@ private val ScopeEntries = listOf(
     ),
 )
 
-/** Bottom sheet listing all LSPosed scope packages with live install/compat badges and 1-tap copy actions. */
+/** Bottom sheet listing all 11 LSPosed scope packages with live install/compat badges and 1-tap copy actions. */
 @Composable
 fun ScopeInfoSheet(
     show: Boolean,
@@ -512,7 +530,7 @@ fun ScopeInfoSheet(
             ScopeEntries.forEachIndexed { index, entry ->
                 if (index > 0) {
                     HorizontalDivider(
-                        thickness = 0.6.dp,
+                        thickness = WearBridgeTokens.DividerThickness,
                         color = colors.divider,
                     )
                 }
@@ -531,14 +549,14 @@ fun ScopeInfoSheet(
                             Text(
                                 text = entry.name,
                                 modifier = Modifier.weight(1f, fill = false),
-                                style = type.cardTitle,
+                                style = type.rowTitle,
                                 color = colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             StatusPill(
                                 text = if (entry.required) "必需" else "扩展",
-                                contentColor = if (entry.required) colors.primary else colors.inkSecondary,
+                                contentColor = if (entry.required) colors.onPrimaryContainer else colors.inkSecondary,
                                 containerColor = if (entry.required) colors.primaryContainer else colors.well,
                             )
                         }
@@ -563,10 +581,22 @@ fun ScopeInfoSheet(
                                     containerColor = compatPill.bg,
                                 )
                                 when (pkgCompat.inLspScope) {
-                                    true -> MicroBadge("已勾选作用域", colors.primary, colors.primaryContainer)
-                                    false -> if (pkgCompat.installed) {
-                                        MicroBadge("未勾选作用域", colors.warning, colors.warningContainer)
+                                    true -> MicroBadge(
+                                        text = "已勾选作用域",
+                                        contentColor = colors.onSuccessContainer,
+                                        containerColor = colors.successContainer,
+                                    )
+
+                                    false -> {
+                                        if (pkgCompat.installed) {
+                                            MicroBadge(
+                                                text = "未勾选作用域",
+                                                contentColor = colors.onWarningContainer,
+                                                containerColor = colors.warningContainer,
+                                            )
+                                        }
                                     }
+
                                     null -> Unit
                                 }
                             }

@@ -6,9 +6,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,42 +19,43 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CardDivider
-import com.alfred.wearbridge.ui.components.ModuleNavigationRow
+import com.alfred.wearbridge.ui.components.IconBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.ScopeInfoSheet
 import com.alfred.wearbridge.ui.components.SectionHeader
+import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.WearBridgeIcons
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Background
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Update
+import top.yukonga.miuix.kmp.basic.Text
 
-/** Secondary module pages under the System & Settings ("系统") tab. */
+/** Secondary console pages under the System & Guardian ("系统与守护") tab. */
 enum class SystemModule(val title: String) {
-    ENVIRONMENT("运行环境与权限"),
+    ENVIRONMENT("运行环境与兼容"),
     KEEP_ALIVE("进程保活与防冻结"),
-    WATCH_TELEMETRY("手表电量与状态遥测"),
+    WATCH_TELEMETRY("手表遥测与系统集成"),
     WIFI_SYNC("Wi-Fi 密码同步"),
     APPEARANCE("外观与主题"),
     ABOUT_UPDATE("关于与更新"),
 }
 
 /**
- * System & Guardian ("系统") two-level screen:
- * - Level 1 (`activeModule == null`): grouped module directory
- * - Level 2 (`activeModule != null`): focused module detail page
+ * System & Guardian ("系统与守护") screen:
+ * - Level 1 (`activeModule == null`): native HyperOS setting flow with 2-column quick console cards,
+ *   Watch Telemetry entry + inlined Root Wi-Fi sync, inlined 4-mode Theme Picker, and inlined About/Update.
+ * - Level 2 (`activeModule != null`): 3 deep consoles (`ENVIRONMENT`, `KEEP_ALIVE`, `WATCH_TELEMETRY`).
  */
 @Composable
 fun SystemScreen(
@@ -67,9 +71,9 @@ fun SystemScreen(
 ) {
     var showScopeSheet by remember { mutableStateOf(false) }
 
-    // Lazily load Root process keep-alive status when entering the Keep-Alive page
+    // Lazily load Root process keep-alive status when viewing System Home or entering Keep-Alive console
     LaunchedEffect(activeModule, state.isRootGranted) {
-        if (activeModule == SystemModule.KEEP_ALIVE &&
+        if ((activeModule == null || activeModule == SystemModule.KEEP_ALIVE) &&
             state.isRootGranted &&
             !state.keepAlive.hasChecked &&
             !state.keepAlive.isLoading
@@ -94,12 +98,14 @@ fun SystemScreen(
         label = "system_module_nav",
     ) { module ->
         if (module == null) {
-            SystemModulesHub(
+            SystemHomeFlow(
                 state = state,
                 contentPadding = contentPadding,
                 scrollBehavior = scrollBehavior,
                 onAction = onAction,
                 onOpenModule = onOpenModule,
+                onOpenReleaseNotes = onOpenReleaseNotes,
+                onOpenScopeSheet = { showScopeSheet = true },
             )
         } else {
             SystemModuleDetailPage(
@@ -127,85 +133,112 @@ fun SystemScreen(
 }
 
 @Composable
-private fun SystemModulesHub(
+private fun SystemHomeFlow(
     state: AppUiState,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onAction: (AppUiAction) -> Unit,
     onOpenModule: (SystemModule) -> Unit,
+    onOpenReleaseNotes: () -> Unit,
+    onOpenScopeSheet: () -> Unit,
 ) {
+    val colors = WearBridgeTheme.colors
     val report = state.environment.report
-    val compatDisabled = state.hookCompat.totalAutoDisabledUnits
-    val envSummary = when {
-        compatDisabled > 0 -> "检测到 $compatDisabled 项 Hook 兼容异常"
-        !state.isChecked -> "正在检查系统权限、手表插件与模块状态"
-        report.allOk -> "全部 ${report.totalCount} 项检查通过"
-        report.requiredOk -> "核心就绪，还有 ${report.totalCount - report.readyCount} 项推荐优化"
-        else -> "必需权限或模块未就绪，点按排查"
+    val compatFaults = state.hookCompat.totalRuntimeFailedUnits + state.hookCompat.totalAutoDisabledUnits
+    val envStatusText = when {
+        compatFaults > 0 -> "$compatFaults 项异常"
+        !state.isChecked -> "检查中"
+        report.allOk -> "${report.readyCount}/${report.totalCount} 就绪"
+        else -> "${report.readyCount}/${report.totalCount}"
     }
-    val envStatus = when {
-        compatDisabled > 0 -> "$compatDisabled 项禁用"
-        state.isChecked -> "${report.readyCount}/${report.totalCount}"
-        else -> "检查中"
+    val envAccent = when {
+        compatFaults > 0 -> colors.danger
+        !state.isChecked -> colors.primary
+        report.allOk -> colors.success
+        report.requiredOk -> colors.primary
+        else -> colors.warning
+    }
+    val envContainer = when {
+        compatFaults > 0 -> colors.dangerContainer
+        !state.isChecked -> colors.primaryContainer
+        report.allOk -> colors.successContainer
+        report.requiredOk -> colors.primaryContainer
+        else -> colors.warningContainer
+    }
+    val envBadgeFg = when {
+        compatFaults > 0 -> colors.onDangerContainer
+        !state.isChecked -> colors.onPrimaryContainer
+        report.allOk -> colors.onSuccessContainer
+        report.requiredOk -> colors.onPrimaryContainer
+        else -> colors.onWarningContainer
+    }
+    val envSummary = when {
+        compatFaults > 0 -> "检测到 $compatFaults 项 Hook 兼容异常"
+        else -> "11 包 Hook 扫描 · 固件 · LSPosed"
     }
 
     val ka = state.keepAlive
     val kaActive = state.isRootGranted && ka.config.enabled
-    val kaSummary = when {
-        !state.isRootGranted -> "需要 Root 权限开启防杀、防冻结与无头拉起"
-        ka.frozenCount > 0 -> "检测到 ${ka.frozenCount} 个目标被冻结"
-        kaActive && ka.totalCount > 0 -> "核心存活 ${ka.coreRunningCount}/${ka.coreTargets.size} / OOM 加固 ${ka.oomProtectedCount} 项"
-        kaActive -> "Doze 白名单 / 活跃分组 / OOM 加固"
-        else -> "进程防杀、定时巡检与省电策略"
-    }
-    val kaStatus = when {
+    val kaStatusText = when {
         !state.isRootGranted -> "需 Root"
-        ka.frozenCount > 0 -> "存在冻结"
+        ka.frozenCount > 0 -> "${ka.frozenCount} 冻结"
         kaActive && ka.totalCount > 0 -> "守护 ${ka.runningCount}/${ka.totalCount}"
         kaActive -> "守护中"
         else -> "未开启"
     }
+    val kaAccent = when {
+        !state.isRootGranted || ka.frozenCount > 0 -> colors.warning
+        kaActive -> colors.success
+        else -> colors.inkTertiary
+    }
+    val kaContainer = when {
+        !state.isRootGranted || ka.frozenCount > 0 -> colors.warningContainer
+        kaActive -> colors.successContainer
+        else -> colors.well
+    }
+    val kaBadgeFg = when {
+        !state.isRootGranted || ka.frozenCount > 0 -> colors.onWarningContainer
+        kaActive -> colors.onSuccessContainer
+        else -> colors.inkSecondary
+    }
+    val kaSummary = when {
+        !state.isRootGranted -> "需 Root 开启防杀与防冻结"
+        ka.frozenCount > 0 -> "检测到目标进程被冻结"
+        else -> "OOM -700 防杀 · 防冻结巡检"
+    }
 
     val config = state.config
     val telemetry = state.watchTelemetry
+    val telemetryLowBattery = telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 && !telemetry.isCharging
     val telemetrySummary = when {
-        telemetry.isDisconnected -> "手表蓝牙已断开"
-        telemetry.hasBatteryLevel && telemetry.isCharging -> "充电中 ${telemetry.batteryLevel}% / 蓝牙公告与焦点通知"
-        telemetry.hasBatteryLevel -> "当前电量 ${telemetry.batteryLevel}% / 蓝牙公告与融合设备中心"
-        else -> "实时电量、蓝牙公告、融合设备中心与断连防丢"
+        telemetry.isDisconnected -> "手表蓝牙已断开 · 点按查看遥测与提醒设置"
+        telemetry.hasBatteryLevel && telemetry.isCharging ->
+            "充电中 ${telemetry.batteryLevel}% · 焦点通知超级岛 · 融合设备中心"
+        else -> "焦点通知超级岛 · 蓝牙电量公告 · 融合设备中心"
     }
-    val telemetryStatus = when {
+    val telemetryBadgeText = when {
         telemetry.isDisconnected -> "已断开"
         telemetry.hasBatteryLevel -> "${telemetry.batteryLevel}%"
         config.watchBatteryTelemetry -> "已启用"
         else -> "已关闭"
     }
-    val telemetryLowBattery = telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 && !telemetry.isCharging
-
-    val wifi = state.wifiSync
-    val wifiSummary = when {
-        !state.isRootGranted -> "需要 Root 读取本机已保存的个人 Wi-Fi 配置"
-        wifi.lastSuccess == true && wifi.lastSyncedCount > 0 -> "已同步 ${wifi.lastSyncedCount} 组 Wi-Fi 到手表"
-        wifi.lastSuccess == false -> "最近同步失败，点按重试"
-        else -> "读取本机个人 Wi-Fi 配置并推送到手表"
+    val telemetryBadgeFg = when {
+        telemetry.isDisconnected || telemetryLowBattery -> colors.onDangerContainer
+        telemetry.hasBatteryLevel && telemetry.isPsm -> colors.onWarningContainer
+        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.onSuccessContainer
+        else -> colors.inkSecondary
     }
-    val wifiStatus = when {
-        wifi.isSyncing -> "同步中"
-        wifi.lastSuccess == false -> "同步失败"
-        config.wifiConfigSyncEnabled -> "已开启"
-        else -> "已关闭"
+    val telemetryBadgeBg = when {
+        telemetry.isDisconnected || telemetryLowBattery -> colors.dangerContainer
+        telemetry.hasBatteryLevel && telemetry.isPsm -> colors.warningContainer
+        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.successContainer
+        else -> colors.well
     }
-
-    val availableUpdate = state.update.available
-    val aboutSummary = if (availableUpdate != null) {
-        "发现新版本 ${availableUpdate.tag}，支持应用内直接下载"
-    } else {
-        "v${BuildConfig.VERSION_NAME} / 更新通道与 LSPosed 作用域"
-    }
-    val aboutStatus = if (availableUpdate != null) {
-        "有更新"
-    } else {
-        "v${BuildConfig.VERSION_NAME}"
+    val telemetryIconTint = when {
+        telemetry.isDisconnected || telemetryLowBattery -> colors.danger
+        telemetry.hasBatteryLevel && telemetry.isPsm -> colors.warning
+        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.success
+        else -> colors.inkTertiary
     }
 
     PageContainer(
@@ -214,90 +247,160 @@ private fun SystemModulesHub(
         isRefreshing = state.environment.isChecking,
         onRefresh = { onAction(AppUiAction.RefreshEnvironment) },
     ) {
-        item(key = "group_env_guardian") {
-            Column {
-                SectionHeader(title = "环境与守护")
-                Spacer(Modifier.height(4.dp))
-                SurfaceCard {
-                    ModuleNavigationRow(
-                        title = SystemModule.ENVIRONMENT.title,
-                        summary = envSummary,
-                        icon = if (report.allOk && compatDisabled == 0) MiuixIcons.Ok else MiuixIcons.Settings,
-                        statusText = envStatus,
-                        active = state.isChecked && report.requiredOk && compatDisabled == 0,
-                        warning = state.isChecked && !report.requiredOk && compatDisabled == 0,
-                        danger = compatDisabled > 0,
-                        onClick = { onOpenModule(SystemModule.ENVIRONMENT) },
-                    )
-                    CardDivider()
-                    ModuleNavigationRow(
-                        title = SystemModule.KEEP_ALIVE.title,
-                        summary = kaSummary,
-                        icon = MiuixIcons.Background,
-                        statusText = kaStatus,
-                        active = kaActive && ka.frozenCount == 0,
-                        warning = !state.isRootGranted || ka.frozenCount > 0,
-                        onClick = { onOpenModule(SystemModule.KEEP_ALIVE) },
-                    )
-                }
+        // Top 2-column quick console cards
+        item(key = "system_console_tiles") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                QuickConsoleCard(
+                    title = "运行环境与兼容",
+                    summary = envSummary,
+                    statusText = envStatusText,
+                    icon = WearBridgeIcons.HookShieldScan,
+                    iconTint = envAccent,
+                    iconContainer = envContainer,
+                    badgeFg = envBadgeFg,
+                    badgeBg = envContainer,
+                    borderAlert = compatFaults > 0,
+                    onClick = { onOpenModule(SystemModule.ENVIRONMENT) },
+                    modifier = Modifier.weight(1f),
+                )
+                QuickConsoleCard(
+                    title = "Root 进程保活",
+                    summary = kaSummary,
+                    statusText = kaStatusText,
+                    icon = WearBridgeIcons.ProcessGuard,
+                    iconTint = kaAccent,
+                    iconContainer = kaContainer,
+                    badgeFg = kaBadgeFg,
+                    badgeBg = kaContainer,
+                    borderAlert = ka.frozenCount > 0,
+                    onClick = { onOpenModule(SystemModule.KEEP_ALIVE) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
-        item(key = "group_watch_system") {
+        // Watch connection & system integration (Watch Telemetry entry + inlined Root Wi-Fi Sync)
+        item(key = "group_watch_integration") {
             Column {
-                SectionHeader(title = "手表状态与连接")
                 Spacer(Modifier.height(4.dp))
+                SectionHeader(title = "手表连接与系统集成")
+                Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
                 SurfaceCard {
-                    ModuleNavigationRow(
-                        title = SystemModule.WATCH_TELEMETRY.title,
+                    BridgeActionRow(
+                        title = "手表电量与状态遥测",
                         summary = telemetrySummary,
-                        icon = MiuixIcons.Link,
-                        statusText = telemetryStatus,
-                        active = config.watchBatteryTelemetry && !telemetry.isDisconnected && !telemetryLowBattery,
-                        warning = telemetry.isDisconnected,
-                        danger = telemetryLowBattery,
+                        leadingIcon = WearBridgeIcons.BatteryBolt,
+                        leadingIconTint = telemetryIconTint,
+                        leadingIconContainer = telemetryBadgeBg,
+                        endActions = {
+                            StatusPill(
+                                text = telemetryBadgeText,
+                                contentColor = telemetryBadgeFg,
+                                containerColor = telemetryBadgeBg,
+                            )
+                        },
                         onClick = { onOpenModule(SystemModule.WATCH_TELEMETRY) },
                     )
                     CardDivider()
-                    ModuleNavigationRow(
-                        title = SystemModule.WIFI_SYNC.title,
-                        summary = wifiSummary,
-                        icon = MiuixIcons.Refresh,
-                        statusText = wifiStatus,
-                        active = (config.wifiConfigSyncEnabled || wifi.isSyncing) && wifi.lastSuccess != false,
-                        danger = wifi.lastSuccess == false,
-                        onClick = { onOpenModule(SystemModule.WIFI_SYNC) },
+                    WifiSyncInlineBlock(
+                        state = state,
+                        onAction = onAction,
                     )
                 }
             }
         }
 
-        item(key = "group_app_settings") {
+        // Inlined 4-mode Appearance & Theme swatch card
+        item(key = "group_appearance_inline") {
             Column {
-                SectionHeader(title = "应用设置")
                 Spacer(Modifier.height(4.dp))
-                SurfaceCard {
-                    ModuleNavigationRow(
-                        title = SystemModule.APPEARANCE.title,
-                        summary = "浅色、深色、跟随系统与壁纸莫奈取色",
-                        icon = MiuixIcons.Layers,
-                        statusText = state.themeMode.label,
-                        active = true,
-                        onClick = { onOpenModule(SystemModule.APPEARANCE) },
-                    )
-                    CardDivider()
-                    ModuleNavigationRow(
-                        title = SystemModule.ABOUT_UPDATE.title,
-                        summary = aboutSummary,
-                        icon = if (availableUpdate != null) MiuixIcons.Update else MiuixIcons.Info,
-                        statusText = aboutStatus,
-                        active = availableUpdate != null && !availableUpdate.isPrerelease,
-                        warning = availableUpdate?.isPrerelease == true,
-                        onClick = { onOpenModule(SystemModule.ABOUT_UPDATE) },
-                    )
-                }
+                ThemePickerCard(
+                    selected = state.themeMode,
+                    onSelect = { mode -> onAction(AppUiAction.SetThemeMode(mode)) },
+                )
             }
         }
+
+        // Inlined About & Update card
+        item(key = "group_about_update_inline") {
+            Column {
+                Spacer(Modifier.height(4.dp))
+                AboutUpdateCard(
+                    state = state,
+                    onAction = onAction,
+                    onOpenReleaseNotes = onOpenReleaseNotes,
+                    onOpenScopeSheet = onOpenScopeSheet,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickConsoleCard(
+    title: String,
+    summary: String,
+    statusText: String,
+    icon: ImageVector,
+    iconTint: Color,
+    iconContainer: Color,
+    badgeFg: Color,
+    badgeBg: Color,
+    borderAlert: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    SurfaceCard(
+        modifier = modifier,
+        cornerRadius = WearBridgeTokens.TileRadius,
+        borderColor = if (borderAlert) {
+            iconTint.copy(alpha = if (colors.isDark) 0.36f else 0.28f)
+        } else {
+            Color.Transparent
+        },
+        contentPadding = PaddingValues(14.dp),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconBadge(
+                icon = icon,
+                contentColor = iconTint,
+                containerColor = iconContainer,
+                size = 34.dp,
+                iconSize = 18.dp,
+            )
+            StatusPill(
+                text = statusText,
+                contentColor = badgeFg,
+                containerColor = badgeBg,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = title,
+            style = type.tileTitle,
+            color = colors.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = summary,
+            style = type.caption,
+            color = colors.inkSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -322,11 +425,13 @@ private fun SystemModuleDetailPage(
         SystemModule.ENVIRONMENT -> {
             { onAction(AppUiAction.RefreshEnvironment) }
         }
+
         SystemModule.KEEP_ALIVE -> if (state.isRootGranted) {
             { onAction(AppUiAction.RefreshKeepAliveStatus) }
         } else {
             null
         }
+
         else -> null
     }
 

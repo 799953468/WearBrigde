@@ -1,43 +1,38 @@
 package com.alfred.wearbridge.ui.dashboard
 
 import android.app.NotificationManager
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
+import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.presentation.AppUiState
-import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.WatchBatteryGauge
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -45,18 +40,22 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.extended.Info
 
 /**
- * Native-surface Watch <-> Phone Bridge Overview Card:
- * - Left upright battery indicator with terminal cap, animated level fill, and charging bolt
- * - Right status headline + recessed 2x2 live device telemetry grid
- * - Optional compat fault banner & crisp 3-column footer with today's sync count, keep-alive, and setup CTA
+ * WearBridge 2.0 Decoupled Dual-Zone Watch Bezel Cockpit:
+ * - Upper zone (taps -> Watch Telemetry): circular 270-degree [WatchBatteryGauge],
+ *   watch model/status pill/API metadata, and borderless 2x2 tonal telemetry wells.
+ * - Optional inline high-contrast crimson alert banner when a Hook circuit breaker trips
+ *   (taps -> Hook Compatibility diagnostics).
+ * - Lower zone (taps -> Setup / Environment diagnostics): divider + today's sync count,
+ *   process guard ratio, and readiness pill (`X/Y 就绪` / `待修`).
  */
 @Composable
 fun BridgeHeroCard(
     state: AppUiState,
     onOpenSetup: () -> Unit,
+    onOpenWatchTelemetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenCompat: () -> Unit = {},
 ) {
@@ -96,32 +95,92 @@ fun BridgeHeroCard(
         else -> BridgeVisualState.ACTIVE
     }
 
-    val statusAccent = when (visualState) {
-        BridgeVisualState.ACTIVE -> colors.primary
-        BridgeVisualState.INACTIVE -> if (!state.isModuleActive) colors.danger else colors.warning
-        BridgeVisualState.PAUSED -> colors.warning
-        BridgeVisualState.CHECKING -> colors.inkTertiary
-    }
-
-    val headline = when (visualState) {
-        BridgeVisualState.CHECKING -> "正在检测手表套件"
-        BridgeVisualState.INACTIVE -> if (!state.isModuleActive) "模块未激活" else "环境待完善"
-        BridgeVisualState.PAUSED -> "功能均已暂停"
-        BridgeVisualState.ACTIVE -> "全功能桥接就绪"
+    val watchTitle = when {
+        !telemetry.deviceName.isNullOrBlank() && state.isModuleActive -> telemetry.deviceName
+        visualState == BridgeVisualState.CHECKING -> "正在检测手表套件"
+        visualState == BridgeVisualState.INACTIVE -> {
+            if (!state.isModuleActive) {
+                "模块未激活"
+            } else {
+                "环境待完善"
+            }
+        }
+        visualState == BridgeVisualState.PAUSED -> "功能均已暂停"
+        else -> "Galaxy Watch"
     }
 
     val metaText = when (visualState) {
-        BridgeVisualState.CHECKING -> "读取框架与权限状态…"
-        BridgeVisualState.INACTIVE -> if (!state.isModuleActive) {
-            "请在 LSPosed 启用并重启手机"
-        } else {
-            "必需权限或手表插件未就绪"
+        BridgeVisualState.CHECKING -> "读取框架与权限…"
+        BridgeVisualState.INACTIVE -> {
+            if (!state.isModuleActive) {
+                "请在 LSPosed 启用并重启"
+            } else {
+                "必需权限或插件未就绪"
+            }
         }
-        BridgeVisualState.PAUSED -> "核心框架正常"
+        BridgeVisualState.PAUSED -> {
+            val ver = report.pluginVersion ?: status.pluginVersion
+            if (ver != null) {
+                "API ${report.moduleApi} · 插件 $ver"
+            } else {
+                "API ${report.moduleApi} · 核心正常"
+            }
+        }
         BridgeVisualState.ACTIVE -> {
             val ver = report.pluginVersion ?: status.pluginVersion ?: "未知"
-            "API ${report.moduleApi} / 插件 $ver"
+            "API ${report.moduleApi} · 插件 $ver"
         }
+    }
+
+    val connectionBadge = when {
+        !state.isChecked -> HeroBadgeSpec(
+            text = "检测中",
+            contentColor = colors.inkSecondary,
+            containerColor = colors.well,
+            dotColor = colors.inkTertiary,
+        )
+        !state.isModuleActive -> HeroBadgeSpec(
+            text = "未激活",
+            contentColor = colors.onDangerContainer,
+            containerColor = colors.dangerContainer,
+            dotColor = colors.danger,
+        )
+        telemetry.connectionType == WatchConnectionType.DISCONNECTED -> HeroBadgeSpec(
+            text = "蓝牙断连",
+            contentColor = colors.onDangerContainer,
+            containerColor = colors.dangerContainer,
+            dotColor = colors.danger,
+        )
+        telemetry.connectionType == WatchConnectionType.BLUETOOTH -> HeroBadgeSpec(
+            text = "蓝牙直连",
+            contentColor = colors.onSuccessContainer,
+            containerColor = colors.successContainer,
+            dotColor = colors.success,
+        )
+        telemetry.connectionType == WatchConnectionType.CLOUD -> HeroBadgeSpec(
+            text = "云端通道",
+            contentColor = colors.onTealContainer,
+            containerColor = colors.tealContainer,
+            dotColor = colors.teal,
+        )
+        !report.requiredOk -> HeroBadgeSpec(
+            text = "环境待修",
+            contentColor = colors.onWarningContainer,
+            containerColor = colors.warningContainer,
+            dotColor = colors.warning,
+        )
+        activePillars == 0 -> HeroBadgeSpec(
+            text = "已暂停",
+            contentColor = colors.onWarningContainer,
+            containerColor = colors.warningContainer,
+            dotColor = colors.warning,
+        )
+        else -> HeroBadgeSpec(
+            text = "桥接就绪",
+            contentColor = colors.onSuccessContainer,
+            containerColor = colors.successContainer,
+            dotColor = colors.success,
+        )
     }
 
     val watchSleeping = status.watchBedtimeState == true
@@ -133,18 +192,32 @@ fun BridgeHeroCard(
         telemetry.theaterModeEnabled == true -> "影院模式"
         watchSleeping -> "睡眠中"
         watchDndOn -> "勿扰开启"
-        status.watchBedtimeState == false || status.watchDndState == false -> "清醒"
+        telemetry.isPsm -> "省电待机"
+        status.watchBedtimeState == false || status.watchDndState == false -> "清醒 · 正常"
         else -> "待机"
     }
+    val watchModeColor = when {
+        watchSleeping || watchDndOn || telemetry.theaterModeEnabled == true -> colors.primary
+        telemetry.isPsm -> colors.warning
+        else -> colors.inkPrimary
+    }
+
     val phoneDndValue = dndFilterShortLabel(report.dndFilter)
     val linkValue = when (telemetry.connectionType) {
         WatchConnectionType.BLUETOOTH -> "蓝牙直连"
         WatchConnectionType.CLOUD -> "云端通道"
         WatchConnectionType.DISCONNECTED -> "蓝牙断连"
-        WatchConnectionType.UNKNOWN -> if (state.isModuleActive) "等待遥测" else "未就绪"
+        WatchConnectionType.UNKNOWN -> {
+            if (state.isModuleActive) {
+                "等待遥测"
+            } else {
+                "未就绪"
+            }
+        }
     }
     val linkColor = when (telemetry.connectionType) {
-        WatchConnectionType.BLUETOOTH, WatchConnectionType.CLOUD -> colors.primary
+        WatchConnectionType.BLUETOOTH -> colors.onSuccessContainer
+        WatchConnectionType.CLOUD -> colors.teal
         WatchConnectionType.DISCONNECTED -> colors.danger
         WatchConnectionType.UNKNOWN -> colors.inkSecondary
     }
@@ -153,35 +226,56 @@ fun BridgeHeroCard(
         false -> "未佩戴"
         null -> "未上报"
     }
+    val wearingColor = when (telemetry.isWearing) {
+        true -> colors.inkPrimary
+        false -> colors.inkSecondary
+        null -> colors.inkTertiary
+    }
 
-    val batteryLevel: Int? = if (telemetry.hasBatteryLevel) telemetry.batteryLevel.coerceIn(0, 100) else null
+    val batteryLevel: Int? = if (telemetry.hasBatteryLevel) {
+        telemetry.batteryLevel.coerceIn(0, 100)
+    } else {
+        null
+    }
     val batterySubLabel = when {
         batteryLevel == null -> "等待电量"
+        telemetry.isDisconnected -> "已断开"
         telemetry.isEffectivelyFull -> "已满电"
         telemetry.isCharging -> "充电中"
-        telemetry.isPsm -> "省电中"
         batteryLevel <= 15 -> "低电量"
+        telemetry.isPsm -> "省电中"
+        batteryLevel <= 25 -> "电量偏低"
         else -> "手表电量"
     }
-    val batteryAccent = when {
-        batteryLevel == null -> colors.inkTertiary
-        telemetry.isDisconnected -> colors.warning
-        batteryLevel <= 15 && !telemetry.isCharging -> colors.danger
-        telemetry.isPsm || (batteryLevel <= 25 && !telemetry.isCharging) -> colors.warning
-        else -> colors.primary
+    val remainingDuration = WatchTelemetryPolicy.formatRemainingDuration(telemetry.effectiveRemainingTimeMs)
+    val gaugeCaption = when {
+        telemetry.isEffectivelyFull -> "可取下佩戴"
+        telemetry.isCharging && remainingDuration != null -> "约 $remainingDuration 充满"
+        telemetry.isCharging -> "正在充电"
+        telemetry.isDisconnected -> "未在充电"
+        batteryLevel != null && remainingDuration != null -> "约剩 $remainingDuration"
+        batteryLevel != null -> "未在充电"
+        else -> "点按查看遥测"
     }
 
     val guardValue = when {
         !state.isRootGranted -> "无 Root"
-        ka.frozenCount > 0 -> "${ka.frozenCount} 冻结"
-        ka.config.enabled && ka.totalCount > 0 -> "${ka.runningCount}/${ka.totalCount}"
-        ka.config.enabled -> "已开启"
+        ka.totalCount > 0 -> "${ka.runningCount}/${ka.totalCount}"
+        ka.config.enabled -> "守护中"
         else -> "Root 就绪"
     }
     val guardColor = when {
         !state.isRootGranted -> colors.inkSecondary
         ka.frozenCount > 0 -> colors.warning
-        else -> colors.primary
+        ka.config.enabled -> colors.success
+        else -> colors.inkPrimary
+    }
+    val guardDetail = when {
+        !state.isRootGranted -> "需授予 Root"
+        ka.frozenCount > 0 -> "${ka.frozenCount} 项已冻结"
+        ka.oomProtectedCount > 0 -> "OOM -700 存活"
+        ka.config.enabled -> "Doze 白名单"
+        else -> "未开启保活"
     }
 
     val enabledAutoDisabledCount = state.hookCompat.features.values.count { feat ->
@@ -196,18 +290,61 @@ fun BridgeHeroCard(
         enabled && feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
     }
     val compatAlertLabel = when {
-        enabledRuntimeFailedCount > 0 -> "$enabledRuntimeFailedCount 项 Hook 运行异常熔断，点按排查"
+        enabledRuntimeFailedCount > 0 -> "$enabledRuntimeFailedCount 项 Hook 异常熔断，点按排查"
         enabledAutoDisabledCount > 0 -> "$enabledAutoDisabledCount 项已启用功能因版本变更自动禁用"
-        state.hookCompat.totalRuntimeFailedUnits > 0 -> "${state.hookCompat.totalRuntimeFailedUnits} 项 Hook 异常熔断，点按查看"
+        state.hookCompat.totalRuntimeFailedUnits > 0 -> "${state.hookCompat.totalRuntimeFailedUnits} 项 Hook 异常熔断，点按排查"
         state.hookCompat.totalAutoDisabledUnits > 0 -> "${state.hookCompat.totalAutoDisabledUnits} 项 Hook 已自动禁用，点按查看"
         else -> null
     }
 
     val needsFix = state.isChecked && !report.requiredOk
+    val hasCriticalState = (state.isChecked && !state.isModuleActive) ||
+        compatAlertLabel != null ||
+        telemetry.isDisconnected
+
     val cardBorderColor = when {
-        visualState == BridgeVisualState.INACTIVE && !state.isModuleActive -> colors.danger.copy(alpha = 0.35f)
-        needsFix -> colors.warning.copy(alpha = 0.42f)
-        else -> colors.cardBorder
+        hasCriticalState -> colors.danger.copy(
+            alpha = if (colors.isDark) {
+                0.34f
+            } else {
+                0.24f
+            },
+        )
+        needsFix -> colors.warning.copy(
+            alpha = if (colors.isDark) {
+                0.32f
+            } else {
+                0.22f
+            },
+        )
+        else -> Color.Transparent
+    }
+
+    val readinessBadge = when {
+        !state.isChecked -> HeroBadgeSpec(
+            text = "检测中",
+            contentColor = colors.inkSecondary,
+            containerColor = colors.well,
+            dotColor = colors.inkTertiary,
+        )
+        report.allOk -> HeroBadgeSpec(
+            text = "${report.readyCount}/${report.totalCount} 就绪",
+            contentColor = colors.onSuccessContainer,
+            containerColor = colors.successContainer,
+            dotColor = colors.success,
+        )
+        !report.requiredOk -> HeroBadgeSpec(
+            text = "${report.readyCount}/${report.totalCount} 待修",
+            contentColor = colors.onDangerContainer,
+            containerColor = colors.dangerContainer,
+            dotColor = colors.danger,
+        )
+        else -> HeroBadgeSpec(
+            text = "${report.readyCount}/${report.totalCount} 待修",
+            contentColor = colors.onWarningContainer,
+            containerColor = colors.warningContainer,
+            dotColor = colors.warning,
+        )
     }
 
     SurfaceCard(
@@ -215,349 +352,261 @@ fun BridgeHeroCard(
         cornerRadius = WearBridgeTokens.HeroRadius,
         containerColor = colors.card,
         borderColor = cardBorderColor,
-        onClick = onOpenSetup,
     ) {
-        Column(
+        // Zone 1: Upper Watch Bezel Cockpit (taps directly into Watch Telemetry)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "查看手表电量与状态遥测",
+                    onClick = onOpenWatchTelemetry,
+                )
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top section: Upright Battery Gauge + Status & Live 2x2 telemetry
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Column(
+                modifier = Modifier.width(98.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 WatchBatteryGauge(
                     level = batteryLevel,
                     isCharging = telemetry.isCharging,
+                    isFull = telemetry.isEffectivelyFull,
+                    isPowerSave = telemetry.isPsm,
+                    isDisconnected = telemetry.isDisconnected,
                     subLabel = batterySubLabel,
-                    accentColor = batteryAccent,
+                    size = 94.dp,
+                    strokeWidth = 8.dp,
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = gaugeCaption,
+                    style = type.micro,
+                    color = colors.inkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(statusAccent, CircleShape),
-                            )
-                            Text(
-                                text = headline,
-                                style = type.heroTitle,
-                                color = colors.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = watchTitle,
+                        style = type.heroTitle,
+                        color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(
+                            text = connectionBadge.text,
+                            contentColor = connectionBadge.contentColor,
+                            containerColor = connectionBadge.containerColor,
+                            dotColor = connectionBadge.dotColor,
+                        )
                         Text(
                             text = metaText,
-                            style = type.caption,
+                            style = type.monoMeta,
                             color = colors.inkTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
 
-                    // Recessed 2x2 live telemetry panel on native tonal surface
-                    Column(
+                // 2x2 Borderless Tonal Telemetry Wells
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(WearBridgeTokens.ChipShape)
-                            .background(colors.well)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TelemetryDatum(
-                                label = "手表",
-                                value = watchModeValue,
-                                valueColor = if (watchSleeping || telemetry.theaterModeEnabled == true) {
-                                    colors.primary
-                                } else {
-                                    colors.inkPrimary
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            TelemetryDatum(
-                                label = "手机",
-                                value = phoneDndValue,
-                                valueColor = if (phoneDndOn) colors.primary else colors.inkPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TelemetryDatum(
-                                label = "连接",
-                                value = linkValue,
-                                valueColor = linkColor,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TelemetryDatum(
-                                label = "佩戴",
-                                value = wearingValue,
-                                valueColor = if (telemetry.isWearing == true) {
-                                    colors.primary
-                                } else {
-                                    colors.inkSecondary
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        TelemetryWellTile(
+                            label = "手表状态",
+                            value = watchModeValue,
+                            valueColor = watchModeColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TelemetryWellTile(
+                            label = "手机勿扰",
+                            value = phoneDndValue,
+                            valueColor = if (phoneDndOn) {
+                                colors.primary
+                            } else {
+                                colors.inkPrimary
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                }
-            }
-
-            if (compatAlertLabel != null) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(WearBridgeTokens.ChipShape)
-                        .background(colors.dangerContainer)
-                        .border(WearBridgeTokens.HairlineBorder, colors.danger.copy(alpha = 0.30f), WearBridgeTokens.ChipShape)
-                        .clickable(onClick = onOpenCompat)
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(6.dp)
-                            .background(colors.danger, CircleShape),
-                    )
-                    Text(
-                        text = compatAlertLabel,
-                        modifier = Modifier.weight(1f),
-                        style = type.caption.copy(fontWeight = FontWeight.Medium),
-                        color = colors.danger,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = MiuixIcons.ChevronForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = colors.danger,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-            Spacer(Modifier.height(12.dp))
-
-            // Clean 3-column summary footer
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1.1f)) {
-                    Text(
-                        text = "今日联动",
-                        style = type.microBadge,
-                        color = colors.inkTertiary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "${status.todayTotalCount} 次",
-                        style = type.metricCompact,
-                        color = colors.inkPrimary,
-                    )
-                    Text(
-                        text = "表→机 ${status.w2pCount} / 机→表 ${status.p2wCount}",
-                        style = type.microBadge,
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp)
-                        .width(0.8.dp)
-                        .fillMaxHeight()
-                        .background(colors.divider),
-                )
-
-                Column(modifier = Modifier.weight(0.85f)) {
-                    Text(
-                        text = "进程守护",
-                        style = type.microBadge,
-                        color = colors.inkTertiary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = guardValue,
-                        style = type.metricCompact,
-                        color = guardColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (state.isChecked) "环境 ${report.readyCount}/${report.totalCount}" else "检测中",
-                        style = type.microBadge,
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                ActionChip(
-                    text = if (needsFix) "去修复" else "环境检查",
-                    icon = MiuixIcons.Ok,
-                    prominent = needsFix,
-                    accentColor = if (needsFix) colors.warning else colors.primary,
-                    onClick = onOpenSetup,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Upright tactile battery widget with top terminal cap, animated level fill,
- * crisp charge meniscus line, and charging bolt glyph.
- */
-@Composable
-private fun WatchBatteryGauge(
-    level: Int?,
-    isCharging: Boolean,
-    subLabel: String,
-    accentColor: Color,
-) {
-    val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
-    val targetFraction = (level ?: 0) / 100f
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction.coerceIn(0f, 1f),
-        animationSpec = WearBridgeTokens.gentleSpring(),
-        label = "battery_fill",
-    )
-    val bodyShape = RoundedCornerShape(12.dp)
-    val fillShape = RoundedCornerShape(8.5.dp)
-    val capShape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
-    val frameColor = if (level != null) accentColor.copy(alpha = 0.50f) else colors.cardBorder
-    val fillColor = accentColor.copy(alpha = if (colors.isDark) 0.36f else 0.22f)
-
-    Column(
-        modifier = Modifier.width(66.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Battery top positive terminal cap
-        Box(
-            modifier = Modifier
-                .width(22.dp)
-                .height(4.5.dp)
-                .clip(capShape)
-                .background(frameColor),
-        )
-        Spacer(Modifier.height(1.5.dp))
-        // Battery body
-        Box(
-            modifier = Modifier
-                .width(60.dp)
-                .height(82.dp)
-                .clip(bodyShape)
-                .background(colors.well)
-                .border(1.5.dp, frameColor, bodyShape)
-                .padding(3.5.dp),
-        ) {
-            if (animatedFraction > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(animatedFraction)
-                        .clip(fillShape)
-                        .background(fillColor),
-                ) {
-                    if (animatedFraction in 0.06f..0.97f) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .background(accentColor),
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TelemetryWellTile(
+                            label = "连接通道",
+                            value = linkValue,
+                            valueColor = linkColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TelemetryWellTile(
+                            label = "佩戴状态",
+                            value = wearingValue,
+                            valueColor = wearingColor,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
+        }
 
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                if (isCharging) {
-                    ChargingBoltIcon(
-                        color = accentColor,
-                        modifier = Modifier.size(width = 11.dp, height = 14.dp),
+        // Optional inline high-contrast red alert banner when Hook circuit breaker trips
+        if (compatAlertLabel != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .heightIn(min = 44.dp)
+                    .clip(WearBridgeTokens.WellShape)
+                    .background(colors.dangerContainer)
+                    .border(
+                        width = WearBridgeTokens.HairlineBorder,
+                        color = colors.danger.copy(
+                            alpha = if (colors.isDark) {
+                                0.42f
+                            } else {
+                                0.30f
+                            },
+                        ),
+                        shape = WearBridgeTokens.WellShape,
                     )
-                    Spacer(Modifier.height(2.dp))
-                }
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "排查 Hook 兼容性异常",
+                        onClick = onOpenCompat,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.danger,
+                )
                 Text(
-                    text = level?.let { "$it%" } ?: "--",
-                    style = type.metricCompact.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = if (level != null) colors.inkPrimary else colors.inkTertiary,
+                    text = compatAlertLabel,
+                    modifier = Modifier.weight(1f),
+                    style = type.label.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onDangerContainer,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = MiuixIcons.ChevronForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = colors.danger,
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = subLabel,
-            style = type.microBadge,
-            color = if (level != null) colors.inkSecondary else colors.inkTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            thickness = WearBridgeTokens.DividerThickness,
+            color = colors.divider,
         )
-    }
-}
 
-@Composable
-private fun ChargingBoltIcon(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.58f, 0f)
-            lineTo(w * 0.12f, h * 0.56f)
-            lineTo(w * 0.48f, h * 0.56f)
-            lineTo(w * 0.36f, h)
-            lineTo(w * 0.88f, h * 0.42f)
-            lineTo(w * 0.52f, h * 0.42f)
-            close()
+        // Zone 2: Lower Environment & Guard Summary Strip (taps into Setup / Environment diagnostics)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "打开环境检查与权限向导",
+                    onClick = onOpenSetup,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1.05f)) {
+                Text(
+                    text = "今日联动",
+                    style = type.micro,
+                    color = colors.inkTertiary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${status.todayTotalCount} 次",
+                    style = type.metricCompact,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "表→机 ${status.w2pCount} / 机→表 ${status.p2wCount}",
+                    style = type.micro,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(modifier = Modifier.weight(0.95f)) {
+                Text(
+                    text = "进程守护",
+                    style = type.micro,
+                    color = colors.inkTertiary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = guardValue,
+                    style = type.metricCompact,
+                    color = guardColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = guardDetail,
+                    style = type.micro,
+                    color = if (ka.frozenCount > 0) {
+                        colors.warning
+                    } else {
+                        colors.inkSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            StatusPill(
+                text = readinessBadge.text,
+                contentColor = readinessBadge.contentColor,
+                containerColor = readinessBadge.containerColor,
+                dotColor = readinessBadge.dotColor,
+            )
         }
-        drawPath(path = path, color = color)
     }
 }
 
 @Composable
-private fun TelemetryDatum(
+private fun TelemetryWellTile(
     label: String,
     value: String,
     valueColor: Color,
@@ -565,12 +614,20 @@ private fun TelemetryDatum(
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    Column(modifier = modifier) {
+
+    Column(
+        modifier = modifier
+            .clip(WearBridgeTokens.WellShape)
+            .background(colors.well)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = label,
-            style = type.microBadge,
+            style = type.micro,
             color = colors.inkTertiary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
@@ -582,6 +639,13 @@ private fun TelemetryDatum(
     }
 }
 
+private data class HeroBadgeSpec(
+    val text: String,
+    val contentColor: Color,
+    val containerColor: Color,
+    val dotColor: Color?,
+)
+
 private enum class BridgeVisualState {
     ACTIVE,
     PAUSED,
@@ -589,10 +653,12 @@ private enum class BridgeVisualState {
     CHECKING,
 }
 
-fun dndFilterShortLabel(filter: Int): String = when (filter) {
-    NotificationManager.INTERRUPTION_FILTER_ALL -> "勿扰已关"
-    NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "仅限优先"
-    NotificationManager.INTERRUPTION_FILTER_ALARMS -> "仅限闹钟"
-    NotificationManager.INTERRUPTION_FILTER_NONE -> "完全静音"
-    else -> "状态未知"
+fun dndFilterShortLabel(filter: Int): String {
+    return when (filter) {
+        NotificationManager.INTERRUPTION_FILTER_ALL -> "勿扰已关"
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "仅限优先"
+        NotificationManager.INTERRUPTION_FILTER_ALARMS -> "仅限闹钟"
+        NotificationManager.INTERRUPTION_FILTER_NONE -> "完全静音"
+        else -> "状态未知"
+    }
 }

@@ -6,7 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.SyncDirection
@@ -35,6 +37,7 @@ import com.alfred.wearbridge.presentation.EventFilter
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.components.SurfaceCard
+import com.alfred.wearbridge.ui.components.TonalWell
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -52,7 +55,7 @@ private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val dateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
 
 /**
- * Filterable live event log with direction markers, tabular monospace timestamps,
+ * Filterable live event log with color-coded direction markers, tabular monospace timestamps,
  * full-log bottom sheet expansion, and clear-records confirmation.
  */
 @Composable
@@ -101,60 +104,98 @@ fun EventTimelineCard(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // Crisp rectangular direction filter strip
-        Row(
+        // Direction filter strip with accessible touch targets and >= 8dp spacing
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             EventFilter.entries.forEach { option ->
                 val selected = filter == option
+                val chipText = if (option == EventFilter.ALL && events.isNotEmpty()) {
+                    "${option.label} (${events.size})"
+                } else {
+                    option.label
+                }
+                val bg = if (selected) {
+                    colors.primaryContainer
+                } else {
+                    colors.well
+                }
+                val borderColor = if (selected) {
+                    colors.primary
+                } else {
+                    Color.Transparent
+                }
+                val textColor = if (selected) {
+                    colors.onPrimaryContainer
+                } else {
+                    colors.inkSecondary
+                }
+
                 Box(
                     modifier = Modifier
-                        .clip(WearBridgeTokens.ChipShape)
-                        .background(
-                            if (selected) {
-                                colors.primary.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
-                            } else {
-                                colors.well
-                            },
-                        )
-                        .border(
-                            width = if (selected) 1.dp else WearBridgeTokens.HairlineBorder,
-                            color = if (selected) colors.primary else colors.cardBorder,
-                            shape = WearBridgeTokens.ChipShape,
-                        )
-                        .clickable { filter = option }
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = option.label,
-                        style = type.chip.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        .heightIn(min = WearBridgeTokens.MinTouchTarget)
+                        .clickable(
+                            role = Role.Tab,
+                            onClick = { filter = option },
                         ),
-                        color = if (selected) colors.primary else colors.inkSecondary,
-                    )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(WearBridgeTokens.ChipShape)
+                            .background(bg)
+                            .then(
+                                if (borderColor != Color.Transparent) {
+                                    Modifier.border(
+                                        width = WearBridgeTokens.SelectedBorder,
+                                        color = borderColor,
+                                        shape = WearBridgeTokens.ChipShape,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = chipText,
+                            style = type.chip.copy(
+                                fontWeight = if (selected) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Medium
+                                },
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         if (filtered.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(WearBridgeTokens.ChipShape)
-                    .background(colors.well.copy(alpha = 0.72f))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            TonalWell(
+                cornerRadius = WearBridgeTokens.WellRadius,
+                contentPadding = PaddingValues(14.dp),
             ) {
                 Text(
-                    text = if (events.isEmpty()) "暂无同步事件" else "该方向下暂无记录",
-                    style = type.cardTitle,
+                    text = if (events.isEmpty()) {
+                        "暂无同步事件"
+                    } else {
+                        "该方向下暂无记录"
+                    },
+                    style = type.rowTitle,
                     color = colors.inkPrimary,
                 )
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (reportEventsEnabled) {
                         "手表睡眠、勿扰切换或闹钟同步触发后，记录会实时出现在这里。"
@@ -165,6 +206,7 @@ fun EventTimelineCard(
                     color = colors.inkSecondary,
                 )
                 if (!reportEventsEnabled) {
+                    Spacer(Modifier.height(10.dp))
                     ActionChip(
                         text = "开启事件记录",
                         prominent = true,
@@ -178,7 +220,7 @@ fun EventTimelineCard(
                 if (index > 0) {
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 18.dp),
-                        thickness = 0.5.dp,
+                        thickness = WearBridgeTokens.DividerThickness,
                         color = colors.divider,
                     )
                 }
@@ -186,20 +228,23 @@ fun EventTimelineCard(
             }
 
             if (filtered.size > INLINE_EVENT_LIMIT) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 44.dp)
                         .clip(WearBridgeTokens.ChipShape)
                         .background(colors.well)
-                        .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.ChipShape)
-                        .clickable { showAllSheet = true }
-                        .padding(vertical = 9.dp),
+                        .clickable(
+                            role = Role.Button,
+                            onClick = { showAllSheet = true },
+                        )
+                        .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "查看全部 ${filtered.size} 条记录",
-                        style = type.label,
+                        style = type.label.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.primary,
                     )
                 }
@@ -222,7 +267,7 @@ fun EventTimelineCard(
                 if (index > 0) {
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 18.dp),
-                        thickness = 0.5.dp,
+                        thickness = WearBridgeTokens.DividerThickness,
                         color = colors.divider,
                     )
                 }
@@ -248,10 +293,14 @@ fun EventTimelineCard(
 private fun EventRow(record: EventRecord) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val dotColor = when (record.direction) {
-        SyncDirection.WATCH_TO_PHONE -> colors.primary
-        SyncDirection.PHONE_TO_WATCH -> colors.primarySoft
-        SyncDirection.SYSTEM -> colors.inkTertiary
+    val isFaultMessage = record.message.contains("异常") ||
+        record.message.contains("失败") ||
+        record.message.contains("熔断")
+    val dotColor = when {
+        isFaultMessage -> colors.danger
+        record.direction == SyncDirection.WATCH_TO_PHONE -> colors.primary
+        record.direction == SyncDirection.PHONE_TO_WATCH -> colors.teal
+        else -> colors.inkTertiary
     }
 
     Row(
@@ -263,7 +312,7 @@ private fun EventRow(record: EventRecord) {
         Box(
             modifier = Modifier
                 .padding(top = 6.dp)
-                .size(6.5.dp)
+                .size(7.dp)
                 .background(dotColor, CircleShape),
         )
         Spacer(Modifier.width(10.dp))

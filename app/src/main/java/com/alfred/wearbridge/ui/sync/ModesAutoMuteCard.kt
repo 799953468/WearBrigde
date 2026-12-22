@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.compat.HookCompatUiState
@@ -15,6 +14,7 @@ import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
  * Watch mode & wrist-wearing automation card:
@@ -34,13 +34,15 @@ fun ModesAutoMuteCard(
     val enabledCount = listOf(config.theaterModeSync, config.wearingAutoMutePhone).count { it }
 
     val theaterSummary = buildString {
-        append("手表开启影院模式时同步静音手机，关闭后按勿扰规则自动恢复")
-        if (telemetry.theaterModeEnabled == true) {
-            append("（当前手表影院模式已开启）")
+        append("手表开启影院模式时同步静音手机，关闭后自动恢复")
+        when (telemetry.theaterModeEnabled) {
+            true -> append("（当前：开启）")
+            false -> append("（当前：关闭）")
+            null -> Unit
         }
     }
     val wearingSummary = buildString {
-        append("佩戴手表且手机熄屏时自动静音手机通知音，亮屏或摘表后立即恢复原音量")
+        append("佩戴手表且手机熄屏时静音通知音，亮屏或摘表后立即恢复")
         when (telemetry.isWearing) {
             true -> append("（当前：已佩戴）")
             false -> append("（当前：未佩戴）")
@@ -50,12 +52,20 @@ fun ModesAutoMuteCard(
 
     Column(modifier = modifier) {
         SectionHeader(
-            title = "影院模式与戴表静音",
-            badgeText = "$enabledCount/2",
-            badgeContentColor = if (enabledCount > 0) colors.primary else colors.inkTertiary,
-            badgeContainerColor = if (enabledCount > 0) colors.primaryContainer else colors.well,
+            title = "影院与戴表静音",
+            badgeText = "$enabledCount/2 已开",
+            badgeContentColor = if (enabledCount > 0) {
+                colors.onSuccessContainer
+            } else {
+                colors.inkTertiary
+            },
+            badgeContainerColor = if (enabledCount > 0) {
+                colors.successContainer
+            } else {
+                colors.well
+            },
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "影院模式联动",

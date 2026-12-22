@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,17 +19,18 @@ import com.alfred.wearbridge.data.compat.TargetPackageLabels
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * Compatibility-aware wrapper around [BridgeSwitchRow].
  *
- * - When the mapped feature is [HookAvailabilityState.AVAILABLE] (or unregistered), renders cleanly.
- * - When [HookAvailabilityState.DEGRADED], keeps the switch interactive and appends a compact
- *   amber indicator with 1-tap inspection.
+ * - Always renders a readable 1-2 line [summary] (`showSummary = true` by default).
+ * - When [HookAvailabilityState.DEGRADED], keeps the switch interactive and appends an amber badge
+ *   with 1-tap inspection.
  * - When [HookAvailabilityState.INCOMPATIBLE_STATIC] or [HookAvailabilityState.RUNTIME_FAILED],
- *   disables the switch WITHOUT mutating the user's saved `SyncConfig` preference, shows the
- *   exact reason, and allows tapping to open [ApkCompatDetailSheet] for diagnostics/recovery.
+ *   disables the switch WITHOUT mutating the user's saved `SyncConfig`, shows the exact reason,
+ *   and allows tapping to open [ApkCompatDetailSheet] for diagnostics and recovery.
  */
 @Composable
 fun CompatAwareSwitchPreference(
@@ -39,6 +41,7 @@ fun CompatAwareSwitchPreference(
     hookCompat: HookCompatUiState,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    showSummary: Boolean = true,
     configSwitchKey: String? = null,
     featureId: String? = null,
     onInspectPackage: ((String) -> Unit)? = null,
@@ -58,6 +61,7 @@ fun CompatAwareSwitchPreference(
         BridgeSwitchRow(
             title = title,
             summary = summary,
+            showSummary = showSummary,
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange,
@@ -103,6 +107,7 @@ fun CompatAwareSwitchPreference(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = WearBridgeTokens.MinTouchTarget)
                 .then(
                     if (targetPkg != null && onInspectPackage != null) {
                         Modifier.clickable { onInspectPackage(targetPkg) }
@@ -110,7 +115,7 @@ fun CompatAwareSwitchPreference(
                         Modifier
                     },
                 )
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -121,17 +126,19 @@ fun CompatAwareSwitchPreference(
                 when {
                     isRuntimeFailed -> MicroBadge(
                         text = "异常熔断",
-                        contentColor = colors.danger,
+                        contentColor = colors.onDangerContainer,
                         containerColor = colors.dangerContainer,
                     )
+
                     isIncompatible -> MicroBadge(
                         text = "已自动禁用",
-                        contentColor = colors.danger,
+                        contentColor = colors.onDangerContainer,
                         containerColor = colors.dangerContainer,
                     )
+
                     isDegraded -> MicroBadge(
                         text = "部分降级",
-                        contentColor = colors.warning,
+                        contentColor = colors.onWarningContainer,
                         containerColor = colors.warningContainer,
                     )
                 }
