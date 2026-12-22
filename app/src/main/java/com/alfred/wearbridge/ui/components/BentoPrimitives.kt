@@ -549,9 +549,15 @@ fun ActionChip(
         else -> accentColor
     }
 
+    val borderTint = when {
+        prominent -> Color.Transparent
+        resolvedFill == colors.well -> colors.controlBorder
+        else -> Color.Transparent
+    }
+
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = WearBridgeTokens.MinTouchTarget)
             .alpha(if (enabled) 1f else 0.42f)
             .clickable(
                 enabled = enabled,
@@ -564,6 +570,13 @@ fun ActionChip(
             modifier = Modifier
                 .clip(WearBridgeTokens.ChipShape)
                 .background(resolvedFill)
+                .then(
+                    if (borderTint != Color.Transparent) {
+                        Modifier.border(WearBridgeTokens.HairlineBorder, borderTint, WearBridgeTokens.ChipShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),

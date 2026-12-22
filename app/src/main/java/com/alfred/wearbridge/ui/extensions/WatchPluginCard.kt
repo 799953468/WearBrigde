@@ -67,7 +67,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Update
@@ -561,33 +560,35 @@ fun WatchPluginTerminalSheet(
                 else -> ""
             }
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
-                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
-            ) {
-                if (copyPayload.isNotBlank()) {
-                    ActionChip(
-                        text = "复制完整结果",
-                        icon = MiuixIcons.Copy,
-                        accentColor = colors.primary,
-                        onClick = {
-                            onAction(
-                                AppUiAction.CopyText(
-                                    label = "手表插件结果",
-                                    text = copyPayload,
-                                ),
-                            )
-                        },
-                    )
-                }
-                if (!isRunning && result != null) {
-                    ActionChip(
-                        text = "清除记录",
-                        icon = MiuixIcons.Close,
-                        accentColor = colors.inkSecondary,
-                        onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
-                    )
+            val hasClear = !isRunning && result != null
+            val hasCopy = copyPayload.isNotBlank()
+            if (hasClear || hasCopy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (hasClear) {
+                        TextButton(
+                            text = "清除记录",
+                            onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (hasCopy) {
+                        TextButton(
+                            text = "复制完整结果",
+                            onClick = {
+                                onAction(
+                                    AppUiAction.CopyText(
+                                        label = "手表插件结果",
+                                        text = copyPayload,
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
                 }
             }
         }
@@ -609,12 +610,17 @@ private fun HeaderMiniButton(
             .clip(WearBridgeTokens.ChipShape)
             .alpha(if (enabled) 1f else 0.42f)
             .background(if (highlighted) colors.primaryContainer else colors.well)
+            .border(
+                width = WearBridgeTokens.HairlineBorder,
+                color = if (highlighted) colors.primary.copy(alpha = 0.35f) else colors.controlBorder,
+                shape = WearBridgeTokens.ChipShape,
+            )
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -883,10 +889,10 @@ private fun WatchPluginUpdateSubSection(
                         phase is WatchPluginInstallPhase.ReadyToPush ||
                         phase is WatchPluginInstallPhase.Failed
                     )
-                val installAccent = if (latest?.isPrerelease == true && pluginUpdate.hasUpdate) {
-                    colors.warning
-                } else {
-                    colors.primary
+                val installAccent = when {
+                    !highlightInstall -> colors.inkSecondary
+                    latest?.isPrerelease == true && pluginUpdate.hasUpdate -> colors.warning
+                    else -> colors.primary
                 }
                 ActionChip(
                     text = installLabel,

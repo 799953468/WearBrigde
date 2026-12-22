@@ -34,7 +34,6 @@ import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
-import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
 import com.alfred.wearbridge.ui.components.ConfirmDialog
@@ -63,13 +62,14 @@ private data class PendingCommandConfirm(
 )
 
 /**
- * 4 distinct collapsible accordion groups organizing all 55+ DirtyFrag watch-side privileged actions:
+ * 4 distinct collapsible accordion groups organizing all 55+ watch-side privileged actions:
  * 1. 健康监测与实验室解锁 (SHM 7 + SHealth Labs 4)
  * 2. 系统保护与应用管理 (OTA 3 + Native Apps 5 + Data Layer Silent APK & Package Manage 5)
- * 3. 省电与后台压制 (Power Audit/Doze 6 + Bg Suppress & Tier Debloat 7)
- * 4. 模式直控、参数调优与 CSC 伪装 (Compact dual-state mode/tweak rows + segmented presets + Diagnostics 4 + CSC 5)
+ * 3. 省电优化与后台控制 (Power Audit/Doze 6 + Bg Suppress & Tier Debloat 7)
+ * 4. 模式直控与系统调优 (Compact dual-action mode/tweak rows + segmented presets + Diagnostics 4 + CSC 5)
  *
- * Preserves 100% of commands, paired switches, presets, confirmation dialogs, and all 5 custom input dialogs.
+ * Uses a unified tactile button hierarchy ([ToolkitCommandChip] & uniform [CompactSegmentButton])
+ * so peer watch-plugin operations never mix arbitrary solid-blue, pale-blue, and borderless-white chips.
  */
 @Composable
 fun WatchPluginToolkitSections(
@@ -137,30 +137,39 @@ fun WatchPluginToolkitSections(
             ToolkitSubBlock(
                 title = "三星健康监测器 (SHM)",
             ) {
-                ActionChip(
-                    text = "解锁睡眠呼吸暂停",
-                    prominent = canSend,
+                ToolkitCommandChip(
+                    text = "SHM 状态",
                     enabled = canSend,
-                    accentColor = colors.primary,
+                    onClick = { dispatch(WatchPluginCommand.SHM_TOOLKIT, argsObj("action" to "status")) },
+                )
+                ToolkitCommandChip(
+                    text = "SHM 全家桶解锁",
+                    enabled = canSend,
+                    onClick = {
+                        askConfirm(
+                            title = "一键解锁 SHM 全套功能？",
+                            summary = "同时解锁睡眠呼吸暂停、IHRN、BP/ECG 与年龄限制，并补授所需传感器权限。",
+                            confirmText = "全套解锁",
+                            command = WatchPluginCommand.SHM_TOOLKIT,
+                            args = argsObj("action" to "unlock_all"),
+                        )
+                    },
+                )
+                ToolkitCommandChip(
+                    text = "解锁睡眠呼吸暂停",
+                    enabled = canSend,
                     onClick = {
                         askConfirm(
                             title = "解锁睡眠呼吸暂停？",
-                            summary = "将在手表端写入 VERSION_1_AND_2 并补授血氧/后台传感器权限。",
+                            summary = "将在手表端使用 SHM 原生密钥写入 VERSION_1_AND_2 并补授血氧/传感器权限。",
                             confirmText = "开始解锁",
                             command = WatchPluginCommand.UNLOCK_SLEEP_APNEA,
                         )
                     },
                 )
-                ActionChip(
-                    text = "SHM 状态",
-                    enabled = canSend,
-                    accentColor = colors.inkSecondary,
-                    onClick = { dispatch(WatchPluginCommand.SHM_TOOLKIT, argsObj("action" to "status")) },
-                )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "解锁 IHRN 心律",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "解锁 IHRN 不规则心律？",
@@ -171,10 +180,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "解锁 BP / ECG",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "解锁手表端 BP / ECG？",
@@ -185,10 +193,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "血压校准续期",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "续期血压 28 天校准？",
@@ -199,10 +206,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "解除 22 岁限制",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "解除手表端 22 岁限制？",
@@ -210,20 +216,6 @@ fun WatchPluginToolkitSections(
                             confirmText = "解除限制",
                             command = WatchPluginCommand.SHM_TOOLKIT,
                             args = argsObj("action" to "bypass_age"),
-                        )
-                    },
-                )
-                ActionChip(
-                    text = "SHM 全家桶解锁",
-                    enabled = canSend,
-                    accentColor = colors.primary,
-                    onClick = {
-                        askConfirm(
-                            title = "一键解锁 SHM 全套功能？",
-                            summary = "同时解锁睡眠呼吸暂停、IHRN、BP/ECG 与年龄限制，并补授所需传感器权限。",
-                            confirmText = "全套解锁",
-                            command = WatchPluginCommand.SHM_TOOLKIT,
-                            args = argsObj("action" to "unlock_all"),
                         )
                     },
                 )
@@ -235,16 +227,14 @@ fun WatchPluginToolkitSections(
                 title = "手表端三星健康实验室",
                 subtitle = "抗氧化 · 血管负荷 · 睡眠肤温",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "检查配置",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.SHEALTH_LABS, argsObj("action" to "status")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "解锁实验室功能",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "解锁手表三星健康实验室？",
@@ -255,10 +245,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "解锁（含血压趋势）",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "含血压趋势一起解锁？",
@@ -269,10 +258,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "恢复默认配置",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.SHEALTH_LABS, argsObj("action" to "restore_labs")) },
                 )
             }
@@ -292,16 +280,14 @@ fun WatchPluginToolkitSections(
             ToolkitSubBlock(
                 title = "OTA 更新保护",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "检查状态",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.FOTA_GUARD, argsObj("action" to "status")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "一键冻结 OTA",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "冻结手表 OTA 系统更新？",
@@ -312,10 +298,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "恢复 OTA",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.FOTA_GUARD, argsObj("action" to "restore")) },
                 )
             }
@@ -325,22 +310,19 @@ fun WatchPluginToolkitSections(
             ToolkitSubBlock(
                 title = "原生隐藏应用解锁",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "检查状态",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.NATIVE_APPS, argsObj("action" to "status")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "一键全部启用",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = { dispatch(WatchPluginCommand.NATIVE_APPS, argsObj("action" to "enable_all")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "仅相机控制器",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.NATIVE_APPS,
@@ -348,10 +330,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "仅人像表盘",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.NATIVE_APPS,
@@ -359,10 +340,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "仅生活助手",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.NATIVE_APPS,
@@ -378,28 +358,24 @@ fun WatchPluginToolkitSections(
                 title = "Data Layer 静默安装与精简",
                 subtitle = "支持覆盖降级（独立于三星插件）",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = if (plugin.silentApkUploading) {
                         val pct = plugin.silentApkUploadProgress?.let { "${(it * 100).toInt()}%" } ?: "…"
                         "传输中 $pct"
                     } else {
                         "选 APK 静默安装"
                     },
-                    prominent = canSend,
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = { silentApkPicker.launch(silentApkMimeTypes) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "应用清单",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.PACKAGE_MANAGE, argsObj("action" to "list")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "一键安全精简",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "执行安全精简？",
@@ -410,16 +386,14 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "恢复精简项",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.PACKAGE_MANAGE, argsObj("action" to "restore_safe")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "管理指定包名",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { showPkgDialog = true },
                 )
             }
@@ -440,17 +414,14 @@ fun WatchPluginToolkitSections(
                 title = "耗电体检与一键省电",
                 subtitle = "健康与传感器组件自动豁免",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "耗电体检",
-                    prominent = canSend,
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = { dispatch(WatchPluginCommand.POWER_OPTIMIZE, argsObj("action" to "audit")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "一键无痛省电",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "执行一键无痛省电？",
@@ -461,10 +432,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "深度省电 + Doze",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "执行深度省电与 Doze 调优？",
@@ -475,10 +445,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "仅调优 Doze/冻结器",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.POWER_OPTIMIZE,
@@ -486,10 +455,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "还原 Doze/扫描",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.POWER_OPTIMIZE,
@@ -497,10 +465,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "一键全部还原",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "还原全部省电与后台改动？",
@@ -518,10 +485,9 @@ fun WatchPluginToolkitSections(
             ToolkitSubBlock(
                 title = "后台压制与分级精简",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "压制第三方后台",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "批量压制非核心应用后台？",
@@ -532,16 +498,14 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "指定包压制 / 解除",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { showBgSuppressDialog = true },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "冻 L1 遥测广告",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "冻结 L1 遥测与广告组件？",
@@ -552,10 +516,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "冻 Bixby 语音",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "冻结 Bixby 语音套件？",
@@ -566,10 +529,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "冻 L2 跨设备协同",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "冻结 L2 跨设备协同组件？",
@@ -580,10 +542,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "冻 SMT 语音合成",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "冻结三星语音合成 (SMT)？",
@@ -594,10 +555,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "恢复精简包",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.POWER_OPTIMIZE,
@@ -619,14 +579,13 @@ fun WatchPluginToolkitSections(
             iconContainer = colors.primaryContainer,
             initiallyExpanded = false,
         ) {
-            // Sub-block A: Watch Mode Direct Control with compact dual-state rows
+            // Sub-block A: Watch Mode Direct Control with compact dual-action rows
             ToolkitStructuredBlock(
                 title = "手表模式直控",
                 headerAction = {
-                    ActionChip(
+                    ToolkitCommandChip(
                         text = "读取模式",
                         enabled = canSend,
-                        accentColor = colors.inkSecondary,
                         onClick = { dispatch(WatchPluginCommand.MODE_CONTROL, argsObj("action" to "status")) },
                     )
                 },
@@ -669,16 +628,16 @@ fun WatchPluginToolkitSections(
                     Text(
                         text = "飞行模式",
                         modifier = Modifier.weight(1f),
-                        style = WearBridgeTheme.typography.label,
+                        style = WearBridgeTheme.typography.label.copy(fontWeight = FontWeight.Medium),
                         color = colors.inkPrimary,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    ActionChip(
+                    ToolkitCommandChip(
                         text = "开启飞行模式",
                         enabled = canSend,
-                        accentColor = colors.warning,
+                        caution = true,
                         onClick = {
                             askConfirm(
                                 title = "开启手表飞行模式？",
@@ -694,14 +653,13 @@ fun WatchPluginToolkitSections(
 
             CardDivider()
 
-            // Sub-block B: System Tweaks with segmented presets + dual-state rows + custom dialogs
+            // Sub-block B: System Tweaks with segmented presets + dual-action rows + custom dialogs
             ToolkitStructuredBlock(
                 title = "系统参数调优",
                 headerAction = {
-                    ActionChip(
+                    ToolkitCommandChip(
                         text = "读取参数",
                         enabled = canSend,
-                        accentColor = colors.inkSecondary,
                         onClick = { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "status")) },
                     )
                 },
@@ -740,16 +698,14 @@ fun WatchPluginToolkitSections(
                     horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
                     verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
                 ) {
-                    ActionChip(
+                    ToolkitCommandChip(
                         text = "调整 DPI",
                         enabled = canSend,
-                        accentColor = colors.primary,
                         onClick = { showDpiDialog = true },
                     )
-                    ActionChip(
+                    ToolkitCommandChip(
                         text = "助手 / 手势绑定",
                         enabled = canSend,
-                        accentColor = colors.inkSecondary,
                         onClick = { showGestureDialog = true },
                     )
                 }
@@ -761,22 +717,19 @@ fun WatchPluginToolkitSections(
             ToolkitSubBlock(
                 title = "免电脑诊断与权限工具",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "系统快照",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = { dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "snapshot")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "抓取 Logcat (150 行)",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.DIAGNOSTICS, argsObj("action" to "logcat", "lines" to 150)) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "三星健康配置清单",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         dispatch(
                             WatchPluginCommand.DIAGNOSTICS,
@@ -784,10 +737,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "授予权限 / 通知监听",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = { showPermDialog = true },
                 )
             }
@@ -799,16 +751,14 @@ fun WatchPluginToolkitSections(
                 title = "运行时 CSC 地区伪装（实验性）",
                 subtitle = "仅改内存，重启手表自动复原",
             ) {
-                ActionChip(
+                ToolkitCommandChip(
                     text = "查看当前 CSC",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.CSC_SPOOF, argsObj("action" to "status")) },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "新加坡 XSP/SG",
                     enabled = canSend,
-                    accentColor = colors.primary,
                     onClick = {
                         askConfirm(
                             title = "运行时伪装为新加坡 (XSP/SG)？",
@@ -819,10 +769,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "美版 XAA/US",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "运行时伪装为美版 (XAA/US)？",
@@ -833,10 +782,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "韩版 KOO/KR",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = {
                         askConfirm(
                             title = "运行时伪装为韩版 (KOO/KR)？",
@@ -847,10 +795,9 @@ fun WatchPluginToolkitSections(
                         )
                     },
                 )
-                ActionChip(
+                ToolkitCommandChip(
                     text = "还原出厂 CSC",
                     enabled = canSend,
-                    accentColor = colors.inkSecondary,
                     onClick = { dispatch(WatchPluginCommand.CSC_SPOOF, argsObj("action" to "restore")) },
                 )
             }
@@ -931,6 +878,106 @@ fun WatchPluginToolkitSections(
             dispatch(WatchPluginCommand.POWER_OPTIMIZE, argsObj("action" to action, "pkg" to pkg))
         },
     )
+}
+
+/**
+ * Unified stateless command trigger button for all watch-plugin toolkit actions.
+ *
+ * Renders a crisp bordered tonal button (`colors.well` + `colors.controlBorder` + `colors.inkPrimary`)
+ * with >= 48dp accessible touch height, avoiding arbitrary blue-vs-white style mixing across peer actions.
+ * Set [caution] = true only for actions with immediate connectivity side-effects (e.g. Airplane Mode).
+ */
+@Composable
+private fun ToolkitCommandChip(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    caution: Boolean = false,
+) {
+    val colors = WearBridgeTheme.colors
+    val containerColor = if (caution) colors.warningContainer else colors.well
+    val borderColor = if (caution) {
+        colors.warning.copy(alpha = if (colors.isDark) 0.34f else 0.25f)
+    } else {
+        colors.controlBorder
+    }
+    val contentColor = if (caution) colors.onWarningContainer else colors.inkPrimary
+
+    Box(
+        modifier = modifier
+            .heightIn(min = WearBridgeTokens.MinTouchTarget)
+            .alpha(if (enabled) 1f else 0.42f)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(WearBridgeTokens.ChipShape)
+                .background(containerColor)
+                .border(WearBridgeTokens.HairlineBorder, borderColor, WearBridgeTokens.ChipShape)
+                .padding(horizontal = 13.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = WearBridgeTheme.typography.label.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Stateful preset selection chip used inside custom input dialogs (`CustomDpiDialog`, `CustomPermissionDialog`).
+ */
+@Composable
+private fun ToolkitPresetChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val containerColor = if (selected) colors.primaryContainer else colors.well
+    val borderColor = if (selected) colors.primary else colors.controlBorder
+    val borderWidth = if (selected) WearBridgeTokens.SelectedBorder else WearBridgeTokens.HairlineBorder
+    val contentColor = if (selected) colors.onPrimaryContainer else colors.inkPrimary
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .clickable(
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(WearBridgeTokens.ChipShape)
+                .background(containerColor)
+                .border(borderWidth, borderColor, WearBridgeTokens.ChipShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = WearBridgeTheme.typography.label.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1054,21 +1101,20 @@ private fun DualCommandControlRow(
         )
         Row(
             modifier = Modifier
-                .clip(WearBridgeTokens.ChipShape)
+                .clip(WearBridgeTokens.SegmentOuterShape)
                 .background(colors.well)
+                .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.SegmentOuterShape)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CompactSegmentButton(
                 label = "开启",
-                accent = true,
                 enabled = enabled,
                 onClick = onEnable,
             )
             CompactSegmentButton(
                 label = "关闭",
-                accent = false,
                 enabled = enabled,
                 onClick = onDisable,
             )
@@ -1103,8 +1149,9 @@ private fun PresetActionRow(
         )
         Row(
             modifier = Modifier
-                .clip(WearBridgeTokens.ChipShape)
+                .clip(WearBridgeTokens.SegmentOuterShape)
                 .background(colors.well)
+                .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.SegmentOuterShape)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1112,7 +1159,6 @@ private fun PresetActionRow(
             options.forEach { (label, action) ->
                 CompactSegmentButton(
                     label = label,
-                    accent = false,
                     enabled = enabled,
                     onClick = action,
                 )
@@ -1124,7 +1170,6 @@ private fun PresetActionRow(
 @Composable
 private fun CompactSegmentButton(
     label: String,
-    accent: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -1133,20 +1178,21 @@ private fun CompactSegmentButton(
     Box(
         modifier = Modifier
             .heightIn(min = 38.dp)
-            .clip(WearBridgeTokens.MicroBadgeShape)
-            .background(if (accent) colors.primaryContainer else colors.card)
+            .clip(WearBridgeTokens.SegmentInnerShape)
+            .background(colors.card)
+            .border(WearBridgeTokens.HairlineBorder, colors.cardBorder, WearBridgeTokens.SegmentInnerShape)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = type.chip.copy(fontWeight = FontWeight.SemiBold),
-            color = if (accent) colors.onPrimaryContainer else colors.inkPrimary,
+            color = colors.inkPrimary,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1254,6 +1300,7 @@ private fun CustomPackageDialog(
                     enabled = valid,
                     onClick = { onExecute("disable", pkg.trim()) },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
                 TextButton(
                     text = "启用",
@@ -1267,6 +1314,7 @@ private fun CustomPackageDialog(
                     enabled = valid,
                     onClick = { onExecute("uninstall", pkg.trim()) },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
             TextButton(
@@ -1285,7 +1333,6 @@ private fun CustomDpiDialog(
     onExecute: (value: String) -> Unit,
 ) {
     var dpi by remember(show) { mutableStateOf("320") }
-    val colors = WearBridgeTheme.colors
     WindowDialog(
         show = show,
         title = "调整手表显示密度 (DPI)",
@@ -1303,10 +1350,9 @@ private fun CustomDpiDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 listOf("280", "300", "320", "340").forEach { preset ->
-                    ActionChip(
+                    ToolkitPresetChip(
                         text = preset,
-                        prominent = dpi == preset,
-                        accentColor = if (dpi == preset) colors.primary else colors.inkSecondary,
+                        selected = dpi == preset,
                         onClick = { dpi = preset },
                     )
                 }
@@ -1341,7 +1387,6 @@ private fun CustomPermissionDialog(
 ) {
     var pkg by remember(show) { mutableStateOf("") }
     var perm by remember(show) { mutableStateOf("android.permission.WRITE_SECURE_SETTINGS") }
-    val colors = WearBridgeTheme.colors
 
     WindowDialog(
         show = show,
@@ -1370,10 +1415,9 @@ private fun CustomPermissionDialog(
                     "悬浮窗" to "android.permission.SYSTEM_ALERT_WINDOW",
                     "修改系统设置" to "android.permission.WRITE_SETTINGS",
                 ).forEach { (label, fullPerm) ->
-                    ActionChip(
+                    ToolkitPresetChip(
                         text = label,
-                        prominent = perm == fullPerm,
-                        accentColor = if (perm == fullPerm) colors.primary else colors.inkSecondary,
+                        selected = perm == fullPerm,
                         onClick = { perm = fullPerm },
                     )
                 }
@@ -1387,6 +1431,7 @@ private fun CustomPermissionDialog(
                     enabled = pkg.trim().contains('/'),
                     onClick = { onEnableNotiListener(pkg.trim()) },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
                 TextButton(
                     text = "授予权限",
@@ -1433,6 +1478,7 @@ private fun CustomGestureDialog(
                     text = "抬腕助手",
                     onClick = { onSetAssistant(component.trim()) },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
                 TextButton(
                     text = "手势启动",
@@ -1486,6 +1532,7 @@ private fun CustomBgSuppressDialog(
                     enabled = valid,
                     onClick = { onExecute("release_bg", pkg.trim()) },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
             TextButton(
