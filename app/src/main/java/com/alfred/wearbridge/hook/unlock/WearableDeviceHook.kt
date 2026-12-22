@@ -1,9 +1,12 @@
 package com.alfred.wearbridge.hook.unlock
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.view.View
@@ -794,6 +797,35 @@ internal object WearableDeviceHook {
             }
         }
 
+        // Guard 21: MessageCompanionInitReceiver's background thread can call
+        // WearClientManager.initWearConnection() before MessageCompanion's Context is initialized
+        // (e.g. cold restart on connection state broadcast), throwing an uncaught NPE in
+        // PreferenceProxy.<init> -> Context.getSharedPreferences() and killing the plugin process.
+        safely("wearable guard message wear client init") {
+            val cls = Reflect.loadClassOrNull(
+                "com.samsung.android.companionapps.message.communication.WearClientManager",
+                cl,
+            ) ?: return@safely
+            val methods = findMethodsByNameSafely(cls, "initWearConnection")
+            if (methods.isEmpty()) {
+                return@safely
+            }
+            for (method in methods) {
+                val fallback = defaultFallbackValue(method.returnType)
+                HookRuntime.hook(method).intercept { chain ->
+                    try {
+                        chain.proceed()
+                    } catch (_: NullPointerException) {
+                        HookLog.i(
+                            "wearable guard: skipped WearClientManager.initWearConnection NPE (null context)",
+                        )
+                        fallback
+                    }
+                }
+            }
+            HookLog.i("wearable guard: WearClientManager.initWearConnection protected (${methods.size})")
+        }
+
         installAdditionalSamsungUnlocks(cl)
     }
 
@@ -853,9 +885,21 @@ internal object WearableDeviceHook {
             }
         }
 
-        // Unlock 3: Call Service multi-SIM / PhoneAccount info sync to watch (pure AOSP TelecomManager).
+        // Unlock 3: Call Service multi-SIM / PhoneAccount info sync to watch.
         // Scoped to CallServicePhoneAccountManager so CallServiceCommandManager/AudioManager stay on AOSP paths.
+        // CallServicePhoneAccountManager.updateDefaultPhoneId() calls TelecomManager.getUserSelectedOutgoingPhoneAccount(),
+        // which requires READ_PRIVILEGED_PHONE_STATE (or default dialer) on AOSP and otherwise kills the plugin process
+        // with an uncaught SecurityException on Dispatchers.IO. Guard both TelecomManager and updateDefaultPhoneId()
+        // before enabling the spoof.
         safely("wearable unlock callservice phoneaccount") {
+            val telecomGuarded = runOrNull { installTelecomUserSelectedAccountGuard() } == true
+            val updateDefaultGuarded = runOrNull { installCallServiceUpdateDefaultPhoneIdGuard(cl) } == true
+            if (!telecomGuarded && !updateDefaultGuarded) {
+                HookLog.i(
+                    "wearable unlock: skipped CallServicePhoneAccountManager spoof (no READ_PRIVILEGED_PHONE_STATE guard)",
+                )
+                return@safely
+            }
             var hooked = false
             for (clsName in CALL_SERVICE_UTILS_CLASSES) {
                 val cls = Reflect.loadClassOrNull(clsName, cl) ?: continue
@@ -939,6 +983,91 @@ internal object WearableDeviceHook {
                 }?.let { HookRuntime.hook(it).intercept { SPOOFED_ONE_UI_SERVER_STR } }
             }
             HookLog.i("wearable unlock: Bixby/WorldClock/RichContent/WatchPay metadata spoofed")
+        }
+    }
+
+    /**
+     * Guards `TelecomManager.getUserSelectedOutgoingPhoneAccount()` inside watch plugin processes:
+     * on non-Samsung ROMs the plugin is neither the default dialer nor privileged, so the system
+     * throws `SecurityException` (`READ_PRIVILEGED_PHONE_STATE`). Fall back to the public
+     * `getDefaultOutgoingPhoneAccount("tel")` API (which only needs `READ_PHONE_STATE`), or `null`.
+     */
+    @SuppressLint("MissingPermission")
+    private fun installTelecomUserSelectedAccountGuard(): Boolean {
+        val method = runOrNull {
+            Reflect.findMethodExact(
+                TelecomManager::class.java,
+                "getUserSelectedOutgoingPhoneAccount",
+            )
+        } ?: return false
+        HookRuntime.hook(method).intercept { chain ->
+            resolveUserSelectedOutgoingAccount(
+                primary = { chain.proceed() as? PhoneAccountHandle },
+                fallback = {
+                    val tm = chain.thisObject as? TelecomManager
+                    runOrNull { tm?.getDefaultOutgoingPhoneAccount("tel") }
+                },
+            )
+        }
+        HookLog.i(
+            "wearable guard: TelecomManager.getUserSelectedOutgoingPhoneAccount guarded with AOSP fallback",
+        )
+        return true
+    }
+
+    /**
+     * Belt-and-suspenders guard on `CallServicePhoneAccountManager.updateDefaultPhoneId` so any
+     * `SecurityException` from privileged Telecom calls can never crash `watch7plugin` on
+     * `Dispatchers.IO`.
+     */
+    private fun installCallServiceUpdateDefaultPhoneIdGuard(cl: ClassLoader): Boolean {
+        val cls = Reflect.loadClassOrNull(CALL_SERVICE_PHONE_ACCOUNT_MANAGER, cl) ?: return false
+        val methods = findMethodsByNameSafely(cls, "updateDefaultPhoneId")
+        if (methods.isEmpty()) {
+            return false
+        }
+        for (method in methods) {
+            val fallback = defaultFallbackValue(method.returnType)
+            HookRuntime.hook(method).intercept { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: SecurityException) {
+                    HookLog.i(
+                        "wearable guard: caught SecurityException in CallServicePhoneAccountManager.updateDefaultPhoneId",
+                    )
+                    fallback
+                }
+            }
+        }
+        HookLog.i(
+            "wearable guard: CallServicePhoneAccountManager.updateDefaultPhoneId protected (${methods.size})",
+        )
+        return true
+    }
+
+    internal fun findMethodsByNameSafely(cls: Class<*>, name: String): List<Method> {
+        val direct = runOrNull { Reflect.findMethods(cls, name) }
+        if (direct != null) {
+            return direct
+        }
+        val fallback = mutableListOf<Method>()
+        runOrNull { Reflect.findMethodExact(cls, name) }?.let { fallback += it }
+        runOrNull { Reflect.findMethodExact(cls, name, Context::class.java) }?.let { fallback += it }
+        return fallback
+    }
+
+    internal fun <T> resolveUserSelectedOutgoingAccount(
+        primary: () -> T?,
+        fallback: () -> T?,
+    ): T? {
+        return try {
+            primary()
+        } catch (_: SecurityException) {
+            try {
+                fallback()
+            } catch (_: SecurityException) {
+                null
+            }
         }
     }
 

@@ -1,8 +1,10 @@
 package com.alfred.wearbridge.hook.unlock
 
 import com.alfred.wearbridge.hook.runtime.HookDsl
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -259,6 +261,60 @@ class WearableDeviceHookTest {
         assertTrue("b" in names)
         assertTrue("c" in names)
         assertTrue("getString" in names)
+    }
+
+    @Test
+    fun resolveUserSelectedOutgoingAccount_fallsBackOnSecurityException() {
+        val primaryResult = WearableDeviceHook.resolveUserSelectedOutgoingAccount(
+            primary = { "sim-primary" },
+            fallback = { "sim-fallback" },
+        )
+        assertEquals("sim-primary", primaryResult)
+
+        val fallbackResult = WearableDeviceHook.resolveUserSelectedOutgoingAccount(
+            primary = {
+                throw SecurityException("READ_PRIVILEGED_PHONE_STATE missing")
+            },
+            fallback = { "sim-fallback" },
+        )
+        assertEquals("sim-fallback", fallbackResult)
+
+        val bothDeniedResult = WearableDeviceHook.resolveUserSelectedOutgoingAccount<String>(
+            primary = {
+                throw SecurityException("READ_PRIVILEGED_PHONE_STATE missing")
+            },
+            fallback = {
+                throw SecurityException("READ_PHONE_STATE missing")
+            },
+        )
+        assertNull(bothDeniedResult)
+    }
+
+    private class SampleCallServiceManager {
+        @Suppress("unused")
+        private fun updateDefaultPhoneId() {
+        }
+
+        @Suppress("unused")
+        fun initWearConnection() {
+        }
+    }
+
+    @Test
+    fun findMethodsByNameSafely_findsPrivateAndPublicTargetMethods() {
+        val updateMethods = WearableDeviceHook.findMethodsByNameSafely(
+            SampleCallServiceManager::class.java,
+            "updateDefaultPhoneId",
+        )
+        assertEquals(1, updateMethods.size)
+        assertEquals("updateDefaultPhoneId", updateMethods.first().name)
+
+        val initMethods = WearableDeviceHook.findMethodsByNameSafely(
+            SampleCallServiceManager::class.java,
+            "initWearConnection",
+        )
+        assertEquals(1, initMethods.size)
+        assertEquals("initWearConnection", initMethods.first().name)
     }
 
     @Test
