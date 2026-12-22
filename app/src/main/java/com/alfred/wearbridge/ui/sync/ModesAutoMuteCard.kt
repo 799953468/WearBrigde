@@ -13,7 +13,6 @@ import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
@@ -30,35 +29,17 @@ fun ModesAutoMuteCard(
     hookCompat: HookCompatUiState = HookCompatUiState(),
     onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
-    val colors = WearBridgeTheme.colors
-    val enabledCount = listOf(config.theaterModeSync, config.wearingAutoMutePhone).count { it }
-
     val theaterSummary = when (telemetry.theaterModeEnabled) {
-        true -> "当前：影院模式已开启"
-        false -> "当前：影院模式已关闭"
-        null -> ""
+        true -> "手表当前处于影院模式，自动同步静音"
+        else -> "手表开关影院模式时联动手机勿扰与静音"
     }
     val wearingSummary = when (telemetry.isWearing) {
-        true -> "当前：手表已佩戴"
-        false -> "当前：手表未佩戴"
-        null -> ""
+        true -> "当前已佩戴手表，手机锁屏后自动静音通知"
+        else -> "佩戴手表且手机锁屏时自动静音通知音量"
     }
 
     Column(modifier = modifier) {
-        SectionHeader(
-            title = "影院与戴表静音",
-            badgeText = "$enabledCount/2 已开",
-            badgeContentColor = if (enabledCount > 0) {
-                colors.onSuccessContainer
-            } else {
-                colors.inkTertiary
-            },
-            badgeContainerColor = if (enabledCount > 0) {
-                colors.successContainer
-            } else {
-                colors.well
-            },
-        )
+        SectionHeader(title = "影院与戴表静音")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             CompatAwareSwitchPreference(
@@ -74,7 +55,7 @@ fun ModesAutoMuteCard(
             )
             CardDivider()
             CompatAwareSwitchPreference(
-                title = "戴表熄屏自动静音手机",
+                title = "戴表熄屏自动静音",
                 summary = wearingSummary,
                 checked = config.wearingAutoMutePhone,
                 hookCompat = hookCompat,

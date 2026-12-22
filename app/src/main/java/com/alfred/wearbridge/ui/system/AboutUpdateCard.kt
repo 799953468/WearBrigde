@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -96,46 +95,8 @@ fun AboutUpdateCard(
                             Text(
                                 text = "WearBridge",
                                 modifier = Modifier.weight(1f, fill = false),
-                                style = type.rowTitle,
+                                style = type.cardTitle,
                                 color = colors.inkPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            StatusPill(
-                                text = if (state.isModuleActive) {
-                                    "API\u00A0${state.environment.report.moduleApi}"
-                                } else if (state.isChecked) {
-                                    "未激活"
-                                } else {
-                                    "检查中"
-                                },
-                                contentColor = if (state.isModuleActive) {
-                                    colors.onSuccessContainer
-                                } else if (state.isChecked) {
-                                    colors.onDangerContainer
-                                } else {
-                                    colors.inkSecondary
-                                },
-                                containerColor = if (state.isModuleActive) {
-                                    colors.successContainer
-                                } else if (state.isChecked) {
-                                    colors.dangerContainer
-                                } else {
-                                    colors.well
-                                },
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                                style = type.monoMeta,
-                                color = colors.inkTertiary,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -146,8 +107,28 @@ fun AboutUpdateCard(
                                     contentColor = colors.onWarningContainer,
                                     containerColor = colors.warningContainer,
                                 )
+                            } else if (state.isChecked && !state.isModuleActive) {
+                                StatusPill(
+                                    text = "未激活",
+                                    contentColor = colors.onDangerContainer,
+                                    containerColor = colors.dangerContainer,
+                                )
                             }
                         }
+                        Spacer(Modifier.height(3.dp))
+                        val apiSuffix = if (state.isModuleActive) {
+                            " · libxposed API ${state.environment.report.moduleApi}"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})$apiSuffix",
+                            style = type.caption,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 

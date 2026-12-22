@@ -89,7 +89,7 @@ fun WearBridgeBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(60.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +126,7 @@ fun WearBridgeBottomBar(
                         Icon(
                             imageVector = if (selected) dest.selectedIcon else dest.icon,
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                             tint = contentTint,
                         )
                         if (dest.showBadge) {
@@ -198,7 +198,7 @@ fun SegmentedTabBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(WearBridgeTokens.MinTouchTarget)
+            .height(42.dp)
             .clip(WearBridgeTokens.SegmentOuterShape)
             .background(colors.well)
             .padding(3.dp),

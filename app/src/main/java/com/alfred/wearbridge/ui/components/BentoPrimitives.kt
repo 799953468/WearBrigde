@@ -148,7 +148,7 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -530,6 +530,9 @@ fun ActionChip(
 ) {
     val colors = WearBridgeTheme.colors
     val resolvedFill = when {
+        !prominent && accentColor == colors.primary -> colors.primaryContainer
+        !prominent && accentColor == colors.danger -> colors.dangerContainer
+        !prominent && accentColor == colors.warning -> colors.warningContainer
         !prominent -> colors.well
         accentColor == colors.primary -> colors.primarySolid
         accentColor == colors.success -> colors.successSolid
@@ -537,22 +540,18 @@ fun ActionChip(
         accentColor == colors.warning -> colors.warningSolid
         else -> accentColor
     }
-    val contentColor = if (prominent) {
-        if (resolvedFill.luminance() > 0.50f) Color(0xFF0F172A) else Color.White
-    } else {
-        if (accentColor == colors.inkSecondary) colors.inkPrimary else accentColor
-    }
-    val borderColor = if (prominent) {
-        Color.Transparent
-    } else if (accentColor == colors.inkSecondary) {
-        Color.Transparent
-    } else {
-        accentColor.copy(alpha = if (colors.isDark) 0.30f else 0.24f)
+    val contentColor = when {
+        prominent -> if (resolvedFill.luminance() > 0.50f) Color(0xFF0F172A) else Color.White
+        accentColor == colors.primary -> colors.onPrimaryContainer
+        accentColor == colors.danger -> colors.onDangerContainer
+        accentColor == colors.warning -> colors.onWarningContainer
+        accentColor == colors.inkSecondary -> colors.inkPrimary
+        else -> accentColor
     }
 
     Box(
         modifier = modifier
-            .heightIn(min = WearBridgeTokens.MinTouchTarget)
+            .heightIn(min = 44.dp)
             .alpha(if (enabled) 1f else 0.42f)
             .clickable(
                 enabled = enabled,
@@ -565,13 +564,6 @@ fun ActionChip(
             modifier = Modifier
                 .clip(WearBridgeTokens.ChipShape)
                 .background(resolvedFill)
-                .then(
-                    if (borderColor != Color.Transparent) {
-                        Modifier.border(WearBridgeTokens.HairlineBorder, borderColor, WearBridgeTokens.ChipShape)
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -822,15 +814,19 @@ fun CapabilityTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(indicatorColor, CircleShape),
-                )
+                if (statusActive || statusWarning) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(indicatorColor, CircleShape),
+                    )
+                }
                 Text(
                     text = statusText,
-                    style = type.micro.copy(fontWeight = FontWeight.SemiBold),
-                    color = indicatorColor,
+                    style = type.caption.copy(
+                        fontWeight = if (statusActive || statusWarning) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (statusWarning) colors.warning else colors.inkTertiary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -849,12 +845,8 @@ fun CapabilityTile(
         Spacer(Modifier.height(3.dp))
         Text(
             text = value,
-            style = type.label.copy(fontWeight = FontWeight.SemiBold),
-            color = when {
-                statusWarning -> colors.warning
-                statusActive -> accentColor
-                else -> colors.inkSecondary
-            },
+            style = type.cardSummary,
+            color = if (statusWarning) colors.warning else colors.inkSecondary,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,

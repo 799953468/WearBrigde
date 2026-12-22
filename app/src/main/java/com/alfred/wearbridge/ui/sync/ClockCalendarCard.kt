@@ -12,7 +12,6 @@ import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
@@ -29,33 +28,13 @@ fun ClockCalendarCard(
     hookCompat: HookCompatUiState = HookCompatUiState(),
     onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
-    val colors = WearBridgeTheme.colors
-    val enabledCount = listOf(
-        config.timerSyncEnabled,
-        config.worldClockSyncEnabled,
-        config.calendarEnhanceEnabled,
-    ).count { it }
-
     Column(modifier = modifier) {
-        SectionHeader(
-            title = "扩展时钟与日历增强",
-            badgeText = "$enabledCount/3 已开",
-            badgeContentColor = if (enabledCount > 0) {
-                colors.onSuccessContainer
-            } else {
-                colors.inkTertiary
-            },
-            badgeContainerColor = if (enabledCount > 0) {
-                colors.successContainer
-            } else {
-                colors.well
-            },
-        )
+        SectionHeader(title = "倒计时、世界时钟与日历")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             CompatAwareSwitchPreference(
-                title = "倒计时双向同步（Now Bar）",
-                summary = "同步实时卡片与全屏响铃",
+                title = "倒计时双向同步",
+                summary = "联动手表倒计时并推送 Now Bar 实时读秒卡片",
                 checked = config.timerSyncEnabled,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_TIMER_SYNC_ENABLED,
@@ -67,7 +46,7 @@ fun ClockCalendarCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "世界时钟同步",
-                summary = "",
+                summary = "同步小米时钟城市列表至手表世界时钟",
                 checked = config.worldClockSyncEnabled,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_WORLD_CLOCK_SYNC_ENABLED,
@@ -78,8 +57,8 @@ fun ClockCalendarCard(
             )
             CardDivider()
             CompatAwareSwitchPreference(
-                title = "日历增强",
-                summary = "中国节假日 · 跨端提醒消除",
+                title = "日历日程增强",
+                summary = "解锁中国节假日显示并支持手表端消除提醒",
                 checked = config.calendarEnhanceEnabled,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_CALENDAR_ENHANCE_ENABLED,

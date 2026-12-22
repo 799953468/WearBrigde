@@ -8,11 +8,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,13 +36,15 @@ import com.alfred.wearbridge.ui.components.IconBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.ScopeInfoSheet
 import com.alfred.wearbridge.ui.components.SectionHeader
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 
 /** Secondary console pages under the System & Guardian ("系统与守护") tab. */
 enum class SystemModule(val title: String) {
@@ -53,9 +58,9 @@ enum class SystemModule(val title: String) {
 
 /**
  * System & Guardian ("系统与守护") screen:
- * - Level 1 (`activeModule == null`): native HyperOS setting flow with 2-column quick console cards,
- *   Watch Telemetry entry + inlined Root Wi-Fi sync, inlined 4-mode Theme Picker, and inlined About/Update.
- * - Level 2 (`activeModule != null`): 3 deep consoles (`ENVIRONMENT`, `KEEP_ALIVE`, `WATCH_TELEMETRY`).
+ * - Level 1 (`activeModule == null`): balanced 2-column console cards, aligned watch integration
+ *   & Root Wi-Fi sync card, 4-mode theme swatch picker, and About/Update card.
+ * - Level 2 (`activeModule != null`): deep consoles (`ENVIRONMENT`, `KEEP_ALIVE`, `WATCH_TELEMETRY`).
  */
 @Composable
 fun SystemScreen(
@@ -71,7 +76,6 @@ fun SystemScreen(
 ) {
     var showScopeSheet by remember { mutableStateOf(false) }
 
-    // Lazily load Root process keep-alive status when viewing System Home or entering Keep-Alive console
     LaunchedEffect(activeModule, state.isRootGranted) {
         if ((activeModule == null || activeModule == SystemModule.KEEP_ALIVE) &&
             state.isRootGranted &&
@@ -143,102 +147,63 @@ private fun SystemHomeFlow(
     onOpenScopeSheet: () -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
     val report = state.environment.report
     val compatFaults = state.hookCompat.totalRuntimeFailedUnits + state.hookCompat.totalAutoDisabledUnits
-    val envStatusText = when {
-        compatFaults > 0 -> "$compatFaults 项异常"
-        !state.isChecked -> "检查中"
-        report.allOk -> "${report.readyCount}/${report.totalCount} 就绪"
-        else -> "${report.readyCount}/${report.totalCount}"
-    }
+
+    val envHasFault = compatFaults > 0 || (state.isChecked && !report.requiredOk)
     val envAccent = when {
         compatFaults > 0 -> colors.danger
-        !state.isChecked -> colors.primary
-        report.allOk -> colors.success
-        report.requiredOk -> colors.primary
-        else -> colors.warning
+        state.isChecked && !report.requiredOk -> colors.warning
+        else -> colors.primary
     }
     val envContainer = when {
         compatFaults > 0 -> colors.dangerContainer
-        !state.isChecked -> colors.primaryContainer
-        report.allOk -> colors.successContainer
-        report.requiredOk -> colors.primaryContainer
-        else -> colors.warningContainer
+        state.isChecked && !report.requiredOk -> colors.warningContainer
+        else -> colors.primaryContainer
     }
-    val envBadgeFg = when {
-        compatFaults > 0 -> colors.onDangerContainer
-        !state.isChecked -> colors.onPrimaryContainer
-        report.allOk -> colors.onSuccessContainer
-        report.requiredOk -> colors.onPrimaryContainer
-        else -> colors.onWarningContainer
-    }
-    val envSummary = if (compatFaults > 0) {
-        "$compatFaults 项 Hook 异常"
-    } else {
-        null
+    val envSubtitle = when {
+        compatFaults > 0 -> "$compatFaults 项 Hook 兼容异常"
+        !state.isChecked -> "正在检查运行环境…"
+        !report.requiredOk -> "${report.readyCount}/${report.totalCount} 项通过，有必需项待修复"
+        else -> "${report.readyCount}/${report.totalCount} 项环境已就绪"
     }
 
     val ka = state.keepAlive
     val kaActive = state.isRootGranted && ka.config.enabled
-    val kaStatusText = when {
-        !state.isRootGranted -> "需 Root"
-        ka.frozenCount > 0 -> "${ka.frozenCount} 冻结"
-        kaActive && ka.totalCount > 0 -> "守护 ${ka.runningCount}/${ka.totalCount}"
-        kaActive -> "守护中"
-        else -> "未开启"
-    }
+    val kaHasWarning = !state.isRootGranted || ka.frozenCount > 0
     val kaAccent = when {
-        !state.isRootGranted || ka.frozenCount > 0 -> colors.warning
-        kaActive -> colors.success
+        kaHasWarning -> colors.warning
+        kaActive -> colors.primary
         else -> colors.inkTertiary
     }
     val kaContainer = when {
-        !state.isRootGranted || ka.frozenCount > 0 -> colors.warningContainer
-        kaActive -> colors.successContainer
+        kaHasWarning -> colors.warningContainer
+        kaActive -> colors.primaryContainer
         else -> colors.well
     }
-    val kaBadgeFg = when {
-        !state.isRootGranted || ka.frozenCount > 0 -> colors.onWarningContainer
-        kaActive -> colors.onSuccessContainer
-        else -> colors.inkSecondary
-    }
-    val kaSummary = if (ka.frozenCount > 0) {
-        "${ka.frozenCount} 个进程已冻结"
-    } else {
-        null
+    val kaSubtitle = when {
+        !state.isRootGranted -> "需要授予 Root 权限"
+        ka.frozenCount > 0 -> "${ka.frozenCount} 个受管进程被冻结"
+        kaActive && ka.totalCount > 0 -> "守护中（${ka.runningCount}/${ka.totalCount} 运行）"
+        kaActive -> "后台防杀守护已开启"
+        else -> "未开启定时保活"
     }
 
     val config = state.config
     val telemetry = state.watchTelemetry
     val telemetryLowBattery = telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 && !telemetry.isCharging
-    val telemetrySummary = when {
-        telemetry.isDisconnected -> "蓝牙已断开"
+    val telemetryRightText = when {
+        telemetry.isDisconnected -> "蓝牙断开"
         telemetry.hasBatteryLevel && telemetry.isCharging -> "充电中 ${telemetry.batteryLevel}%"
-        else -> null
-    }
-    val telemetryBadgeText = when {
-        telemetry.isDisconnected -> "已断开"
         telemetry.hasBatteryLevel -> "${telemetry.batteryLevel}%"
-        config.watchBatteryTelemetry -> "已启用"
+        config.watchBatteryTelemetry -> "已开启"
         else -> "已关闭"
     }
-    val telemetryBadgeFg = when {
-        telemetry.isDisconnected || telemetryLowBattery -> colors.onDangerContainer
-        telemetry.hasBatteryLevel && telemetry.isPsm -> colors.onWarningContainer
-        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.onSuccessContainer
-        else -> colors.inkSecondary
-    }
-    val telemetryBadgeBg = when {
-        telemetry.isDisconnected || telemetryLowBattery -> colors.dangerContainer
-        telemetry.hasBatteryLevel && telemetry.isPsm -> colors.warningContainer
-        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.successContainer
-        else -> colors.well
-    }
-    val telemetryIconTint = when {
+    val telemetryRightColor = when {
         telemetry.isDisconnected || telemetryLowBattery -> colors.danger
         telemetry.hasBatteryLevel && telemetry.isPsm -> colors.warning
-        telemetry.hasBatteryLevel || config.watchBatteryTelemetry -> colors.success
-        else -> colors.inkTertiary
+        else -> colors.inkSecondary
     }
 
     PageContainer(
@@ -247,60 +212,60 @@ private fun SystemHomeFlow(
         isRefreshing = state.environment.isChecking,
         onRefresh = { onAction(AppUiAction.RefreshEnvironment) },
     ) {
-        // Top 2-column quick console cards
+        // Equal-height 2-column quick console cards
         item(key = "system_console_tiles") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 QuickConsoleCard(
-                    title = "运行环境与兼容",
-                    summary = envSummary,
-                    statusText = envStatusText,
+                    title = "环境与兼容",
+                    subtitle = envSubtitle,
                     icon = WearBridgeIcons.HookShieldScan,
                     iconTint = envAccent,
                     iconContainer = envContainer,
-                    badgeFg = envBadgeFg,
-                    badgeBg = envContainer,
+                    subtitleAlert = envHasFault,
                     borderAlert = compatFaults > 0,
                     onClick = { onOpenModule(SystemModule.ENVIRONMENT) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 QuickConsoleCard(
-                    title = "Root 进程保活",
-                    summary = kaSummary,
-                    statusText = kaStatusText,
+                    title = "进程保活守护",
+                    subtitle = kaSubtitle,
                     icon = WearBridgeIcons.ProcessGuard,
                     iconTint = kaAccent,
                     iconContainer = kaContainer,
-                    badgeFg = kaBadgeFg,
-                    badgeBg = kaContainer,
+                    subtitleAlert = ka.frozenCount > 0,
                     borderAlert = ka.frozenCount > 0,
                     onClick = { onOpenModule(SystemModule.KEEP_ALIVE) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
         }
 
-        // Watch connection & system integration (Watch Telemetry entry + inlined Root Wi-Fi Sync)
+        // Watch connection & system integration (aligned on single 16dp left axis)
         item(key = "group_watch_integration") {
             Column {
-                Spacer(Modifier.height(4.dp))
                 SectionHeader(title = "手表连接与系统集成")
                 Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
                 SurfaceCard {
                     BridgeActionRow(
-                        title = "手表电量与状态遥测",
-                        summary = telemetrySummary,
+                        title = "手表遥测与系统集成",
+                        summary = "电量焦点通知、系统蓝牙电量与融合设备中心",
                         summaryMaxLines = 1,
-                        leadingIcon = WearBridgeIcons.BatteryBolt,
-                        leadingIconTint = telemetryIconTint,
-                        leadingIconContainer = telemetryBadgeBg,
                         endActions = {
-                            StatusPill(
-                                text = telemetryBadgeText,
-                                contentColor = telemetryBadgeFg,
-                                containerColor = telemetryBadgeBg,
+                            Text(
+                                text = telemetryRightText,
+                                style = type.label,
+                                color = telemetryRightColor,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         },
                         onClick = { onOpenModule(SystemModule.WATCH_TELEMETRY) },
@@ -316,26 +281,20 @@ private fun SystemHomeFlow(
 
         // Inlined 4-mode Appearance & Theme swatch card
         item(key = "group_appearance_inline") {
-            Column {
-                Spacer(Modifier.height(4.dp))
-                ThemePickerCard(
-                    selected = state.themeMode,
-                    onSelect = { mode -> onAction(AppUiAction.SetThemeMode(mode)) },
-                )
-            }
+            ThemePickerCard(
+                selected = state.themeMode,
+                onSelect = { mode -> onAction(AppUiAction.SetThemeMode(mode)) },
+            )
         }
 
         // Inlined About & Update card
         item(key = "group_about_update_inline") {
-            Column {
-                Spacer(Modifier.height(4.dp))
-                AboutUpdateCard(
-                    state = state,
-                    onAction = onAction,
-                    onOpenReleaseNotes = onOpenReleaseNotes,
-                    onOpenScopeSheet = onOpenScopeSheet,
-                )
-            }
+            AboutUpdateCard(
+                state = state,
+                onAction = onAction,
+                onOpenReleaseNotes = onOpenReleaseNotes,
+                onOpenScopeSheet = onOpenScopeSheet,
+            )
         }
     }
 }
@@ -343,13 +302,11 @@ private fun SystemHomeFlow(
 @Composable
 private fun QuickConsoleCard(
     title: String,
-    summary: String?,
-    statusText: String,
+    subtitle: String,
     icon: ImageVector,
     iconTint: Color,
     iconContainer: Color,
-    badgeFg: Color,
-    badgeBg: Color,
+    subtitleAlert: Boolean,
     borderAlert: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -365,13 +322,12 @@ private fun QuickConsoleCard(
         } else {
             Color.Transparent
         },
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(15.dp),
         onClick = onClick,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IconBadge(
                 icon = icon,
@@ -381,10 +337,11 @@ private fun QuickConsoleCard(
                 iconSize = 18.dp,
             )
             Spacer(Modifier.weight(1f))
-            StatusPill(
-                text = statusText,
-                contentColor = badgeFg,
-                containerColor = badgeBg,
+            Icon(
+                imageVector = MiuixIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.inkTertiary,
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -396,17 +353,14 @@ private fun QuickConsoleCard(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!summary.isNullOrBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = summary,
-                style = type.caption,
-                color = iconTint,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = subtitle,
+            style = type.cardSummary,
+            color = if (subtitleAlert) iconTint else colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

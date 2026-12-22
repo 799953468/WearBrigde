@@ -37,10 +37,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 
 /**
- * Alarm Sync card: bridges Xiaomi DeskClock (`com.android.deskclock`) with Samsung Galaxy Watch's
- * native Alarm app (alarm list sync, ringing alerts, watch dismiss/snooze, and watch edits).
- *
- * Consolidates manual full-sync and plugin restart into a single clean action row with zero duplicate CTAs.
+ * Alarm Sync card: bridges Xiaomi DeskClock with Galaxy Watch's native Alarm app.
  */
 @Composable
 fun AlarmSyncCard(
@@ -53,33 +50,13 @@ fun AlarmSyncCard(
     onInspectCompatPackage: ((String) -> Unit)? = null,
     showScopeCallout: Boolean = false,
 ) {
-    val colors = WearBridgeTheme.colors
-    val activeCount = listOf(
-        config.alarmSync,
-        config.alarmSync && config.alarmAlertSync,
-        config.alarmSync && config.alarmWatchControl,
-    ).count { it }
-
     Column(modifier = modifier) {
-        SectionHeader(
-            title = "闹钟双向同步（小米时钟）",
-            badgeText = "$activeCount/3 已开",
-            badgeContentColor = if (config.alarmSync) {
-                colors.onSuccessContainer
-            } else {
-                colors.inkTertiary
-            },
-            badgeContainerColor = if (config.alarmSync) {
-                colors.successContainer
-            } else {
-                colors.well
-            },
-        )
+        SectionHeader(title = "小米时钟闹钟同步")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "手机闹钟同步到手表",
-                summary = "",
+                summary = "自动同步小米时钟闹钟列表至手表原生闹钟",
                 checked = config.alarmSync,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_ALARM_SYNC,
@@ -91,7 +68,7 @@ fun AlarmSyncCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "同步响铃提醒与控制",
-                summary = "支持手表端关闭或贪睡",
+                summary = "响铃时推送手表提醒，支持手表端关闭或贪睡",
                 checked = config.alarmAlertSync,
                 enabled = config.alarmSync,
                 hookCompat = hookCompat,
@@ -104,7 +81,7 @@ fun AlarmSyncCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "允许手表管理手机闹钟",
-                summary = "",
+                summary = "支持在手表端开关、改时或删除手机闹钟",
                 checked = config.alarmWatchControl,
                 enabled = config.alarmSync,
                 hookCompat = hookCompat,
@@ -118,11 +95,11 @@ fun AlarmSyncCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SyncActionButton(
-                    text = "立即全量同步闹钟",
+                    text = "立即同步全部闹钟",
                     primary = true,
                     enabled = config.alarmSync,
                     onClick = { onAction(AppUiAction.SyncAlarmsNow) },
@@ -161,27 +138,13 @@ internal fun SyncActionButton(
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val bgColor = if (primary) {
-        colors.primarySolid
-    } else {
-        colors.well
-    }
-    val contentColor = if (primary) {
-        colors.onPrimary
-    } else {
-        colors.inkPrimary
-    }
+    val bgColor = if (primary) colors.primarySolid else colors.well
+    val contentColor = if (primary) colors.onPrimary else colors.inkPrimary
 
     Box(
         modifier = modifier
-            .heightIn(min = WearBridgeTokens.MinTouchTarget)
-            .alpha(
-                if (enabled) {
-                    1f
-                } else {
-                    0.42f
-                },
-            )
+            .heightIn(min = 44.dp)
+            .alpha(if (enabled) 1f else 0.42f)
             .clip(WearBridgeTokens.ChipShape)
             .background(bgColor)
             .clickable(
@@ -189,12 +152,12 @@ internal fun SyncActionButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = type.label.copy(fontWeight = FontWeight.SemiBold),
+            style = type.label.copy(fontWeight = FontWeight.Medium),
             color = contentColor,
             maxLines = 1,
             softWrap = false,

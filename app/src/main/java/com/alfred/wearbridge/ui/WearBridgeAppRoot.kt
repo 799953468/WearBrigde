@@ -56,7 +56,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -296,11 +295,11 @@ private fun MainShell(
 
     Scaffold(
         topBar = {
-            if (inDetailPage) {
-                SmallTopAppBar(
-                    title = topBarTitle,
-                    color = colors.canvas,
-                    navigationIcon = {
+            SmallTopAppBar(
+                title = topBarTitle,
+                color = colors.canvas,
+                navigationIcon = {
+                    if (inDetailPage) {
                         IconButton(onClick = popDetailPage) {
                             Icon(
                                 imageVector = MiuixIcons.Back,
@@ -309,45 +308,38 @@ private fun MainShell(
                                 tint = colors.inkPrimary,
                             )
                         }
-                    },
-                    scrollBehavior = activeScroll,
-                )
-            } else {
-                TopAppBar(
-                    title = topBarTitle,
-                    color = colors.canvas,
-                    actions = {
-                        if (current == MainTab.DASHBOARD) {
-                            val shieldTint = when {
-                                hasCompatFault -> colors.danger
-                                needsAttention -> colors.warning
-                                state.isChecked && state.environment.report.allOk -> colors.success
-                                else -> colors.inkPrimary
-                            }
-                            IconButton(onClick = onOpenSetup) {
-                                Box {
-                                    Icon(
-                                        imageVector = WearBridgeIcons.ShieldCheck,
-                                        contentDescription = "权限体检",
-                                        modifier = Modifier.size(22.dp),
-                                        tint = shieldTint,
+                    }
+                },
+                actions = {
+                    if (!inDetailPage && current == MainTab.DASHBOARD) {
+                        val shieldTint = when {
+                            hasCompatFault -> colors.danger
+                            needsAttention -> colors.warning
+                            else -> colors.inkSecondary
+                        }
+                        IconButton(onClick = onOpenSetup) {
+                            Box {
+                                Icon(
+                                    imageVector = WearBridgeIcons.ShieldCheck,
+                                    contentDescription = "环境检查",
+                                    modifier = Modifier.size(21.dp),
+                                    tint = shieldTint,
+                                )
+                                if (shieldHasAlert) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 2.dp, y = (-2).dp)
+                                            .size(7.dp)
+                                            .background(colors.danger, CircleShape),
                                     )
-                                    if (shieldHasAlert) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 2.dp, y = (-2).dp)
-                                                .size(7.dp)
-                                                .background(colors.danger, CircleShape),
-                                        )
-                                    }
                                 }
                             }
                         }
-                    },
-                    scrollBehavior = activeScroll,
-                )
-            }
+                    }
+                },
+                scrollBehavior = activeScroll,
+            )
         },
         bottomBar = {
             if (!inDetailPage) {

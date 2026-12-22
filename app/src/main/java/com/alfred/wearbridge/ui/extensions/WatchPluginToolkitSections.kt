@@ -127,11 +127,11 @@ fun WatchPluginToolkitSections(
         // Accordion 1: 健康监测与实验室解锁 (SHM + Watch SHealth Labs + Apnea)
         // =====================================================================
         CollapsibleSectionCard(
-            title = "1. 健康监测与实验室解锁",
-            subtitle = "SHM 全家桶 · 健康实验室",
+            title = "健康监测与实验室解锁",
+            subtitle = "心电图、血压、睡眠呼吸暂停与健康实验室",
             icon = WearBridgeIcons.HeartPulse,
-            iconTint = colors.success,
-            iconContainer = colors.successContainer,
+            iconTint = colors.primary,
+            iconContainer = colors.primaryContainer,
             initiallyExpanded = false,
         ) {
             ToolkitSubBlock(
@@ -282,8 +282,8 @@ fun WatchPluginToolkitSections(
         // Accordion 2: 系统保护与应用管理 (OTA + Native Apps + Data Layer APK/Pkg)
         // =====================================================================
         CollapsibleSectionCard(
-            title = "2. 系统保护与应用管理",
-            subtitle = "OTA 保护 · 隐藏应用 · 静默装包",
+            title = "系统保护与应用管理",
+            subtitle = "OTA 更新保护、预装应用管理与静默安装",
             icon = WearBridgeIcons.PackageInstall,
             iconTint = colors.primary,
             iconContainer = colors.primaryContainer,
@@ -429,11 +429,11 @@ fun WatchPluginToolkitSections(
         // Accordion 3: 省电与后台压制 (Power Optimize)
         // =====================================================================
         CollapsibleSectionCard(
-            title = "3. 省电与后台压制",
-            subtitle = "耗电体检 · Doze · 后台压制",
+            title = "省电优化与后台控制",
+            subtitle = "耗电诊断、深度休眠调优与后台唤醒限制",
             icon = WearBridgeIcons.BatteryBolt,
-            iconTint = colors.warning,
-            iconContainer = colors.warningContainer,
+            iconTint = colors.primary,
+            iconContainer = colors.primaryContainer,
             initiallyExpanded = false,
         ) {
             ToolkitSubBlock(
@@ -612,11 +612,11 @@ fun WatchPluginToolkitSections(
         // Accordion 4: 模式直控、参数调优与 CSC 伪装 (Modes + Tweaks + Diag + CSC)
         // =====================================================================
         CollapsibleSectionCard(
-            title = "4. 模式直控与系统调优",
-            subtitle = "模式开关 · 参数 · 诊断 · CSC",
+            title = "模式直控与系统调优",
+            subtitle = "模式开关、显示参数调优、日志诊断与地区伪装",
             icon = WearBridgeIcons.WatchTerminal,
-            iconTint = colors.teal,
-            iconContainer = colors.tealContainer,
+            iconTint = colors.primary,
+            iconContainer = colors.primaryContainer,
             initiallyExpanded = false,
         ) {
             // Sub-block A: Watch Mode Direct Control with compact dual-state rows

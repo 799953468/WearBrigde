@@ -19,15 +19,12 @@ import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.components.WearBridgeIcons
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 
 /**
- * Event telemetry preferences and collapsible fallback-path sleep simulation accordion
- * (collapsed by default to avoid accidental triggers).
+ * Event telemetry preferences and collapsible sleep simulation test tools.
  */
 @Composable
 fun SyncExtrasCard(
@@ -35,10 +32,8 @@ fun SyncExtrasCard(
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = WearBridgeTheme.colors
-
     Column(modifier = modifier) {
-        SectionHeader(title = "事件记录与提示")
+        SectionHeader(title = "记录与通知")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
             BridgeSwitchRow(
@@ -63,11 +58,9 @@ fun SyncExtrasCard(
         Spacer(Modifier.height(WearBridgeTokens.CardGap))
 
         CollapsibleSectionCard(
-            title = "快捷联调测试",
-            subtitle = "模拟睡眠状态",
-            icon = WearBridgeIcons.WatchTerminal,
-            iconTint = colors.primary,
-            iconContainer = colors.primaryContainer,
+            title = "模拟睡眠联调",
+            subtitle = null,
+            icon = null,
             initiallyExpanded = false,
         ) {
             Column(

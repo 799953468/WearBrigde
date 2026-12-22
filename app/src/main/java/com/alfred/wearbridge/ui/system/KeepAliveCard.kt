@@ -282,7 +282,7 @@ fun KeepAliveCard(
             SurfaceCard {
                 BridgeSwitchRow(
                     title = "启用 Root 保活守护",
-                    summary = "Doze 白名单 · 防冻结 · 定时巡检",
+                    summary = "自动配置电池白名单、防冻结与后台定时巡检",
                     summaryMaxLines = 1,
                     checked = config.enabled,
                     onCheckedChange = { checked ->
@@ -324,7 +324,7 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "同时保活扩展关联应用",
-                    summary = "三星健康 · 小米健康 · 系统时钟",
+                    summary = "同步保护三星健康、小米运动健康与小米时钟",
                     summaryMaxLines = 1,
                     checked = config.includeExtendedApps,
                     enabled = config.enabled,

@@ -33,10 +33,10 @@ enum class EcologyModule(val title: String) {
 private val EcologySegmentTabs = listOf("生态解锁", "健康桥接", "工具与插件")
 
 /**
- * Ecosystem & Health ("生态与健康") flat 3-segment workbench:
- * - Segment 0 (`生态解锁`): all 9 unlock switches cleanly grouped into 3 borderless Miuix cards
- * - Segment 1 (`健康桥接`): 3-node pipeline + single-source 21-category matrix + headless sync config
- * - Segment 2 (`工具与插件`): Samsung Plugin companion tools + DirtyFrag Data Layer console + sticky live terminal bar
+ * Ecosystem & Health ("生态与健康") 3-segment workbench:
+ * - Segment 0 (`生态解锁`): 9 Samsung ecosystem unlock switches grouped cleanly by host app
+ * - Segment 1 (`健康桥接`): pipeline status, sync switches, collapsible 21-category matrix & diagnostics
+ * - Segment 2 (`工具与插件`): companion tools, wireless APK installer, and watch plugin console
  */
 @Composable
 fun ExtensionsScreen(
@@ -65,7 +65,6 @@ fun ExtensionsScreen(
 
     var showTerminalSheet by rememberSaveable { mutableStateOf(false) }
 
-    // Lazily load Health Bridge dump/queue summary when user switches to Health Bridge
     LaunchedEffect(effectiveSegment, state.isRootGranted) {
         if (effectiveSegment == 1 &&
             state.isRootGranted &&
@@ -77,8 +76,15 @@ fun ExtensionsScreen(
         }
     }
 
+    val plugin = state.watchPlugin
+    val hasTerminalActivity = plugin.executing ||
+        plugin.silentApkUploading ||
+        plugin.securityError != null ||
+        plugin.lastResult != null
+
     val showStickyTerminalDock = effectiveSegment == 2 &&
-        (activeModule == null || activeModule == EcologyModule.WATCH_PLUGIN)
+        (activeModule == null || activeModule == EcologyModule.WATCH_PLUGIN) &&
+        hasTerminalActivity
 
     val bottomClearance = if (showStickyTerminalDock) {
         20.dp + WearBridgeTokens.TerminalDockClearance

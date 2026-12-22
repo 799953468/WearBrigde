@@ -1,25 +1,17 @@
 package com.alfred.wearbridge.ui.sync
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.CalloutTone
-import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.InstrumentSwitch
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SegmentedTabBar
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -39,11 +31,9 @@ enum class LinkModule(val title: String) {
 private val SyncSegmentTitles = listOf("勿扰与模式", "时钟与日历")
 
 /**
- * Device Linkage ("设备联动") flat segmented screen:
- * - Segment 0 (`勿扰与模式`): Master DND/Sleep toggle card, Watch -> Phone rules,
- *   Phone -> Watch reverse sync, Theater & Wearing auto-mute, event logging & collapsible sleep simulation.
- * - Segment 1 (`时钟与日历`): Xiaomi DeskClock bidirectional alarm sync (with single clean action row),
- *   extended Timer (Now Bar) / World Clock / Calendar enhancements, and scope callout.
+ * Device Linkage ("设备联动") segmented settings screen:
+ * - Segment 0 (`勿扰与模式`): clean master toggle, Watch -> Phone, Phone -> Watch, Theater & Wearing auto-mute.
+ * - Segment 1 (`时钟与日历`): Xiaomi DeskClock alarm sync + Timer / World Clock / Calendar enhancements.
  */
 @Composable
 fun SyncRulesScreen(
@@ -64,6 +54,11 @@ fun SyncRulesScreen(
         activeModule == LinkModule.DND_SLEEP || activeModule == LinkModule.MODES_AUTO_MUTE -> 0
         else -> selectedSegment.coerceIn(0, SyncSegmentTitles.lastIndex)
     }
+
+    val deskClockCompat = state.hookCompat.packageSummary(PackageNames.DESKCLOCK)
+    val deskClockMissingScope = deskClockCompat != null &&
+        deskClockCompat.installed &&
+        deskClockCompat.inLspScope == false
 
     PageContainer(
         contentPadding = contentPadding,
@@ -134,6 +129,18 @@ fun SyncRulesScreen(
                 )
             }
         } else {
+            if (deskClockMissingScope) {
+                item(key = "clock_scope_callout") {
+                    InlineCallout(
+                        text = "小米时钟尚未加入 LSPosed 作用域，勾选后重启即可生效。",
+                        tone = CalloutTone.WARNING,
+                        icon = MiuixIcons.Info,
+                        actionLabel = if (state.isModuleActive) "请求作用域" else null,
+                        onAction = { onAction(AppUiAction.RequestLspScope(PackageNames.DESKCLOCK)) },
+                    )
+                }
+            }
+
             item(key = "alarm_sync_card") {
                 AlarmSyncCard(
                     config = config,
@@ -142,7 +149,6 @@ fun SyncRulesScreen(
                     hookCompat = state.hookCompat,
                     onAction = onAction,
                     onInspectCompatPackage = onInspectCompatPackage,
-                    showScopeCallout = false,
                 )
             }
 
@@ -152,14 +158,6 @@ fun SyncRulesScreen(
                     hookCompat = state.hookCompat,
                     onAction = onAction,
                     onInspectCompatPackage = onInspectCompatPackage,
-                )
-            }
-
-            item(key = "clock_scope_callout") {
-                InlineCallout(
-                    text = "需在 LSPosed 勾选小米时钟（${PackageNames.DESKCLOCK}）与手表插件作用域。",
-                    tone = CalloutTone.INFO,
-                    icon = MiuixIcons.Info,
                 )
             }
         }
@@ -172,23 +170,17 @@ private fun DndMasterHeaderCard(
     onAction: (AppUiAction) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
-    val w2pOn = config.syncEnabled && config.anyWatchToPhone
-    val p2wOn = config.syncEnabled && config.phoneDndToWatch
 
     PillarHeaderCard(
-        title = "双向勿扰与睡眠总开关",
-        subtitle = "",
+        title = "勿扰与睡眠同步",
+        subtitle = if (config.syncEnabled) {
+            "总开关已开启，按下方规则自动同步"
+        } else {
+            "已暂停所有双向勿扰与睡眠联动"
+        },
         icon = WearBridgeIcons.MoonSleep,
-        accentColor = if (config.syncEnabled) {
-            colors.primary
-        } else {
-            colors.inkTertiary
-        },
-        accentContainer = if (config.syncEnabled) {
-            colors.primaryContainer
-        } else {
-            colors.well
-        },
+        accentColor = if (config.syncEnabled) colors.primary else colors.inkTertiary,
+        accentContainer = if (config.syncEnabled) colors.primaryContainer else colors.well,
         trailing = {
             InstrumentSwitch(
                 checked = config.syncEnabled,
@@ -196,64 +188,6 @@ private fun DndMasterHeaderCard(
                     onAction(AppUiAction.UpdateConfig { it.copy(syncEnabled = checked) })
                 },
             )
-        },
-        footer = {
-            CardDivider(inset = 0.dp)
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                StatusPill(
-                    text = if (w2pOn) {
-                        "表→机 已开"
-                    } else {
-                        "表→机 已关"
-                    },
-                    contentColor = if (w2pOn) {
-                        colors.onSuccessContainer
-                    } else {
-                        colors.inkTertiary
-                    },
-                    containerColor = if (w2pOn) {
-                        colors.successContainer
-                    } else {
-                        colors.well
-                    },
-                    dotColor = if (w2pOn) {
-                        colors.success
-                    } else {
-                        null
-                    },
-                )
-                StatusPill(
-                    text = if (p2wOn) {
-                        "机→表 已开"
-                    } else {
-                        "机→表 已关"
-                    },
-                    contentColor = if (p2wOn) {
-                        colors.onTealContainer
-                    } else {
-                        colors.inkTertiary
-                    },
-                    containerColor = if (p2wOn) {
-                        colors.tealContainer
-                    } else {
-                        colors.well
-                    },
-                    dotColor = if (p2wOn) {
-                        colors.teal
-                    } else {
-                        null
-                    },
-                )
-                StatusPill(
-                    text = config.dndLevel.label,
-                    contentColor = colors.inkSecondary,
-                    containerColor = colors.well,
-                )
-            }
         },
     )
 }

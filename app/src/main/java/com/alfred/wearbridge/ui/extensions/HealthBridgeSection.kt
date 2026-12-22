@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +44,6 @@ import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.TonalWell
-import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Icon
@@ -64,7 +62,6 @@ private val HealthSyncIntervalOptions = SyncConfig.HEALTH_SYNC_INTERVAL_CHOICES.
 }
 
 private val autoSyncTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-private val autoSyncShortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private data class PipelineModeBadge(
     val label: String,
@@ -75,10 +72,10 @@ private data class PipelineModeBadge(
 
 /**
  * Samsung Health -> Mi Health data bridge workbench (Segment 1: "健康桥接"):
- * 1. 3-node visual pipeline flow card (`三星健康` -> `同步队列` -> `小米健康`) with single deduplicated action bar
- * 2. Single-source 21-category Health Matrix grouped into 5 groups with inline emerald count badges
- * 3. Background headless auto-sync configuration card
- * 4. Manual & diagnostic Root tools + collapsible raw queue/diagnostic console
+ * 1. Clean 3-stage pipeline status & primary sync actions
+ * 2. Sync configuration switches & single-line fallback interval picker (immediately accessible)
+ * 3. Collapsible 21-category matrix grouped into 5 structured rows (auto-expands when items are queued)
+ * 4. Manual export/push maintenance & collapsible raw diagnostic output
  */
 @Composable
 fun HealthBridgeSection(
@@ -102,6 +99,9 @@ fun HealthBridgeSection(
     val importStatus = health.lastImportOk ?: health.lastAutoSyncOk
     val hasPipelineError = shealthCompatError || miHealthCompatError || importStatus == false
 
+    val missingHealthScope = (shealthCompat?.installed == true && shealthCompat.inLspScope == false) ||
+        (miHealthCompat?.installed == true && miHealthCompat.inLspScope == false)
+
     val modeBadge = when {
         hasPipelineError && config.miHealthSync -> PipelineModeBadge(
             label = "桥接异常",
@@ -118,14 +118,14 @@ fun HealthBridgeSection(
         )
 
         config.miHealthSync -> PipelineModeBadge(
-            label = "仅手动模式",
+            label = "手动同步模式",
             contentColor = colors.onPrimaryContainer,
             containerColor = colors.primaryContainer,
             dotColor = colors.primary,
         )
 
         else -> PipelineModeBadge(
-            label = "未开启",
+            label = "桥接未开启",
             contentColor = colors.inkTertiary,
             containerColor = colors.well,
             dotColor = null,
@@ -136,9 +136,15 @@ fun HealthBridgeSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.SectionGap),
     ) {
-        // =====================================================================
-        // 1. 3-Node Visual Pipeline Flow Card (Deduplicated Single Action Bar)
-        // =====================================================================
+        if (missingHealthScope) {
+            InlineCallout(
+                text = "请在 LSPosed 作用域中同时勾选三星健康与小米运动健康并重启手机。",
+                tone = CalloutTone.WARNING,
+                icon = MiuixIcons.Info,
+            )
+        }
+
+        // 1. 3-Node Pipeline Flow & Quick Sync Card
         SurfaceCard(
             contentPadding = PaddingValues(16.dp),
             borderColor = if (hasPipelineError && config.miHealthSync) {
@@ -160,18 +166,12 @@ fun HealthBridgeSection(
                 )
                 Spacer(Modifier.weight(1f))
                 if (health.lastAutoSyncAt > 0L) {
-                    val outcomeLabel = when (health.lastAutoSyncOk) {
-                        true -> "成功"
-                        false -> "异常"
-                        null -> "已同步"
-                    }
                     Text(
-                        text = "上次 ${formatAutoSyncShortTime(health.lastAutoSyncAt)} · $outcomeLabel",
-                        style = type.monoMeta,
-                        color = if (health.lastAutoSyncOk == false) colors.danger else colors.inkTertiary,
+                        text = "上次 ${formatAutoSyncTime(health.lastAutoSyncAt)}",
+                        style = type.caption,
+                        color = colors.inkTertiary,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -188,8 +188,7 @@ fun HealthBridgeSection(
                     detail = when {
                         shealthCompatError -> "兼容异常"
                         health.hasDump -> "${health.tableCount} 张表"
-                        shealthCompat?.versionName != null -> "v${shealthCompat.versionName}"
-                        else -> "待导出"
+                        else -> "数据源"
                     },
                     active = config.miHealthSync && health.hasDump && !shealthCompatError,
                     accentColor = if (shealthCompatError) colors.danger else colors.primary,
@@ -205,8 +204,8 @@ fun HealthBridgeSection(
                     tint = colors.inkTertiary,
                 )
                 PipelineNode(
-                    title = "同步队列",
-                    detail = if (health.totalQueueRecords > 0) "${health.totalQueueRecords} 条" else "空队列",
+                    title = "待写队列",
+                    detail = if (health.totalQueueRecords > 0) "${health.totalQueueRecords} 条" else "已清空",
                     active = health.totalQueueRecords > 0,
                     accentColor = colors.teal,
                     accentTextColor = colors.onTealContainer,
@@ -220,13 +219,12 @@ fun HealthBridgeSection(
                     tint = colors.inkTertiary,
                 )
                 PipelineNode(
-                    title = "小米健康",
+                    title = "小米运动健康",
                     detail = when {
                         miHealthCompatError -> "兼容异常"
                         importStatus == true -> "已写入"
                         importStatus == false -> "写入异常"
-                        miHealthCompat?.versionName != null -> "v${miHealthCompat.versionName}"
-                        else -> "待导入"
+                        else -> "目标库"
                     },
                     active = importStatus == true && !miHealthCompatError,
                     accentColor = if (importStatus == false || miHealthCompatError) colors.danger else colors.success,
@@ -237,37 +235,19 @@ fun HealthBridgeSection(
                 )
             }
 
-            if (health.lastAutoSyncAt > 0L && !health.lastAutoSyncSummary.isNullOrBlank()) {
-                val statusTint = when (health.lastAutoSyncOk) {
-                    true -> colors.success
-                    false -> colors.danger
-                    null -> colors.inkSecondary
-                }
+            if (!health.lastAutoSyncSummary.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(statusTint, CircleShape),
-                    )
-                    Text(
-                        text = "${formatAutoSyncTime(health.lastAutoSyncAt)}  ${health.lastAutoSyncSummary}",
-                        modifier = Modifier.weight(1f),
-                        style = type.caption,
-                        color = if (health.lastAutoSyncOk == false) colors.danger else colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = health.lastAutoSyncSummary,
+                    style = type.caption,
+                    color = if (health.lastAutoSyncOk == false) colors.danger else colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Deduplicated single primary/secondary action bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -278,10 +258,10 @@ fun HealthBridgeSection(
                     prominent = true,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.RunHealthSyncNow) },
-                    modifier = Modifier.weight(1.45f),
+                    modifier = Modifier.weight(1.4f),
                 )
                 PipelineActionButton(
-                    text = if (health.isLoadingSummary) "刷新中" else "刷新队列",
+                    text = if (health.isLoadingSummary) "刷新中" else "刷新状态",
                     prominent = false,
                     loading = health.isLoadingSummary,
                     enabled = rootOk && !health.isLoadingSummary,
@@ -291,94 +271,14 @@ fun HealthBridgeSection(
             }
         }
 
-        // =====================================================================
-        // 2. Single-Source 21-Category Health Matrix (5 Groups + Inline Emerald Badges)
-        // =====================================================================
-        val groupedCategories = remember(state.healthCategories) {
-            state.healthCategories.groupBy { it.group }
-        }
+        // 2. Sync Settings Card (immediately accessible without scrolling past 21 pills)
         Column {
-            SectionHeader(
-                title = "${state.totalHealthCategoryCount} 类健康数据桥接矩阵",
-                badgeText = if (state.activeHealthCategoryCount > 0) {
-                    "${state.activeHealthCategoryCount} 类入队"
-                } else {
-                    "全量 ${state.totalHealthCategoryCount} 类"
-                },
-                badgeContentColor = if (state.activeHealthCategoryCount > 0) {
-                    colors.onSuccessContainer
-                } else if (config.miHealthSync) {
-                    colors.onPrimaryContainer
-                } else {
-                    colors.inkTertiary
-                },
-                badgeContainerColor = if (state.activeHealthCategoryCount > 0) {
-                    colors.successContainer
-                } else if (config.miHealthSync) {
-                    colors.primaryContainer
-                } else {
-                    colors.well
-                },
-            )
-            Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
-            SurfaceCard(contentPadding = PaddingValues(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HealthCategoryGroup.entries.forEachIndexed { index, group ->
-                        val items = groupedCategories[group].orEmpty()
-                        val groupRecords = items.sumOf { it.queuedCount }
-                        if (index > 0) {
-                            CardDivider(inset = 0.dp)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = "${group.title} (${items.size})",
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    style = type.label.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (groupRecords > 0) {
-                                    MicroBadge(
-                                        text = "$groupRecords 条待入",
-                                        contentColor = colors.onSuccessContainer,
-                                        containerColor = colors.successContainer,
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items.forEach { item ->
-                                    HealthCategoryMatrixPill(
-                                        label = item.label,
-                                        queuedCount = item.queuedCount,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // =====================================================================
-        // 3. Background Headless Auto-Sync Configuration Card
-        // =====================================================================
-        Column {
-            SectionHeader(title = "后台静默同步配置")
+            SectionHeader(title = "同步设置")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 CompatAwareSwitchPreference(
-                    title = "启用三星健康桥接",
-                    summary = "需勾选三星健康与小米健康",
+                    title = "启用健康数据桥接",
+                    summary = "静默导出三星健康数据并写入小米运动健康",
                     checked = config.miHealthSync,
                     hookCompat = state.hookCompat,
                     configSwitchKey = SyncConfig.KEY_MI_HEALTH_SYNC,
@@ -389,8 +289,8 @@ fun HealthBridgeSection(
                 )
                 CardDivider()
                 CompatAwareSwitchPreference(
-                    title = "后台自动静默同步",
-                    summary = "手表同步后自动后台写入",
+                    title = "后台自动同步",
+                    summary = "手表数据更新后自动在后台增量写入",
                     checked = config.healthAutoSync,
                     enabled = config.miHealthSync,
                     hookCompat = state.hookCompat,
@@ -415,12 +315,73 @@ fun HealthBridgeSection(
             }
         }
 
-        // =====================================================================
-        // 4. Manual Diagnostic Tools & Collapsible Raw Console
-        // =====================================================================
+        // 3. Structured 21-Category Health Matrix (clean 5-row grouped summary, expandable)
+        val groupedCategories = remember(state.healthCategories) {
+            state.healthCategories.groupBy { it.group }
+        }
+        val activeCategoryCount = state.activeHealthCategoryCount
+        CollapsibleSectionCard(
+            title = "支持的数据类型（${state.totalHealthCategoryCount} 类）",
+            subtitle = if (activeCategoryCount > 0) {
+                "当前有 $activeCategoryCount 类数据在队列中待写入"
+            } else {
+                "涵盖核心体征、运动轨迹、体成分、恢复与睡眠"
+            },
+            badgeText = if (activeCategoryCount > 0) "$activeCategoryCount 类待写" else null,
+            badgeContentColor = colors.onSuccessContainer,
+            badgeContainerColor = colors.successContainer,
+            initiallyExpanded = activeCategoryCount > 0,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HealthCategoryGroup.entries.forEachIndexed { index, group ->
+                    val items = groupedCategories[group].orEmpty()
+                    val groupRecords = items.sumOf { it.queuedCount }
+                    if (index > 0) {
+                        CardDivider(inset = 0.dp)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${group.title}（${items.size}）",
+                                modifier = Modifier.weight(1f),
+                                style = type.label.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (groupRecords > 0) {
+                                MicroBadge(
+                                    text = "待写入 $groupRecords 条",
+                                    contentColor = colors.onSuccessContainer,
+                                    containerColor = colors.successContainer,
+                                )
+                            }
+                        }
+                        Text(
+                            text = items.joinToString("、") { item ->
+                                if (item.queuedCount > 0) "${item.label} (${item.queuedCount})" else item.label
+                            },
+                            style = type.cardSummary,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Manual Maintenance & Raw Diagnostics
         Column(verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap)) {
             Column {
-                SectionHeader(title = "手动与诊断工具")
+                SectionHeader(title = "维护与诊断")
                 Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
                 SurfaceCard {
                     BridgeActionRow(
@@ -432,7 +393,7 @@ fun HealthBridgeSection(
                     )
                     CardDivider()
                     BridgeActionRow(
-                        title = "重新推送队列到小米健康",
+                        title = "重新推送队列至小米运动健康",
                         summary = rootHint,
                         summaryMaxLines = 1,
                         enabled = canRoot,
@@ -443,34 +404,16 @@ fun HealthBridgeSection(
 
             val diagBadgeText = when {
                 health.lastImportOk == false -> "导入异常"
-                health.hasDump -> "${health.tableCount}表 · ${health.totalRows}行"
-                else -> "暂无记录"
-            }
-            val diagBadgeFg = when {
-                health.lastImportOk == false -> colors.onDangerContainer
-                health.hasDump -> colors.onSuccessContainer
-                else -> colors.inkTertiary
-            }
-            val diagBadgeBg = when {
-                health.lastImportOk == false -> colors.dangerContainer
-                health.hasDump -> colors.successContainer
-                else -> colors.well
-            }
-            val diagSubtitle = when {
-                !rootOk -> "需要 Root 权限"
-                health.lastDumpAt != null -> "导出 ${health.lastDumpAt}"
+                health.hasDump -> "${health.tableCount}表 / ${health.totalRows}行"
                 else -> null
             }
 
             CollapsibleSectionCard(
-                title = "原始导出与导入诊断日志",
-                subtitle = diagSubtitle,
-                icon = WearBridgeIcons.HeartPulse,
-                iconTint = if (health.lastImportOk == false) colors.danger else colors.teal,
-                iconContainer = if (health.lastImportOk == false) colors.dangerContainer else colors.tealContainer,
+                title = "原始诊断日志",
+                subtitle = health.lastDumpAt?.let { "最近导出：$it" },
                 badgeText = diagBadgeText,
-                badgeContentColor = diagBadgeFg,
-                badgeContainerColor = diagBadgeBg,
+                badgeContentColor = if (health.lastImportOk == false) colors.onDangerContainer else colors.inkSecondary,
+                badgeContainerColor = if (health.lastImportOk == false) colors.dangerContainer else colors.well,
                 initiallyExpanded = false,
             ) {
                 Column(
@@ -481,41 +424,31 @@ fun HealthBridgeSection(
                 ) {
                     if (!rootOk) {
                         Text(
-                            text = "需要 Root 权限以读取三星健康与小米运动健康的导出队列状态。",
+                            text = "授予 Root 权限后可读取三星健康与小米运动健康队列明细。",
                             style = type.cardSummary,
                             color = colors.inkSecondary,
                         )
                     } else if (!health.hasDump && health.queueCounts.isEmpty() && health.lastImportResult == null) {
                         Text(
-                            text = "尚未检测到导出结果。执行顶部「立即静默同步」或等待后台自动同步后，点按「刷新队列」即可查看明细。",
+                            text = "暂无导出记录，执行一次「立即静默同步」后点按「刷新状态」即可查看。",
                             style = type.cardSummary,
                             color = colors.inkSecondary,
                         )
                     } else {
                         if (health.lastDumpAt != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "导出完成：${health.lastDumpAt}",
-                                    style = type.monoMeta,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val sizeSuffix = health.dumpSize?.let { "，占用 $it" }.orEmpty()
-                                Text(
-                                    text = "数据表 ${health.tableCount} 张，共 ${health.totalRows} 行$sizeSuffix",
-                                    style = type.caption,
-                                    color = colors.inkSecondary,
-                                )
-                            }
+                            val sizeSuffix = health.dumpSize?.let { "，大小 $it" }.orEmpty()
+                            Text(
+                                text = "已导出 ${health.tableCount} 张表，共 ${health.totalRows} 行$sizeSuffix",
+                                style = type.caption,
+                                color = colors.inkSecondary,
+                            )
                         }
 
                         if (health.lastImportResult != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "最近导入结果",
-                                    style = type.label.copy(fontWeight = FontWeight.SemiBold),
+                                    text = "最近导入返回",
+                                    style = type.label,
                                     color = colors.inkSecondary,
                                 )
                                 TonalWell(
@@ -529,7 +462,7 @@ fun HealthBridgeSection(
                                 ) {
                                     Text(
                                         text = health.lastImportResult,
-                                        style = type.monoMeta,
+                                        style = type.codeMono,
                                         color = if (health.lastImportOk == false) {
                                             colors.onDangerContainer
                                         } else {
@@ -543,8 +476,8 @@ fun HealthBridgeSection(
                         if (!health.rawSummary.isNullOrBlank()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "原始诊断输出",
-                                    style = type.label.copy(fontWeight = FontWeight.SemiBold),
+                                    text = "队列原始输出",
+                                    style = type.label,
                                     color = colors.inkSecondary,
                                 )
                                 TonalWell(
@@ -554,12 +487,12 @@ fun HealthBridgeSection(
                                 ) {
                                     Text(
                                         text = health.rawSummary,
-                                        style = type.monoMeta,
+                                        style = type.codeMono,
                                         color = colors.inkSecondary,
                                     )
                                 }
                                 ActionChip(
-                                    text = "复制原始诊断",
+                                    text = "复制诊断日志",
                                     icon = MiuixIcons.Copy,
                                     accentColor = colors.inkSecondary,
                                     onClick = {
@@ -575,64 +508,6 @@ fun HealthBridgeSection(
                         }
                     }
                 }
-            }
-        }
-
-        InlineCallout(
-            text = "需勾选三星健康与小米运动健康作用域",
-            tone = CalloutTone.INFO,
-            icon = MiuixIcons.Info,
-        )
-    }
-}
-
-@Composable
-private fun HealthCategoryMatrixPill(
-    label: String,
-    queuedCount: Int,
-) {
-    val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
-    val hasQueued = queuedCount > 0
-
-    Row(
-        modifier = Modifier
-            .clip(WearBridgeTokens.PillShape)
-            .background(if (hasQueued) colors.successContainer else colors.well)
-            .padding(
-                start = 10.dp,
-                end = if (hasQueued) 6.dp else 10.dp,
-                top = 5.dp,
-                bottom = 5.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = label,
-            style = type.chip.copy(
-                fontWeight = if (hasQueued) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (hasQueued) colors.onSuccessContainer else colors.inkSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (hasQueued) {
-            Box(
-                modifier = Modifier
-                    .clip(WearBridgeTokens.PillShape)
-                    .background(colors.successSolid)
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = queuedCount.toString(),
-                    style = type.micro.copy(fontWeight = FontWeight.Bold),
-                    color = colors.onSuccess,
-                    maxLines = 1,
-                    softWrap = false,
-                )
             }
         }
     }
@@ -654,7 +529,7 @@ private fun PipelineActionButton(
 
     Row(
         modifier = modifier
-            .heightIn(min = WearBridgeTokens.MinTouchTarget)
+            .heightIn(min = 44.dp)
             .clip(WearBridgeTokens.WellShape)
             .alpha(if (enabled) 1f else 0.45f)
             .background(fillColor)
@@ -663,7 +538,7 @@ private fun PipelineActionButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
@@ -672,7 +547,7 @@ private fun PipelineActionButton(
         }
         Text(
             text = text,
-            style = type.label.copy(fontWeight = FontWeight.SemiBold),
+            style = type.label.copy(fontWeight = FontWeight.Medium),
             color = textColor,
             maxLines = 1,
             softWrap = false,
@@ -705,7 +580,7 @@ private fun PipelineNode(
     ) {
         Text(
             text = title,
-            style = type.label.copy(fontWeight = FontWeight.SemiBold),
+            style = type.label.copy(fontWeight = FontWeight.Medium),
             color = if (highlighted) colors.inkPrimary else colors.inkSecondary,
             maxLines = 1,
             softWrap = false,
@@ -737,12 +612,6 @@ private fun PipelineNode(
 
 private fun formatAutoSyncTime(epochMs: Long): String {
     return autoSyncTimeFormatter.format(
-        Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
-    )
-}
-
-private fun formatAutoSyncShortTime(epochMs: Long): String {
-    return autoSyncShortTimeFormatter.format(
         Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
     )
 }

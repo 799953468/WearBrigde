@@ -324,21 +324,23 @@ fun WatchBatteryGauge(
                 }
             }
 
-            // Status caption nested cleanly inside the bottom 90-degree opening
-            Text(
-                text = resolvedLabel,
-                style = type.micro.copy(
-                    fontSize = captionSp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = if (level != null) animatedAccent else colors.inkTertiary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = (2f * scaleFactor).dp),
-            )
+            // Status caption nested cleanly inside the bottom 90-degree opening when non-empty
+            if (resolvedLabel.isNotBlank()) {
+                Text(
+                    text = resolvedLabel,
+                    style = type.micro.copy(
+                        fontSize = captionSp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = if (level != null) animatedAccent else colors.inkTertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = (2f * scaleFactor).dp),
+                )
+            }
         }
     }
 }

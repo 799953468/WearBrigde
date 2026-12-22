@@ -14,18 +14,12 @@ import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
- * Channel 1: Watch Companion Tools via Samsung Watch Plugin channel ("三星插件通道").
- *
- * Clearly separated from the DirtyFrag Wear OS Data Layer console below:
- * 1. Watch APK Installer (push local `.apk` via watch plugin Bluetooth / Wi-Fi Direct without ADB)
- * 2. 3 separate individual switches with clear summaries:
- *    - `手表录音增强` (Wi-Fi Direct high-speed transfer + VoiceNote update bypass)
- *    - `自动导入小米录音机` (auto-archive recordings into Mi Sound Recorder)
- *    - `手表遥控小米相机（实验）` (remote shutter, timer, video, zoom & live thumbnail)
+ * Watch Companion Tools via Samsung Watch Plugin channel:
+ * 1. Companion switches (Voice Recorder boost, auto-import into Mi Recorder, remote Xiaomi Camera)
+ * 2. Wireless ADB-free Watch APK Installer ([WatchApkInstallCard])
  */
 @Composable
 fun CompanionToolsSection(
@@ -34,65 +28,60 @@ fun CompanionToolsSection(
     modifier: Modifier = Modifier,
     onInspectCompatPackage: (String) -> Unit = {},
 ) {
-    val colors = WearBridgeTheme.colors
     val config = state.config
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap),
+        verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.SectionGap),
     ) {
         Column {
-            SectionHeader(
-                title = "手表伴侣工具",
-                badgeText = "三星插件通道",
-                badgeContentColor = colors.onPrimaryContainer,
-                badgeContainerColor = colors.primaryContainer,
-            )
+            SectionHeader(title = "手表伴侣增强")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
+            SurfaceCard {
+                CompatAwareSwitchPreference(
+                    title = "手表录音增强",
+                    summary = "开启 Wi-Fi 高速传输并跳过录音机更新弹窗",
+                    checked = config.voiceRecorderEnhanceEnabled,
+                    hookCompat = state.hookCompat,
+                    configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED,
+                    onInspectPackage = onInspectCompatPackage,
+                    onCheckedChange = { enabled ->
+                        onAction(AppUiAction.ToggleVoiceRecorderEnhance(enabled))
+                    },
+                )
+                CardDivider()
+                CompatAwareSwitchPreference(
+                    title = "自动导入小米录音机",
+                    summary = "接收手表录音后自动归档至手机录音机目录",
+                    checked = config.voiceRecorderMiImport,
+                    hookCompat = state.hookCompat,
+                    configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_MI_IMPORT,
+                    onInspectPackage = onInspectCompatPackage,
+                    onCheckedChange = { enabled ->
+                        onAction(AppUiAction.ToggleVoiceRecorderMiImport(enabled))
+                    },
+                )
+                CardDivider()
+                CompatAwareSwitchPreference(
+                    title = "手表遥控小米相机",
+                    summary = "解锁相机控制器远程快门、录像、变焦与实时预览",
+                    checked = config.cameraControllerEnabled,
+                    hookCompat = state.hookCompat,
+                    configSwitchKey = SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED,
+                    onInspectPackage = onInspectCompatPackage,
+                    onCheckedChange = { enabled ->
+                        onAction(AppUiAction.ToggleCameraController(enabled))
+                    },
+                )
+            }
+        }
 
-            // 1. Watch APK Installer (Bluetooth / Wi-Fi Direct via hooked watch plugin)
+        Column {
+            SectionHeader(title = "免无线调试安装手表应用")
+            Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             WatchApkInstallCard(
                 state = state,
                 onAction = onAction,
-            )
-        }
-
-        // 2. Three separate individual companion switches with crisp 1-line summaries
-        SurfaceCard {
-            CompatAwareSwitchPreference(
-                title = "手表录音增强",
-                summary = "Wi-Fi 高速传输并去更新弹窗",
-                checked = config.voiceRecorderEnhanceEnabled,
-                hookCompat = state.hookCompat,
-                configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED,
-                onInspectPackage = onInspectCompatPackage,
-                onCheckedChange = { enabled ->
-                    onAction(AppUiAction.ToggleVoiceRecorderEnhance(enabled))
-                },
-            )
-            CardDivider()
-            CompatAwareSwitchPreference(
-                title = "自动导入小米录音机",
-                summary = "收到录音后自动归档至录音机",
-                checked = config.voiceRecorderMiImport,
-                hookCompat = state.hookCompat,
-                configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_MI_IMPORT,
-                onInspectPackage = onInspectCompatPackage,
-                onCheckedChange = { enabled ->
-                    onAction(AppUiAction.ToggleVoiceRecorderMiImport(enabled))
-                },
-            )
-            CardDivider()
-            CompatAwareSwitchPreference(
-                title = "手表遥控小米相机（实验）",
-                summary = "快门 · 录像 · 变焦与缩略图",
-                checked = config.cameraControllerEnabled,
-                hookCompat = state.hookCompat,
-                configSwitchKey = SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED,
-                onInspectPackage = onInspectCompatPackage,
-                onCheckedChange = { enabled ->
-                    onAction(AppUiAction.ToggleCameraController(enabled))
-                },
             )
         }
     }

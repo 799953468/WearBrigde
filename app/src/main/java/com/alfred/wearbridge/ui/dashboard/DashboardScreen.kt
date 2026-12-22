@@ -36,7 +36,6 @@ import com.alfred.wearbridge.ui.components.IconBadge
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.PageContainer
 import com.alfred.wearbridge.ui.components.SectionHeader
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -53,11 +52,10 @@ import top.yukonga.miuix.kmp.icon.extended.Update
 
 /**
  * Primary Dashboard ("总览") screen:
- * - Optional dismissible app update banner card (with in-app download progress & install CTA)
- * - Decoupled Dual-Zone Watch Bezel Cockpit ([BridgeHeroCard])
- * - 5-Pillar Capability Matrix (2x2 borderless tonal grid + full-width bottom bar)
- * - 7-day stacked bidirectional trend chart ([SyncTrendCard])
- * - Filterable event timeline ([EventTimelineCard])
+ * - Optional dismissible app update banner card
+ * - Clean Watch Overview Hero Card ([BridgeHeroCard])
+ * - Unified 2x2 Capability Grid + System Guardian row (calm single-accent palette, 2-line hierarchy)
+ * - Compact 7-day sync chart ([SyncTrendCard]) & recent event list ([EventTimelineCard])
  */
 @Composable
 fun DashboardScreen(
@@ -115,11 +113,9 @@ fun DashboardScreen(
                         val percent = downloadState.percent
                         when {
                             percent != null && downloadState.totalBytes > 0L -> {
-                                "正在应用内下载 $percent%，已下载 $downloadedText / ${UpdateDownloader.formatByteSize(downloadState.totalBytes)}"
+                                "已下载 $percent%（$downloadedText / ${UpdateDownloader.formatByteSize(downloadState.totalBytes)}）"
                             }
-                            downloadState.downloadedBytes > 0L -> {
-                                "正在应用内下载，已下载 $downloadedText"
-                            }
+                            downloadState.downloadedBytes > 0L -> "已下载 $downloadedText"
                             else -> "正在连接下载服务器…"
                         }
                     }
@@ -127,29 +123,21 @@ fun DashboardScreen(
                     is UpdateDownloadState.ReadyToInstall -> {
                         val sizeText = UpdateDownloader.formatByteSize(downloadState.fileSizeBytes)
                         if (downloadState.needsInstallPermission) {
-                            "安装包已就绪（$sizeText），授权安装未知应用后即可安装"
+                            "安装包已就绪（$sizeText），请授权安装"
                         } else {
-                            "安装包已下载完成（$sizeText），点按立即安装"
+                            "安装包已下载（$sizeText），点按安装"
                         }
                     }
 
-                    is UpdateDownloadState.Failed -> "应用内下载失败：${downloadState.message}"
+                    is UpdateDownloadState.Failed -> "下载失败：${downloadState.message}"
 
-                    UpdateDownloadState.Idle -> {
-                        "当前 ${BuildConfig.VERSION_NAME} · 支持应用内直接下载更新"
-                    }
+                    UpdateDownloadState.Idle -> "当前版本 ${BuildConfig.VERSION_NAME}，支持应用内更新"
                 }
 
                 SurfaceCard(
                     cornerRadius = WearBridgeTokens.CardRadius,
                     borderColor = if (downloadState is UpdateDownloadState.Failed) {
-                        colors.danger.copy(
-                            alpha = if (colors.isDark) {
-                                0.36f
-                            } else {
-                                0.25f
-                            },
-                        )
+                        colors.danger.copy(alpha = if (colors.isDark) 0.36f else 0.25f)
                     } else {
                         Color.Transparent
                     },
@@ -175,7 +163,7 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = "发现新版本 ${updateInfo.tag}",
+                                    text = "新版本 ${updateInfo.tag}",
                                     modifier = Modifier.weight(1f, fill = false),
                                     style = type.tileTitle,
                                     color = colors.inkPrimary,
@@ -200,7 +188,7 @@ fun DashboardScreen(
                                 } else {
                                     colors.inkSecondary
                                 },
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -216,7 +204,7 @@ fun DashboardScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(4.dp)
                                 .clip(WearBridgeTokens.PillShape)
                                 .background(colors.divider),
                         ) {
@@ -245,7 +233,7 @@ fun DashboardScreen(
                                     onClick = { onAction(AppUiAction.CancelUpdateDownload) },
                                 )
                                 ActionChip(
-                                    text = "查看详情",
+                                    text = "详情",
                                     prominent = true,
                                     accentColor = bannerAccent,
                                     onClick = onOpenReleaseNotes,
@@ -259,11 +247,7 @@ fun DashboardScreen(
                                     onClick = onOpenReleaseNotes,
                                 )
                                 ActionChip(
-                                    text = if (downloadState.needsInstallPermission) {
-                                        "授权安装"
-                                    } else {
-                                        "立即安装"
-                                    },
+                                    text = if (downloadState.needsInstallPermission) "授权安装" else "立即安装",
                                     prominent = true,
                                     accentColor = bannerAccent,
                                     onClick = { onAction(AppUiAction.InstallDownloadedUpdate) },
@@ -273,12 +257,11 @@ fun DashboardScreen(
                             is UpdateDownloadState.Failed -> {
                                 ActionChip(
                                     text = "忽略",
-                                    icon = MiuixIcons.Close,
                                     accentColor = colors.inkSecondary,
                                     onClick = { onAction(AppUiAction.DismissUpdateBanner) },
                                 )
                                 ActionChip(
-                                    text = "重试下载",
+                                    text = "重试",
                                     prominent = true,
                                     accentColor = bannerAccent,
                                     onClick = { onAction(AppUiAction.DownloadUpdate(forceRedownload = true)) },
@@ -288,17 +271,16 @@ fun DashboardScreen(
                             UpdateDownloadState.Idle -> {
                                 ActionChip(
                                     text = "忽略",
-                                    icon = MiuixIcons.Close,
                                     accentColor = colors.inkSecondary,
                                     onClick = { onAction(AppUiAction.DismissUpdateBanner) },
                                 )
                                 ActionChip(
                                     text = "更新说明",
-                                    accentColor = bannerAccent,
+                                    accentColor = colors.inkSecondary,
                                     onClick = onOpenReleaseNotes,
                                 )
                                 ActionChip(
-                                    text = "下载",
+                                    text = "下载更新",
                                     prominent = true,
                                     accentColor = bannerAccent,
                                     onClick = { onAction(AppUiAction.DownloadUpdate()) },
@@ -319,58 +301,17 @@ fun DashboardScreen(
             )
         }
 
-        item(key = "capability_header") {
-            val allModulesReady = state.isChecked &&
-                state.environment.report.requiredOk &&
-                state.hookCompat.totalAutoDisabledUnits == 0 &&
-                state.hookCompat.totalRuntimeFailedUnits == 0
-            SectionHeader(
-                title = "能力矩阵",
-                trailing = if (allModulesReady) {
-                    {
-                        Text(
-                            text = "全部模块就绪",
-                            style = type.caption,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
-        }
-
-        // Row 1: DND/Modes Sync + Clock/Calendar Sync
-        item(key = "capability_row_1") {
+        item(key = "capability_section") {
             val dndActive = (config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch || config.theaterModeSync)) ||
                 config.wearingAutoMutePhone
             val dndValue = when {
-                !config.syncEnabled && !config.wearingAutoMutePhone -> "总开关已暂停"
-                config.syncEnabled && config.anyWatchToPhone && config.phoneDndToWatch -> "双向联动"
-                config.syncEnabled && config.anyWatchToPhone -> "手表到手机"
-                config.syncEnabled && config.phoneDndToWatch -> "手机到手表"
-                config.syncEnabled && config.theaterModeSync -> "影院联动中"
-                config.wearingAutoMutePhone -> "戴表静音中"
-                else -> "方向未开启"
-            }
-            val modeTags = buildList {
-                if (config.syncEnabled) {
-                    add(shortDndLevelLabel(config.dndLevel.label))
-                }
-                if (config.theaterModeSync) {
-                    add("影院")
-                }
-                if (config.wearingAutoMutePhone) {
-                    add("戴表静音")
-                }
-            }
-            val dndDetail = if (modeTags.isNotEmpty()) {
-                modeTags.joinToString(" · ")
-            } else {
-                "勿扰 · 影院与戴表静音"
+                !config.syncEnabled && !config.wearingAutoMutePhone -> "未开启同步"
+                config.syncEnabled && config.anyWatchToPhone && config.phoneDndToWatch -> "双向勿扰与睡眠"
+                config.syncEnabled && config.anyWatchToPhone -> "手表同步至手机"
+                config.syncEnabled && config.phoneDndToWatch -> "手机同步至手表"
+                config.syncEnabled && config.theaterModeSync -> "影院模式联动"
+                config.wearingAutoMutePhone -> "戴表熄屏静音"
+                else -> "待选择同步方向"
             }
 
             val clockEnabledCount = listOf(
@@ -380,9 +321,9 @@ fun DashboardScreen(
                 config.calendarEnhanceEnabled,
             ).count { it }
             val clockValue = when (clockEnabledCount) {
-                4 -> "全套时钟日历"
+                4 -> "闹钟、倒计时与日历"
                 0 -> "未开启同步"
-                else -> "已启用 $clockEnabledCount 项"
+                else -> "已启用 $clockEnabledCount 项联动"
             }
 
             val dndCompatWarning = hasPillarCompatWarning(
@@ -420,63 +361,6 @@ fun DashboardScreen(
                 },
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CapabilityTile(
-                    title = "勿扰与模式",
-                    value = dndValue,
-                    detail = dndDetail,
-                    icon = WearBridgeIcons.MoonSleep,
-                    accentColor = if (dndActive) {
-                        colors.success
-                    } else {
-                        colors.primary
-                    },
-                    accentContainer = if (dndActive) {
-                        colors.successContainer
-                    } else {
-                        colors.primaryContainer
-                    },
-                    statusText = when {
-                        dndCompatWarning -> "兼容异常"
-                        dndActive -> "运行中"
-                        else -> "已暂停"
-                    },
-                    statusActive = dndActive && !dndCompatWarning,
-                    statusWarning = dndCompatWarning,
-                    onClick = onOpenDndSync,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                CapabilityTile(
-                    title = "时钟与日历",
-                    value = clockValue,
-                    detail = "闹钟 · Now Bar · 节假日",
-                    icon = MiuixIcons.Alarm,
-                    accentColor = colors.primary,
-                    accentContainer = colors.primaryContainer,
-                    statusText = if (clockCompatWarning) {
-                        "兼容异常"
-                    } else {
-                        "$clockEnabledCount/4"
-                    },
-                    statusActive = clockEnabledCount > 0 && !clockCompatWarning,
-                    statusWarning = clockCompatWarning,
-                    onClick = onOpenAlarmSync,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-        }
-
-        // Row 2: 21-Type Health Bridge + Ecosystem Unlocks & Companion Tools
-        item(key = "capability_row_2") {
             val healthCategoryCount = state.totalHealthCategoryCount
             val healthCompatWarning = config.miHealthSync && hasPillarCompatWarning(
                 compat = state.hookCompat,
@@ -485,22 +369,17 @@ fun DashboardScreen(
             val healthError = (config.miHealthSync &&
                 (health.lastImportOk == false || health.lastAutoSyncOk == false)) || healthCompatWarning
             val healthStatusText = when {
-                healthCompatWarning -> "兼容异常"
-                healthError -> "同步异常"
-                config.miHealthSync && config.healthAutoSync -> "$healthCategoryCount 类"
-                config.miHealthSync -> "仅手动"
-                else -> "未开启"
+                healthCompatWarning -> "异常"
+                healthError -> "异常"
+                config.miHealthSync -> "${healthCategoryCount}类"
+                else -> "已关"
             }
             val healthValue = when {
-                !config.miHealthSync -> "桥接已关闭"
+                !config.miHealthSync -> "未开启桥接"
                 healthError -> "最近同步异常"
-                health.totalQueueRecords > 0 -> "队列 ${health.totalQueueRecords} 条待入"
-                else -> "$healthCategoryCount 类全桥接"
-            }
-            val healthDetail = when {
-                !config.miHealthSync -> "支持 $healthCategoryCount 类三星到小米健康"
-                config.healthAutoSync -> "自动静默 · ${formatHealthIntervalShort(config.healthSyncIntervalMin)}"
-                else -> "手动触发后台写入"
+                health.totalQueueRecords > 0 -> "${health.totalQueueRecords} 条记录待写入"
+                config.healthAutoSync -> "后台自动静默同步"
+                else -> "手动同步模式"
             }
 
             val unlockCount = state.enabledUnlockCount
@@ -512,259 +391,216 @@ fun DashboardScreen(
             val ecoTotalCount = totalUnlocks + 2
             val ecoEnabledCount = unlockCount + companionToolsCount
             val unlockValue = when {
-                unlockCount == totalUnlocks && companionToolsCount > 0 -> "全解锁 + $companionToolsCount 工具"
-                unlockCount > 0 && companionToolsCount > 0 -> "解锁 $unlockCount · 工具 $companionToolsCount"
-                unlockCount > 0 -> "已解锁 $unlockCount/$totalUnlocks 项"
-                companionToolsCount > 0 -> "已开 $companionToolsCount 项工具"
-                else -> "未启用生态扩展"
+                ecoEnabledCount == 0 -> "未启用扩展"
+                unlockCount > 0 && companionToolsCount > 0 -> "解锁 $unlockCount 项，工具 $companionToolsCount 项"
+                unlockCount > 0 -> "已开启 $unlockCount 项功能解锁"
+                else -> "已开启 $companionToolsCount 项手表工具"
             }
-
             val ecoCompatWarning = hasPillarCompatWarning(
                 compat = state.hookCompat,
                 enabledSwitchKeys = buildList {
-                    if (config.shmRegionUnlock) {
-                        add(SyncConfig.KEY_SHM_REGION_UNLOCK)
-                    }
-                    if (config.unlockShmAgeGate) {
-                        add(SyncConfig.KEY_UNLOCK_SHM_AGE_GATE)
-                    }
-                    if (config.shealthRegionUnlock) {
-                        add(SyncConfig.KEY_SHEALTH_REGION_UNLOCK)
-                    }
-                    if (config.unlockSHealthAdvanced) {
-                        add(SyncConfig.KEY_UNLOCK_SHEALTH_ADVANCED)
-                    }
-                    if (config.watchVendorSpoof) {
-                        add(SyncConfig.KEY_WATCH_VENDOR_SPOOF)
-                    }
-                    if (config.wearableDeviceUnlock) {
-                        add(SyncConfig.KEY_WEARABLE_DEVICE_UNLOCK)
-                    }
-                    if (config.wearableRegionUnlock) {
-                        add(SyncConfig.KEY_WEARABLE_REGION_UNLOCK)
-                    }
-                    if (config.spayUpdateCheckDisabled) {
-                        add(SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED)
-                    }
-                    if (config.spaySkipAccountCheck) {
-                        add(SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK)
-                    }
-                    if (config.voiceRecorderEnhanceEnabled) {
-                        add(SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED)
-                    }
-                    if (config.cameraControllerEnabled) {
-                        add(SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED)
-                    }
+                    if (config.shmRegionUnlock) add(SyncConfig.KEY_SHM_REGION_UNLOCK)
+                    if (config.unlockShmAgeGate) add(SyncConfig.KEY_UNLOCK_SHM_AGE_GATE)
+                    if (config.shealthRegionUnlock) add(SyncConfig.KEY_SHEALTH_REGION_UNLOCK)
+                    if (config.unlockSHealthAdvanced) add(SyncConfig.KEY_UNLOCK_SHEALTH_ADVANCED)
+                    if (config.watchVendorSpoof) add(SyncConfig.KEY_WATCH_VENDOR_SPOOF)
+                    if (config.wearableDeviceUnlock) add(SyncConfig.KEY_WEARABLE_DEVICE_UNLOCK)
+                    if (config.wearableRegionUnlock) add(SyncConfig.KEY_WEARABLE_REGION_UNLOCK)
+                    if (config.spayUpdateCheckDisabled) add(SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED)
+                    if (config.spaySkipAccountCheck) add(SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK)
+                    if (config.voiceRecorderEnhanceEnabled) add(SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED)
+                    if (config.cameraControllerEnabled) add(SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED)
                 },
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CapabilityTile(
-                    title = "健康桥接",
-                    value = healthValue,
-                    detail = healthDetail,
-                    icon = WearBridgeIcons.HeartPulse,
-                    accentColor = colors.success,
-                    accentContainer = colors.successContainer,
-                    statusText = healthStatusText,
-                    statusActive = config.miHealthSync && !healthError,
-                    statusWarning = healthError,
-                    onClick = onOpenHealthBridge,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                CapabilityTile(
-                    title = "生态与工具",
-                    value = unlockValue,
-                    detail = "解锁 · 伴侣 · DirtyFrag",
-                    icon = MiuixIcons.Unlock,
-                    accentColor = colors.primary,
-                    accentContainer = colors.primaryContainer,
-                    statusText = if (ecoCompatWarning) {
-                        "兼容异常"
-                    } else {
-                        "$ecoEnabledCount/$ecoTotalCount"
-                    },
-                    statusActive = ecoEnabledCount > 0 && !ecoCompatWarning,
-                    statusWarning = ecoCompatWarning,
-                    onClick = {
-                        if (unlockCount == 0 && companionToolsCount > 0) {
-                            onOpenToolsPlugin()
-                        } else {
-                            onOpenUnlocks()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-        }
-
-        // Row 3: Full-width Root Process Keep-Alive & Wi-Fi Sync Bar
-        item(key = "capability_row_keepalive") {
             val kaActive = state.isRootGranted && ka.config.enabled
-            val wifiSuffix = if (config.wifiConfigSyncEnabled) {
-                if (state.wifiSync.lastSyncedCount > 0) {
-                    " · Wi-Fi ${state.wifiSync.lastSyncedCount} 组"
-                } else {
-                    " · Wi-Fi 同步已开"
-                }
-            } else {
-                ""
-            }
+            val kaHasWarning = !state.isRootGranted || ka.frozenCount > 0
             val kaStatusText = when {
                 !state.isRootGranted -> "需 Root"
-                ka.frozenCount > 0 -> "${ka.frozenCount} 冻结"
-                kaActive && ka.totalCount > 0 -> "守护 ${ka.runningCount}/${ka.totalCount}"
+                ka.frozenCount > 0 -> "${ka.frozenCount} 项冻结"
+                kaActive && ka.totalCount > 0 -> "${ka.runningCount}/${ka.totalCount} 运行"
                 kaActive -> "守护中"
                 else -> "未开启"
             }
-            val kaIconTint = when {
-                !state.isRootGranted || ka.frozenCount > 0 -> colors.warning
-                kaActive -> colors.success
-                else -> colors.inkTertiary
-            }
-            val kaIconContainer = when {
-                !state.isRootGranted || ka.frozenCount > 0 -> colors.warningContainer
-                kaActive -> colors.successContainer
-                else -> colors.well
-            }
-            val kaPillContent = when {
-                !state.isRootGranted || ka.frozenCount > 0 -> colors.onWarningContainer
-                kaActive -> colors.onSuccessContainer
-                else -> colors.inkTertiary
-            }
-            val kaPillContainer = when {
-                !state.isRootGranted || ka.frozenCount > 0 -> colors.warningContainer
-                kaActive -> colors.successContainer
-                else -> colors.well
-            }
             val kaSubtitle = when {
-                !state.isRootGranted -> "授予 Root 后可开启进程保活、Wi-Fi 密码同步与防冻结加固"
-                ka.frozenCount > 0 -> "检测到 ${ka.frozenCount} 个目标被冻结，点按立即解冻加固"
-                kaActive && ka.totalCount > 0 -> {
-                    "核心 ${ka.coreRunningCount}/${ka.coreTargets.size} · OOM -700 加固 ${ka.oomProtectedCount} 项$wifiSuffix"
-                }
-                kaActive -> "Doze 白名单 · 活跃分组 · OOM -700$wifiSuffix"
-                else -> "进程保活、手表电量焦点通知与 Root Wi-Fi 密码同步"
+                !state.isRootGranted -> "授予 Root 后支持后台防杀与 Wi-Fi 密码同步"
+                ka.frozenCount > 0 -> "检测到受管应用被冻结，点按解冻加固"
+                kaActive && config.wifiConfigSyncEnabled -> "进程防杀守护与 Wi-Fi 密码同步运行中"
+                kaActive -> "Doze 白名单与 OOM 进程防杀守护中"
+                else -> "管理后台进程防杀、电量通知与 Wi-Fi 同步"
             }
 
-            SurfaceCard(
-                cornerRadius = WearBridgeTokens.TileRadius,
-                borderColor = if (ka.frozenCount > 0) {
-                    colors.warning.copy(
-                        alpha = if (colors.isDark) {
-                            0.36f
-                        } else {
-                            0.28f
-                        },
-                    )
-                } else {
-                    Color.Transparent
-                },
-                contentPadding = PaddingValues(14.dp),
-                onClick = onOpenKeepAlive,
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "核心功能")
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconBadge(
-                        icon = WearBridgeIcons.ProcessGuard,
-                        contentColor = kaIconTint,
-                        containerColor = kaIconContainer,
-                        size = 36.dp,
-                        iconSize = 18.dp,
+                    CapabilityTile(
+                        title = "勿扰与模式",
+                        value = dndValue,
+                        detail = "",
+                        icon = WearBridgeIcons.MoonSleep,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
+                        statusText = when {
+                            dndCompatWarning -> "异常"
+                            dndActive -> "已开"
+                            else -> "已关"
+                        },
+                        statusActive = dndActive && !dndCompatWarning,
+                        statusWarning = dndCompatWarning,
+                        onClick = onOpenDndSync,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "保活与 Wi-Fi 同步",
-                            style = type.tileTitle,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = kaSubtitle,
-                            style = type.caption,
-                            color = if (ka.frozenCount > 0) {
-                                colors.warning
+                    CapabilityTile(
+                        title = "时钟与日历",
+                        value = clockValue,
+                        detail = "",
+                        icon = MiuixIcons.Alarm,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
+                        statusText = if (clockCompatWarning) "异常" else "$clockEnabledCount/4",
+                        statusActive = clockEnabledCount > 0 && !clockCompatWarning,
+                        statusWarning = clockCompatWarning,
+                        onClick = onOpenAlarmSync,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CapabilityTile(
+                        title = "健康桥接",
+                        value = healthValue,
+                        detail = "",
+                        icon = WearBridgeIcons.HeartPulse,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
+                        statusText = healthStatusText,
+                        statusActive = config.miHealthSync && !healthError,
+                        statusWarning = healthError,
+                        onClick = onOpenHealthBridge,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    CapabilityTile(
+                        title = "生态与工具",
+                        value = unlockValue,
+                        detail = "",
+                        icon = MiuixIcons.Unlock,
+                        accentColor = colors.primary,
+                        accentContainer = colors.primaryContainer,
+                        statusText = if (ecoCompatWarning) "异常" else "$ecoEnabledCount/$ecoTotalCount",
+                        statusActive = ecoEnabledCount > 0 && !ecoCompatWarning,
+                        statusWarning = ecoCompatWarning,
+                        onClick = {
+                            if (unlockCount == 0 && companionToolsCount > 0) {
+                                onOpenToolsPlugin()
                             } else {
-                                colors.inkSecondary
+                                onOpenUnlocks()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+
+                SurfaceCard(
+                    cornerRadius = WearBridgeTokens.TileRadius,
+                    borderColor = if (ka.frozenCount > 0) {
+                        colors.warning.copy(alpha = if (colors.isDark) 0.36f else 0.28f)
+                    } else {
+                        Color.Transparent
+                    },
+                    contentPadding = PaddingValues(15.dp),
+                    onClick = onOpenKeepAlive,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        IconBadge(
+                            icon = WearBridgeIcons.ProcessGuard,
+                            contentColor = when {
+                                kaHasWarning -> colors.warning
+                                kaActive -> colors.primary
+                                else -> colors.inkTertiary
                             },
+                            containerColor = when {
+                                kaHasWarning -> colors.warningContainer
+                                kaActive -> colors.primaryContainer
+                                else -> colors.well
+                            },
+                            size = 36.dp,
+                            iconSize = 18.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "进程保活与系统守护",
+                                style = type.tileTitle,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = kaSubtitle,
+                                style = type.cardSummary,
+                                color = if (ka.frozenCount > 0) colors.warning else colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = kaStatusText,
+                            style = type.caption,
+                            color = if (kaHasWarning) colors.warning else colors.inkTertiary,
                             maxLines = 1,
                             softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = MiuixIcons.ChevronForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = colors.inkTertiary,
                         )
                     }
-                    StatusPill(
-                        text = kaStatusText,
-                        contentColor = kaPillContent,
-                        containerColor = kaPillContainer,
-                        dotColor = if (kaActive || ka.frozenCount > 0 || !state.isRootGranted) {
-                            kaIconTint
-                        } else {
-                            null
-                        },
-                    )
-                    Icon(
-                        imageVector = MiuixIcons.ChevronForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = colors.inkTertiary,
-                    )
                 }
             }
         }
 
-        item(key = "telemetry_header") {
-            SectionHeader(title = "联动趋势与事件")
+        item(key = "telemetry_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "联动记录")
+                SyncTrendCard(days = state.weeklyTrend)
+                EventTimelineCard(
+                    events = state.events,
+                    reportEventsEnabled = state.config.reportEvents,
+                    onEnableEventReporting = {
+                        onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = true) })
+                    },
+                    onClearEvents = {
+                        onAction(AppUiAction.ClearEventLogs)
+                        onAction(AppUiAction.ClearSyncStats)
+                    },
+                )
+            }
         }
-
-        item(key = "trend_card") {
-            SyncTrendCard(days = state.weeklyTrend)
-        }
-
-        item(key = "timeline_card") {
-            EventTimelineCard(
-                events = state.events,
-                reportEventsEnabled = state.config.reportEvents,
-                onEnableEventReporting = {
-                    onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = true) })
-                },
-                onClearEvents = {
-                    onAction(AppUiAction.ClearEventLogs)
-                    onAction(AppUiAction.ClearSyncStats)
-                },
-            )
-        }
-    }
-}
-
-private fun shortDndLevelLabel(full: String): String {
-    return when {
-        full.contains("优先") -> "优先打扰"
-        full.contains("闹钟") -> "仅限闹钟"
-        else -> "完全静音"
-    }
-}
-
-private fun formatHealthIntervalShort(minutes: Int): String {
-    return when {
-        minutes <= 0 -> "事件触发"
-        minutes < 60 -> "每 $minutes 分钟兜底"
-        minutes % 60 == 0 -> "每 ${minutes / 60} 小时兜底"
-        else -> "每 $minutes 分钟兜底"
     }
 }
 

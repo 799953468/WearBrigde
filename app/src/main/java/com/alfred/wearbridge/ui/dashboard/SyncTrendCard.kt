@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
-import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.tabular
@@ -77,46 +75,34 @@ fun SyncTrendCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "近 7 天联动统计",
+                text = "近 7 天联动",
                 modifier = Modifier.weight(1f),
-                style = type.cardTitle,
+                style = type.tileTitle,
                 color = colors.inkPrimary,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (focused != null) {
-                StatusPill(
-                    text = "${focused.label} · 表${focused.watchToPhone} / 机${focused.phoneToWatch}",
-                    contentColor = colors.onPrimaryContainer,
-                    containerColor = colors.primaryContainer,
-                )
-            } else {
-                StatusPill(
-                    text = if (total > 0) {
-                        "共 $total 次"
-                    } else {
-                        "暂无记录"
-                    },
-                    contentColor = colors.inkSecondary,
-                    containerColor = colors.well,
-                )
-            }
+            LegendMark(color = colors.primary, label = "表→机")
+            LegendMark(color = colors.teal, label = "机→表")
+
+            Spacer(Modifier.width(4.dp))
+
+            Text(
+                text = if (focused != null) {
+                    "${focused.label} ${focused.watchToPhone}/${focused.phoneToWatch}"
+                } else {
+                    "共 $total 次"
+                },
+                style = type.caption,
+                color = if (focused != null) colors.primary else colors.inkTertiary,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
 
-        Spacer(Modifier.height(6.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            LegendMark(color = colors.primary, label = "手表到手机")
-            LegendMark(color = colors.teal, label = "手机到手表")
-        }
-
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         TrendBarCanvas(
             days = days,
@@ -150,7 +136,7 @@ fun SyncTrendCard(
             emptyTextStyle = type.caption,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp)
+                .height(118.dp)
                 .semantics {
                     contentDescription = a11ySummary
                 },

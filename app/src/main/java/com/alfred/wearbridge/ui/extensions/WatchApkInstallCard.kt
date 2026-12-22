@@ -31,7 +31,6 @@ import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
-import com.alfred.wearbridge.ui.components.IconBadge
 import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
@@ -56,9 +55,8 @@ private val apkPickerMimeTypes = arrayOf(
 )
 
 /**
- * Watch APK installer card rendered inside [CompanionToolsSection] (Channel 1: Samsung Watch Plugin).
- * Pushes a user-selected local `.apk` file to Galaxy Watch via the hooked watch plugin's
- * native `WatchFaceResourceMessenger` / `WatchFaceCompanionHelper` channel without Wireless ADB.
+ * Clean Watch APK installer card pushing local `.apk` files via the hooked watch plugin channel
+ * without requiring Wireless ADB.
  */
 @Composable
 fun WatchApkInstallCard(
@@ -107,39 +105,21 @@ fun WatchApkInstallCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                IconBadge(
-                    icon = WearBridgeIcons.PackageInstall,
-                    contentColor = colors.primary,
-                    containerColor = colors.primaryContainer,
-                    size = 38.dp,
-                    iconSize = 19.dp,
+                Text(
+                    text = if (staged != null) "已选安装包" else "通过三星手表插件通道推送安装",
+                    modifier = Modifier.weight(1f),
+                    style = if (staged != null) type.rowTitle else type.cardSummary,
+                    color = if (staged != null) colors.inkPrimary else colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "免无线调试推送 APK",
-                        style = type.rowTitle,
-                        color = colors.inkPrimary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "经三星插件原生通道推送",
-                        style = type.cardSummary,
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 if (statusPill != null) {
                     StatusPill(
                         text = statusPill.first,
@@ -164,17 +144,13 @@ fun WatchApkInstallCard(
                         append(staged.versionName)
                     }
                     if (staged.versionCode > 0L) {
-                        if (isNotEmpty()) {
-                            append(" ")
-                        }
+                        if (isNotEmpty()) append(" ")
                         append("(")
                         append(staged.versionCode)
                         append(")")
                     }
                     if (staged.sizeBytes > 0L) {
-                        if (isNotEmpty()) {
-                            append(" · ")
-                        }
+                        if (isNotEmpty()) append(" · ")
                         append(UpdateDownloader.formatByteSize(staged.sizeBytes))
                     }
                 }
@@ -188,29 +164,19 @@ fun WatchApkInstallCard(
                         style = type.rowTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
-                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = staged.packageName,
-                        style = type.monoMeta,
+                        text = buildList {
+                            add(staged.packageName)
+                            if (versionSummary.isNotBlank()) add(versionSummary)
+                        }.joinToString(" · "),
+                        style = type.caption,
                         color = colors.inkSecondary,
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (versionSummary.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = versionSummary,
-                            style = type.caption,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
 
@@ -232,21 +198,13 @@ fun WatchApkInstallCard(
                             .size(6.dp)
                             .background(statusTint, CircleShape),
                     )
-                    if (apkState.lastAtMs > 0L) {
-                        Text(
-                            text = formatApkPushTime(apkState.lastAtMs),
-                            style = type.monoMeta,
-                            color = statusTint,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
+                    val prefix = if (apkState.lastAtMs > 0L) "${formatApkPushTime(apkState.lastAtMs)}  " else ""
                     Text(
-                        text = resultText,
+                        text = "$prefix$resultText",
                         modifier = Modifier.weight(1f),
                         style = type.caption,
                         color = statusTint,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -254,13 +212,13 @@ fun WatchApkInstallCard(
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
-                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 ActionChip(
                     text = when {
                         apkState.isStaging -> "解析中…"
-                        staged != null -> "更换 APK"
+                        staged != null -> "更换文件"
                         else -> "选择 APK 文件"
                     },
                     icon = WearBridgeIcons.PackageInstall,
@@ -272,7 +230,7 @@ fun WatchApkInstallCard(
 
                 if (staged != null) {
                     ActionChip(
-                        text = if (isSending) "正在推送…" else "推送到手表安装",
+                        text = if (isSending) "正在推送…" else "推送至手表",
                         icon = MiuixIcons.Update,
                         prominent = !isBusy,
                         enabled = !isBusy,
@@ -283,7 +241,7 @@ fun WatchApkInstallCard(
 
                 if (staged != null || isSending) {
                     ActionChip(
-                        text = if (isSending) "重置状态" else "清除",
+                        text = if (isSending) "重置" else "清除",
                         icon = MiuixIcons.Close,
                         prominent = false,
                         enabled = !apkState.isStaging,

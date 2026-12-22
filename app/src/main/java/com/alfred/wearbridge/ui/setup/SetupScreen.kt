@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.presentation.AppUiAction
@@ -297,18 +294,6 @@ fun SetupScreen(
                                 .background(heroAccent),
                         )
                     }
-
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SetupFeatureTag("勿扰与模式")
-                        SetupFeatureTag("时钟与日历")
-                        SetupFeatureTag("21 类健康桥接")
-                        SetupFeatureTag("解锁与手表工具")
-                        SetupFeatureTag("Root 保活与 Wi-Fi")
-                    }
                 }
             }
 
@@ -317,9 +302,9 @@ fun SetupScreen(
                 val requiredItems = CheckItem.entries.filter { it.required }
                 val allRequiredOk = requiredItems.all { report[it] == true }
                 CheckGroupCard(
-                    title = "1. 核心前提",
-                    subtitle = "以下 3 项为模块与手表桥接运行的必要条件",
-                    badgeText = if (allRequiredOk) "已满足" else "必需",
+                    title = "核心运行环境",
+                    subtitle = null,
+                    badgeText = if (allRequiredOk) "已就绪" else "必需",
                     badgeOk = allRequiredOk,
                     badgeCritical = !allRequiredOk,
                     items = requiredItems,
@@ -332,9 +317,9 @@ fun SetupScreen(
             // Group 2: DND permission channels (either satisfies)
             item(key = "group_dnd") {
                 CheckGroupCard(
-                    title = "2. 勿扰权限通道",
-                    subtitle = "主链路与备用链路至少满足一项即可正常工作",
-                    badgeText = if (report.dndOk) "通道已就绪" else "至少一项",
+                    title = "勿扰控制权限",
+                    subtitle = "主链路与备用链路满足其一即可",
+                    badgeText = if (report.dndOk) "已就绪" else "二选一",
                     badgeOk = report.dndOk,
                     items = listOf(CheckItem.DND_PLUGIN, CheckItem.DND_APP),
                     report = report,
@@ -348,9 +333,9 @@ fun SetupScreen(
                 val batteryAll = report[CheckItem.BATTERY_PLUGIN] == true &&
                     report[CheckItem.BATTERY_APP] == true
                 CheckGroupCard(
-                    title = "3. 后台防冻结",
-                    subtitle = "推荐开启以降低 HyperOS / MIUI 后台延迟与杀进程",
-                    badgeText = if (batteryAll) "已优化" else "推荐",
+                    title = "后台省电优化",
+                    subtitle = null,
+                    badgeText = if (batteryAll) "已优化" else "建议配置",
                     badgeOk = batteryAll,
                     items = listOf(CheckItem.BATTERY_PLUGIN, CheckItem.BATTERY_APP),
                     report = report,
@@ -373,7 +358,7 @@ fun SetupScreen(
             // Scope guidance callout
             item(key = "scope_hint") {
                 InlineCallout(
-                    text = "LSPosed 作用域共支持 ${PackageNames.ALL_HOOK_SCOPES.size} 个包名：必需勾选当前手表插件（${report.pluginPackage}，兼容 Watch8+/7/6/5/4）；按需勾选系统蓝牙、系统时钟、三星健康、健康监测器、智能卡与小米运动健康，修改后请重启手机。",
+                    text = "请在 LSPosed 勾选当前手表插件（${report.pluginPackage}），并按需勾选时钟、三星健康、健康监测器、智能卡、小米运动健康与系统蓝牙，修改后重启手机生效。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )
@@ -392,30 +377,6 @@ fun SetupScreen(
         },
         onDismiss = { showSkipConfirm = false },
     )
-}
-
-@Composable
-private fun SetupFeatureTag(label: String) {
-    val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .background(colors.success, CircleShape),
-        )
-        Text(
-            text = label,
-            style = type.micro,
-            color = colors.inkSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 @Composable

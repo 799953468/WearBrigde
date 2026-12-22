@@ -6,25 +6,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 /**
- * WearBridge 2.0 concentric corner radii, 4dp/8dp rhythm spacing,
+ * WearBridge concentric corner radii, 4dp/8dp rhythm spacing,
  * accessibility touch target dimensions, and Miuix spring motion specs.
- *
- * Concentric radius hierarchy (outer = inner + padding):
- * Sheet (28dp) -> Dialog (24dp) -> Hero (22dp) -> Card (18dp) -> Well (14dp) -> Chip (10dp) -> Badge (7dp).
  */
 object WearBridgeTokens {
     // Concentric SuperEllipse corner radii
     val SheetRadius = 28.dp
     val DialogRadius = 24.dp
-    val HeroRadius = 22.dp
+    val HeroRadius = 20.dp
     val CardRadius = 18.dp
-    val WellRadius = 14.dp
+    val WellRadius = 12.dp
     val TileRadius = 18.dp
-    val SegmentOuterRadius = 13.dp
-    val SegmentInnerRadius = 10.dp
+    val SegmentOuterRadius = 12.dp
+    val SegmentInnerRadius = 9.dp
     val ChipRadius = 10.dp
     val BadgeRadius = 10.dp
-    val MicroBadgeRadius = 7.dp
+    val MicroBadgeRadius = 6.dp
 
     val SheetShape = RoundedCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
     val DialogShape = RoundedCornerShape(DialogRadius)
@@ -42,33 +39,33 @@ object WearBridgeTokens {
     // Borders & hairlines (used sparingly on interactive controls & alert surfaces only)
     val HairlineBorder = 0.75.dp
     val SelectedBorder = 1.5.dp
-    val DividerThickness = 0.6.dp
+    val DividerThickness = 0.55.dp
 
-    // Layout spacing (4dp / 8dp rhythm)
+    // Layout spacing (unified vertical rhythm across all screens)
     val ScreenHorizontalPadding = 16.dp
-    val SectionGap = 20.dp
-    val SectionHeaderGap = 8.dp
-    val CardGap = 12.dp
+    val SectionGap = 18.dp
+    val SectionHeaderGap = 6.dp
+    val CardGap = 14.dp
     val CardPadding = 16.dp
     val RowHorizontalPadding = 16.dp
-    val RowVerticalPadding = 14.dp
-    val TilePadding = 14.dp
+    val RowVerticalPadding = 13.dp
+    val TilePadding = 15.dp
     val ChipSpacing = 8.dp
 
     // Accessibility touch targets & chrome dimensions
     val MinTouchTarget = 48.dp
-    val RowMinHeight = 56.dp
+    val RowMinHeight = 54.dp
     val DockBottomClearance = 82.dp
-    val TerminalDockClearance = 72.dp
+    val TerminalDockClearance = 68.dp
 
     // Motion
     const val QuickFadeDurationMs = 180
-    const val EnterDurationMs = 280
+    const val EnterDurationMs = 260
     const val ExitDurationMs = 180
 
     fun <T> crispSpring() = spring<T>(
-        dampingRatio = 0.85f,
-        stiffness = 400f,
+        dampingRatio = 0.86f,
+        stiffness = 420f,
     )
 
     fun <T> gentleSpring() = spring<T>(

@@ -127,7 +127,7 @@ fun FailureDialog(
         ) {
             Text(
                 text = output.ifBlank { "未返回详细日志。" },
-                style = type.monoMeta,
+                style = type.codeMono,
                 color = colors.inkSecondary,
             )
         }
@@ -213,43 +213,33 @@ fun ReleaseNotesSheet(
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FlowRow(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusPill(
                         text = if (update.isPrerelease) "测试版" else "正式版",
                         contentColor = if (update.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
                         containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
                     )
-                    StatusPill(
-                        text = "当前 ${BuildConfig.VERSION_NAME}",
-                        contentColor = colors.inkSecondary,
-                        containerColor = colors.well,
-                    )
-                    StatusPill(
-                        text = "最新 ${update.tag}",
-                        contentColor = if (update.isPrerelease) colors.onWarningContainer else colors.onPrimaryContainer,
-                        containerColor = if (update.isPrerelease) colors.warningContainer else colors.primaryContainer,
-                    )
-                    val apkSize = update.apkSizeBytes
-                    if (apkSize != null && apkSize > 0L) {
-                        StatusPill(
-                            text = UpdateDownloader.formatByteSize(apkSize),
-                            contentColor = colors.inkSecondary,
-                            containerColor = colors.well,
-                        )
+                    val metaParts = buildList {
+                        add("${BuildConfig.VERSION_NAME} → ${update.tag}")
+                        update.apkSizeBytes?.takeIf { it > 0L }?.let {
+                            add(UpdateDownloader.formatByteSize(it))
+                        }
+                        if (update.publishedAt.isNotBlank()) {
+                            add(update.publishedAt.take(10))
+                        }
                     }
-                    if (update.publishedAt.isNotBlank()) {
-                        Text(
-                            text = update.publishedAt.take(10),
-                            style = type.monoMeta,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        modifier = Modifier.weight(1f),
+                        style = type.caption,
+                        color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 Column(

@@ -160,12 +160,7 @@ fun WatchPluginCard(
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap),
     ) {
         Column {
-            SectionHeader(
-                title = "DirtyFrag 手表插件控制台",
-                badgeText = "Data Layer",
-                badgeContentColor = colors.onTealContainer,
-                badgeContainerColor = colors.tealContainer,
-            )
+            SectionHeader(title = "手表端高级插件")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
 
             SurfaceCard(
@@ -197,26 +192,19 @@ fun WatchPluginCard(
 
                         if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
                             InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
-                        } else {
-                            HeaderMiniButton(
-                                text = if (pluginUpdate.hasUpdate) "更新" else "版本",
-                                highlighted = pluginUpdate.hasUpdate,
-                                enabled = !pluginUpdate.isBusy,
-                                onClick = {
-                                    if (pluginUpdate.latestRelease != null) {
-                                        showReleaseSheet = true
-                                    } else {
-                                        onAction(AppUiAction.CheckWatchPluginUpdate(manual = true))
-                                    }
-                                },
-                            )
-                            HeaderMiniButton(
-                                text = "刷新",
-                                highlighted = false,
-                                enabled = !plugin.isRefreshing && !plugin.executing && !plugin.silentApkUploading,
-                                onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
-                            )
                         }
+                        HeaderMiniButton(
+                            text = "终端",
+                            highlighted = false,
+                            enabled = true,
+                            onClick = onOpenTerminal,
+                        )
+                        HeaderMiniButton(
+                            text = "刷新",
+                            highlighted = false,
+                            enabled = !plugin.isRefreshing && !plugin.executing && !plugin.silentApkUploading,
+                            onClick = { onAction(AppUiAction.RefreshWatchPlugin) },
+                        )
                     }
 
                     if (deviceMeta.isNotBlank()) {
@@ -247,46 +235,32 @@ fun WatchPluginCard(
                     }
 
                     if (plugin.executing || plugin.silentApkUploading || plugin.lastResult != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val summaryHint = when {
-                                plugin.executing || plugin.silentApkUploading -> {
-                                    plugin.progressLines.lastOrNull()?.takeIf { it.isNotBlank() }
-                                        ?: "正在接收手表实时日志…"
-                                }
-
-                                plugin.lastResult != null -> {
-                                    val res = plugin.lastResult
-                                    val titleText = res.title.ifBlank { res.command?.title ?: "执行结果" }
-                                    if (res.ok) "最近完成：$titleText" else "最近失败：$titleText"
-                                }
-
-                                else -> ""
+                        val summaryHint = when {
+                            plugin.executing || plugin.silentApkUploading -> {
+                                plugin.progressLines.lastOrNull()?.takeIf { it.isNotBlank() }
+                                    ?: "正在接收手表实时日志…"
                             }
-                            Text(
-                                text = summaryHint,
-                                modifier = Modifier.weight(1f),
-                                style = type.caption,
-                                color = when {
-                                    plugin.executing || plugin.silentApkUploading -> colors.primary
-                                    plugin.lastResult?.ok == false -> colors.danger
-                                    plugin.lastResult?.ok == true -> colors.success
-                                    else -> colors.inkSecondary
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            HeaderMiniButton(
-                                text = "查看终端",
-                                highlighted = false,
-                                enabled = true,
-                                onClick = onOpenTerminal,
-                            )
+
+                            plugin.lastResult != null -> {
+                                val res = plugin.lastResult
+                                val titleText = res.title.ifBlank { res.command?.title ?: "执行结果" }
+                                if (res.ok) "最近完成：$titleText" else "最近失败：$titleText"
+                            }
+
+                            else -> ""
                         }
+                        Text(
+                            text = summaryHint,
+                            style = type.caption,
+                            color = when {
+                                plugin.executing || plugin.silentApkUploading -> colors.primary
+                                plugin.lastResult?.ok == false -> colors.danger
+                                plugin.lastResult?.ok == true -> colors.success
+                                else -> colors.inkSecondary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -712,9 +686,9 @@ private fun WatchPluginUpdateSubSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "手表端插件安装与更新",
+                text = "插件安装与更新",
                 modifier = Modifier.weight(1f),
-                style = type.tileTitle,
+                style = type.rowTitle,
                 color = colors.inkPrimary,
                 maxLines = 1,
                 softWrap = false,
@@ -1192,7 +1166,7 @@ private fun LogPreviewBox(
     ) {
         Text(
             text = text,
-            style = type.monoMeta,
+            style = type.codeMono,
             color = colors.inkSecondary,
         )
     }

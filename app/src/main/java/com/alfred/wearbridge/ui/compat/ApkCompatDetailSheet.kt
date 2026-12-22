@@ -296,7 +296,7 @@ fun ApkCompatDetailSheet(
                                 ) {
                                     Text(
                                         text = "[RuntimeFault x${fault.payload.failureCount}] ${fault.payload.unitId} / ${fault.payload.phase.name}",
-                                        style = type.monoMeta,
+                                        style = type.codeMono,
                                         color = colors.onDangerContainer,
                                         maxLines = 1,
                                         softWrap = false,
@@ -313,13 +313,13 @@ fun ApkCompatDetailSheet(
                                 }
                                 Text(
                                     text = "${fault.payload.errorClass}: ${fault.payload.errorMessage}",
-                                    style = type.monoMeta,
+                                    style = type.codeMono,
                                     color = colors.danger,
                                 )
                                 if (fault.payload.stackTop.isNotBlank()) {
                                     Text(
                                         text = fault.payload.stackTop,
-                                        style = type.monoMeta,
+                                        style = type.codeMono,
                                         color = colors.inkSecondary,
                                     )
                                 }
