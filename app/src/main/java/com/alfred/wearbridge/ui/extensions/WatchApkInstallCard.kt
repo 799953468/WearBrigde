@@ -132,10 +132,11 @@ fun WatchApkInstallCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "通过三星插件原生传输通道安装，无需开启无线调试或安装 DirtyFrag",
+                        text = "经三星插件原生通道推送",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
-                        maxLines = 2,
+                        maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -150,7 +151,7 @@ fun WatchApkInstallCard(
 
             if (state.isChecked && !state.isModuleActive) {
                 InlineCallout(
-                    text = "需先在 LSPosed 启用 WearBridge 并勾选手表插件，重启插件后即可免调试推送安装包。",
+                    text = "请先在 LSPosed 启用模块并勾选手表插件",
                     tone = CalloutTone.WARNING,
                     icon = MiuixIcons.Info,
                 )
@@ -301,7 +302,7 @@ fun WatchApkInstallCard(
 
         ChoiceChipsRow(
             title = "推送传输通道",
-            summary = "优先 Wi-Fi Direct 传输更快，失败自动回退蓝牙；大文件若连不上 Wi-Fi 可直接选仅蓝牙",
+            summary = null,
             options = transferOptions,
             selected = apkState.transferMode,
             enabled = !isBusy,

@@ -44,7 +44,6 @@ fun CompanionToolsSection(
         Column {
             SectionHeader(
                 title = "手表伴侣工具",
-                subtitle = "经由 Galaxy Wearable 手表插件原生通道工作，无需手表端安装 DirtyFrag 插件",
                 badgeText = "三星插件通道",
                 badgeContentColor = colors.onPrimaryContainer,
                 badgeContainerColor = colors.primaryContainer,
@@ -58,11 +57,11 @@ fun CompanionToolsSection(
             )
         }
 
-        // 2. Three separate individual companion switches with clear summaries
+        // 2. Three separate individual companion switches with crisp 1-line summaries
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "手表录音增强",
-                summary = "解锁手表录音机 Wi-Fi Direct 高速传输，并去除 VoiceNote 强制更新弹窗",
+                summary = "Wi-Fi 高速传输并去更新弹窗",
                 checked = config.voiceRecorderEnhanceEnabled,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED,
@@ -74,7 +73,7 @@ fun CompanionToolsSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "自动导入小米录音机",
-                summary = "同步完成后自动归档至小米录音机目录（蓝牙传输同样生效）",
+                summary = "收到录音后自动归档至录音机",
                 checked = config.voiceRecorderMiImport,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_MI_IMPORT,
@@ -86,7 +85,7 @@ fun CompanionToolsSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "手表遥控小米相机（实验）",
-                summary = "解锁手表相机控制器 App，支持远程快门、定时拍摄、录像、变焦与实时缩略图回传",
+                summary = "快门 · 录像 · 变焦与缩略图",
                 checked = config.cameraControllerEnabled,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED,

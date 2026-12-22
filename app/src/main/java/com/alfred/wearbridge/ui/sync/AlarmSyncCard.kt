@@ -79,7 +79,7 @@ fun AlarmSyncCard(
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "手机闹钟同步到手表",
-                summary = "将小米时钟闹钟列表实时同步到手表「闹钟」",
+                summary = "",
                 checked = config.alarmSync,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_ALARM_SYNC,
@@ -91,7 +91,7 @@ fun AlarmSyncCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "同步响铃提醒与控制",
-                summary = "手机闹钟响铃时手表同步震动，支持抬腕关闭或贪睡",
+                summary = "支持手表端关闭或贪睡",
                 checked = config.alarmAlertSync,
                 enabled = config.alarmSync,
                 hookCompat = hookCompat,
@@ -104,7 +104,7 @@ fun AlarmSyncCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "允许手表管理手机闹钟",
-                summary = "手表开关、修改或删除闹钟时自动写回手机时钟",
+                summary = "",
                 checked = config.alarmWatchControl,
                 enabled = config.alarmSync,
                 hookCompat = hookCompat,
@@ -142,7 +142,7 @@ fun AlarmSyncCard(
         if (showScopeCallout) {
             Spacer(Modifier.height(10.dp))
             InlineCallout(
-                text = "需在 LSPosed 作用域勾选小米时钟 (${PackageNames.DESKCLOCK}) 与手表插件，首次开启后重启时钟与插件即可生效。",
+                text = "需在 LSPosed 勾选小米时钟（${PackageNames.DESKCLOCK}）与手表插件作用域。",
                 tone = CalloutTone.INFO,
                 icon = MiuixIcons.Info,
             )

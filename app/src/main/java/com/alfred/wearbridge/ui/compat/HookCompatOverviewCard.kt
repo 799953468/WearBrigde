@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
-import com.alfred.wearbridge.core.compat.ScanFallbackReason
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.compat.PackageCompatUiSummary
@@ -102,9 +101,9 @@ fun HookCompatOverviewCard(
     }
 
     val subtitle = if (compat.installedPackageCount > 0) {
-        "已检测到 ${compat.installedPackageCount}/${PackageNames.ALL_HOOK_SCOPES.size} 个作用域应用，点按查看兼容详情与诊断"
+        "已安装 ${compat.installedPackageCount}/${PackageNames.ALL_HOOK_SCOPES.size}"
     } else {
-        "自动扫描目标 APK 符号兼容性，缺失或异常的 Hook 将自动禁用避免宿主闪退"
+        null
     }
 
     Column(modifier = modifier) {
@@ -119,9 +118,11 @@ fun HookCompatOverviewCard(
         SurfaceCard {
             if (orderedPackages.isEmpty()) {
                 Text(
-                    text = "暂未检测到已安装的目标应用，安装后将自动扫描并缓存兼容性信息。",
+                    text = "暂未检测到已安装的目标应用",
                     style = type.cardSummary,
                     color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(16.dp),
                 )
             } else {
@@ -184,21 +185,10 @@ private fun PackageCompatRow(
     val type = WearBridgeTheme.typography
 
     val pill = compatStatePillColors(pkg)
-    val versionLine = when {
-        !pkg.installed -> "未安装"
-        pkg.versionName != null && pkg.longVersionCode != null -> {
-            val splitSuffix = if (pkg.splitCount > 0) " · ${pkg.splitCount} splits" else ""
-            "v${pkg.versionName} (${pkg.longVersionCode})$splitSuffix"
-        }
-
-        pkg.versionName != null -> "v${pkg.versionName}"
-        else -> "已安装"
-    }
-    val modeNote = when (pkg.scanFallbackReason) {
-        ScanFallbackReason.DEX_STRIPPED_APK -> "运行期反射验证（系统预编译 APK）"
-        ScanFallbackReason.APK_UNREADABLE -> "APK 受限无法直读，已退回反射验证"
-        ScanFallbackReason.DEXKIT_INIT_ERROR -> "静态引擎异常，已退回反射验证"
-        null -> null
+    val metaLine = when {
+        !pkg.installed -> pkg.packageName
+        pkg.versionName != null -> "v${pkg.versionName} · ${pkg.packageName}"
+        else -> pkg.packageName
     }
 
     Column(
@@ -225,35 +215,13 @@ private fun PackageCompatRow(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (pkg.installed) pkg.packageName else "$versionLine · ${pkg.packageName}",
+                    text = metaLine,
                     style = type.monoMeta,
                     color = colors.inkSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (pkg.installed) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        text = versionLine,
-                        style = type.monoMeta,
-                        color = colors.inkTertiary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (modeNote != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = modeNote,
-                        style = type.caption,
-                        color = colors.inkTertiary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
 
             if (pkg.isScanning) {
@@ -285,7 +253,7 @@ private fun PackageCompatRow(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 MicroBadge(
-                    text = "未勾选 LSPosed 作用域",
+                    text = "未勾选作用域",
                     contentColor = colors.onWarningContainer,
                     containerColor = colors.warningContainer,
                 )

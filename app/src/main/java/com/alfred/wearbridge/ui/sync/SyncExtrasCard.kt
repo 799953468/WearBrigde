@@ -43,7 +43,7 @@ fun SyncExtrasCard(
         SurfaceCard {
             BridgeSwitchRow(
                 title = "记录联动事件",
-                summary = "在总览页日志与近 7 天趋势图中追踪每次状态联动",
+                summary = null,
                 checked = config.reportEvents,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(reportEvents = checked) })
@@ -52,7 +52,7 @@ fun SyncExtrasCard(
             CardDivider()
             BridgeSwitchRow(
                 title = "切换勿扰时弹出提示",
-                summary = "后台自动切换手机勿扰时在屏幕弹出 Toast 通知",
+                summary = null,
                 checked = config.syncToast,
                 onCheckedChange = { checked ->
                     onAction(AppUiAction.UpdateConfig { it.copy(syncToast = checked) })
@@ -64,13 +64,10 @@ fun SyncExtrasCard(
 
         CollapsibleSectionCard(
             title = "快捷联调测试",
-            subtitle = "通过本应用备用链路模拟手表睡眠，不会影响真实手表状态",
+            subtitle = "模拟睡眠状态",
             icon = WearBridgeIcons.WatchTerminal,
             iconTint = colors.primary,
             iconContainer = colors.primaryContainer,
-            badgeText = "模拟睡眠",
-            badgeContentColor = colors.inkSecondary,
-            badgeContainerColor = colors.well,
             initiallyExpanded = false,
         ) {
             Column(
@@ -100,7 +97,7 @@ fun SyncExtrasCard(
                 }
                 if (!config.syncEnabled) {
                     InlineCallout(
-                        text = "当前勿扰联动总开关已暂停，模拟睡眠事件将被忽略。",
+                        text = "总开关已暂停，模拟睡眠事件将被忽略。",
                         tone = CalloutTone.WARNING,
                         icon = MiuixIcons.Info,
                     )

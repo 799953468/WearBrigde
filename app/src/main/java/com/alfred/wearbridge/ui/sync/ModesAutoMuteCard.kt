@@ -33,21 +33,15 @@ fun ModesAutoMuteCard(
     val colors = WearBridgeTheme.colors
     val enabledCount = listOf(config.theaterModeSync, config.wearingAutoMutePhone).count { it }
 
-    val theaterSummary = buildString {
-        append("手表开启影院模式时同步静音手机，关闭后自动恢复")
-        when (telemetry.theaterModeEnabled) {
-            true -> append("（当前：开启）")
-            false -> append("（当前：关闭）")
-            null -> Unit
-        }
+    val theaterSummary = when (telemetry.theaterModeEnabled) {
+        true -> "当前：影院模式已开启"
+        false -> "当前：影院模式已关闭"
+        null -> ""
     }
-    val wearingSummary = buildString {
-        append("佩戴手表且手机熄屏时静音通知音，亮屏或摘表后立即恢复")
-        when (telemetry.isWearing) {
-            true -> append("（当前：已佩戴）")
-            false -> append("（当前：未佩戴）")
-            null -> Unit
-        }
+    val wearingSummary = when (telemetry.isWearing) {
+        true -> "当前：手表已佩戴"
+        false -> "当前：手表未佩戴"
+        null -> ""
     }
 
     Column(modifier = modifier) {

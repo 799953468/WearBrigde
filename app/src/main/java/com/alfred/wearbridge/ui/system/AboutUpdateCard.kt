@@ -176,31 +176,27 @@ fun AboutUpdateCard(
             CardDivider()
 
             val updateSummary = when {
-                update.isChecking -> "正在检查 GitHub Release 新版本…"
+                update.isChecking -> "检查中…"
                 update.available != null -> when (downloadState) {
                     is UpdateDownloadState.Downloading -> {
                         val percentSuffix = downloadState.percent?.let { " $it%" }.orEmpty()
-                        "正在应用内下载 ${update.available.tag}$percentSuffix，点按查看详情"
+                        "下载中 ${update.available.tag}$percentSuffix"
                     }
 
-                    is UpdateDownloadState.ReadyToInstall ->
-                        "${update.available.tag} 安装包已就绪，点按立即安装"
-
-                    is UpdateDownloadState.Failed ->
-                        "${update.available.tag} 下载失败，点按查看日志或重试"
-
-                    UpdateDownloadState.Idle ->
-                        "发现新版本 ${update.available.tag}，查看更新日志并应用内下载"
+                    is UpdateDownloadState.ReadyToInstall -> "${update.available.tag} 已就绪"
+                    is UpdateDownloadState.Failed -> "下载失败，点按重试"
+                    UpdateDownloadState.Idle -> "发现新版本 ${update.available.tag}"
                 }
 
                 !update.statusMessage.isNullOrBlank() -> update.statusMessage
-                else -> "查看 GitHub Release 说明并支持应用内下载"
+                else -> null
             }
 
             BridgeActionRow(
                 title = "检查更新",
                 summary = updateSummary,
-                showSummary = true,
+                showSummary = updateSummary != null,
+                summaryMaxLines = 1,
                 endActions = {
                     if (update.isChecking) {
                         InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
@@ -311,7 +307,8 @@ fun AboutUpdateCard(
 
             BridgeActionRow(
                 title = "LSPosed 作用域清单",
-                summary = "共 ${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名，支持一键复制与实时兼容查看",
+                summary = "${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名",
+                summaryMaxLines = 1,
                 onClick = onOpenScopeSheet,
             )
 
@@ -319,7 +316,7 @@ fun AboutUpdateCard(
 
             BridgeActionRow(
                 title = "GitHub 开源仓库",
-                summary = PackageNames.REPO_URL,
+                summary = null,
                 onClick = { onAction(AppUiAction.OpenUrl(PackageNames.REPO_URL)) },
             )
         }

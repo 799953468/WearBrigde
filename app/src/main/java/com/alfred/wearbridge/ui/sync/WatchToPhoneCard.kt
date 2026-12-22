@@ -67,7 +67,7 @@ fun WatchToPhoneCard(
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "睡眠模式同步勿扰",
-                summary = "手表进入睡眠模式时，手机自动开启勿扰",
+                summary = "",
                 checked = config.sleepToDnd,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_SLEEP_TO_DND,
@@ -79,7 +79,7 @@ fun WatchToPhoneCard(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "手表勿扰同步到手机",
-                summary = "在手表上手动开关勿扰时，手机跟随切换",
+                summary = "",
                 checked = config.watchDndToDnd,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_WATCH_DND_TO_DND,
@@ -91,7 +91,7 @@ fun WatchToPhoneCard(
             CardDivider()
             ChoiceChipsRow(
                 title = "手机勿扰级别",
-                summary = "同步开启时手机进入的勿扰强度",
+                summary = null,
                 options = DndLevelOptions,
                 selected = config.dndLevel,
                 enabled = active,
@@ -103,7 +103,7 @@ fun WatchToPhoneCard(
             CardDivider()
             ChoiceChipsRow(
                 title = "退出防抖延迟",
-                summary = "手表退出睡眠后稍作等待再关闭勿扰，避免状态抖动",
+                summary = null,
                 options = OffDelayOptions,
                 selected = config.offDelayMs,
                 enabled = active,
@@ -115,11 +115,7 @@ fun WatchToPhoneCard(
             CardDivider()
             BridgeSwitchRow(
                 title = "只关闭本模块开启的勿扰",
-                summary = if (config.onlyRestoreOwn) {
-                    "睡眠前已手动开启、或睡眠中被修改过的勿扰保持不变"
-                } else {
-                    "手表醒来时总是关闭手机勿扰"
-                },
+                summary = null,
                 checked = config.onlyRestoreOwn,
                 enabled = active,
                 onCheckedChange = { checked ->

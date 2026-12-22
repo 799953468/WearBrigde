@@ -173,15 +173,6 @@ fun HealthBridgeSection(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    Text(
-                        text = "覆盖 ${state.totalHealthCategoryCount} 类数据",
-                        style = type.monoMeta,
-                        color = colors.inkTertiary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
 
@@ -268,7 +259,7 @@ fun HealthBridgeSection(
                         modifier = Modifier.weight(1f),
                         style = type.caption,
                         color = if (health.lastAutoSyncOk == false) colors.danger else colors.inkSecondary,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -309,11 +300,6 @@ fun HealthBridgeSection(
         Column {
             SectionHeader(
                 title = "${state.totalHealthCategoryCount} 类健康数据桥接矩阵",
-                subtitle = if (health.totalQueueRecords > 0) {
-                    "当前队列共 ${health.totalQueueRecords} 条记录，直接高亮显示各维度待写入计数"
-                } else {
-                    "覆盖全部 ${state.totalHealthCategoryCount} 类手表健康维度，有入队记录时以翠绿徽章高亮"
-                },
                 badgeText = if (state.activeHealthCategoryCount > 0) {
                     "${state.activeHealthCategoryCount} 类入队"
                 } else {
@@ -387,17 +373,12 @@ fun HealthBridgeSection(
         // 3. Background Headless Auto-Sync Configuration Card
         // =====================================================================
         Column {
-            SectionHeader(
-                title = "后台静默同步配置",
-                badgeText = "双作用域",
-                badgeContentColor = colors.inkSecondary,
-                badgeContainerColor = colors.well,
-            )
+            SectionHeader(title = "后台静默同步配置")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 CompatAwareSwitchPreference(
                     title = "启用三星健康桥接",
-                    summary = "需勾选 com.sec.android.app.shealth 与 com.mi.health 作用域，通过 Hook 采集手表健康数据",
+                    summary = "需勾选三星健康与小米健康",
                     checked = config.miHealthSync,
                     hookCompat = state.hookCompat,
                     configSwitchKey = SyncConfig.KEY_MI_HEALTH_SYNC,
@@ -409,7 +390,7 @@ fun HealthBridgeSection(
                 CardDivider()
                 CompatAwareSwitchPreference(
                     title = "后台自动静默同步",
-                    summary = "手表数据同步到三星健康后自动后台增量写入小米运动健康，全程不切前台",
+                    summary = "手表同步后自动后台写入",
                     checked = config.healthAutoSync,
                     enabled = config.miHealthSync,
                     hookCompat = state.hookCompat,
@@ -422,7 +403,7 @@ fun HealthBridgeSection(
                 CardDivider()
                 ChoiceChipsRow(
                     title = "定时兜底周期",
-                    summary = "事件监听已自动触发，定时周期用于防止进程被杀后漏同步",
+                    summary = null,
                     options = HealthSyncIntervalOptions,
                     selected = config.healthSyncIntervalMin,
                     enabled = config.miHealthSync && config.healthAutoSync,
@@ -439,26 +420,21 @@ fun HealthBridgeSection(
         // =====================================================================
         Column(verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap)) {
             Column {
-                SectionHeader(
-                    title = "手动与诊断工具",
-                    subtitle = if (rootOk) {
-                        "无头执行完整导出或重推队列，不打扰前台应用"
-                    } else {
-                        "以下操作需要 Root 权限"
-                    },
-                )
+                SectionHeader(title = "手动与诊断工具")
                 Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
                 SurfaceCard {
                     BridgeActionRow(
                         title = "完整导出诊断数据",
-                        summary = rootHint ?: "无头导出全部数据表 JSONL 与队列快照，供排查分析",
+                        summary = rootHint,
+                        summaryMaxLines = 1,
                         enabled = canRoot,
                         onClick = { onAction(AppUiAction.RequestHealthDump) },
                     )
                     CardDivider()
                     BridgeActionRow(
                         title = "重新推送队列到小米健康",
-                        summary = rootHint ?: "无头唤醒小米健康后台进程并重新导入当前队列",
+                        summary = rootHint,
+                        summaryMaxLines = 1,
                         enabled = canRoot,
                         onClick = { onAction(AppUiAction.PushToMiHealth) },
                     )
@@ -481,9 +457,9 @@ fun HealthBridgeSection(
                 else -> colors.well
             }
             val diagSubtitle = when {
-                !rootOk -> "需要 Root 权限读取导出表与导入日志"
-                health.lastDumpAt != null -> "最近导出 ${health.lastDumpAt}"
-                else -> "展开查看导出明细、最近导入结果与原始 JSONL 诊断日志"
+                !rootOk -> "需要 Root 权限"
+                health.lastDumpAt != null -> "导出 ${health.lastDumpAt}"
+                else -> null
             }
 
             CollapsibleSectionCard(
@@ -603,7 +579,7 @@ fun HealthBridgeSection(
         }
 
         InlineCallout(
-            text = "LSPosed 作用域需勾选 ${PackageNames.SHEALTH} 与 ${PackageNames.MI_HEALTH}；开启后台自动静默同步后，手表数据同步到三星健康时会自动在后台写入小米运动健康。",
+            text = "需勾选三星健康与小米运动健康作用域",
             tone = CalloutTone.INFO,
             icon = MiuixIcons.Info,
         )

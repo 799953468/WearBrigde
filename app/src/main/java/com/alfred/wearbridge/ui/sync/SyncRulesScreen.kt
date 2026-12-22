@@ -80,7 +80,7 @@ fun SyncRulesScreen(
         if (state.isChecked && !state.isModuleActive) {
             item(key = "inactive_warning") {
                 InlineCallout(
-                    text = "模块未激活：以下开关仍会保存，但在 LSPosed 启用并重启手机后才会生效。",
+                    text = "模块未激活，请在 LSPosed 启用并重启手机。",
                     tone = CalloutTone.DANGER,
                     icon = MiuixIcons.Info,
                     actionLabel = "去检查",
@@ -157,7 +157,7 @@ fun SyncRulesScreen(
 
             item(key = "clock_scope_callout") {
                 InlineCallout(
-                    text = "需在 LSPosed 作用域勾选小米时钟 (${PackageNames.DESKCLOCK}) 与对应手表插件，首次开启后重启时钟与插件即可生效。",
+                    text = "需在 LSPosed 勾选小米时钟（${PackageNames.DESKCLOCK}）与手表插件作用域。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )
@@ -177,11 +177,7 @@ private fun DndMasterHeaderCard(
 
     PillarHeaderCard(
         title = "双向勿扰与睡眠总开关",
-        subtitle = if (config.syncEnabled) {
-            "手表睡眠、手动勿扰与手机勿扰自动双向联动"
-        } else {
-            "勿扰联动已暂停，不影响闹钟同步、健康桥接与生态解锁"
-        },
+        subtitle = "",
         icon = WearBridgeIcons.MoonSleep,
         accentColor = if (config.syncEnabled) {
             colors.primary

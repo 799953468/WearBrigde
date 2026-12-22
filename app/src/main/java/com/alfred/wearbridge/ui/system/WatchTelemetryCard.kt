@@ -1,7 +1,6 @@
 package com.alfred.wearbridge.ui.system
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
@@ -31,7 +27,6 @@ import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
-import com.alfred.wearbridge.ui.components.InstrumentSwitch
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -204,9 +199,11 @@ fun WatchTelemetryCard(
                         }
                     } else {
                         Text(
-                            text = "尚未收到手表电量遥测；手表连接或开始充电后将自动展示实时电量、充电与佩戴状态。",
+                            text = "等待手表连接或充电遥测",
                             style = type.cardSummary,
                             color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -246,13 +243,13 @@ fun WatchTelemetryCard(
                         )
                     }
                     MicroBadge(
-                        text = if (telemetry.isPsm) "省电模式开" else "省电模式关",
+                        text = if (telemetry.isPsm) "省电开" else "省电关",
                         contentColor = if (telemetry.isPsm) colors.onWarningContainer else colors.inkSecondary,
                         containerColor = if (telemetry.isPsm) colors.warningContainer else colors.well,
                     )
                     telemetry.theaterModeEnabled?.let { theater ->
                         MicroBadge(
-                            text = if (theater) "影院模式开" else "影院模式关",
+                            text = if (theater) "影院开" else "影院关",
                             contentColor = if (theater) colors.onPrimaryContainer else colors.inkSecondary,
                             containerColor = if (theater) colors.primaryContainer else colors.well,
                         )
@@ -273,63 +270,19 @@ fun WatchTelemetryCard(
             SectionHeader(title = "焦点通知与充电提醒")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = WearBridgeTokens.RowMinHeight)
-                        .clickable(
-                            role = Role.Switch,
-                            onClick = {
-                                onAction(AppUiAction.ToggleWatchBatteryTelemetry(!config.watchBatteryTelemetry))
-                            },
-                        )
-                        .padding(
-                            horizontal = WearBridgeTokens.RowHorizontalPadding,
-                            vertical = WearBridgeTokens.RowVerticalPadding,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "手表电量与焦点通知",
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = type.rowTitle,
-                                color = colors.inkPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            MicroBadge(
-                                text = "超级岛",
-                                contentColor = colors.onPrimaryContainer,
-                                containerColor = colors.primaryContainer,
-                            )
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "采集手表电量、充电与佩戴状态，充电时推送 HyperOS 实时焦点通知与超级岛",
-                            style = type.cardSummary,
-                            color = colors.inkSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    InstrumentSwitch(
-                        checked = config.watchBatteryTelemetry,
-                        onCheckedChange = { enabled ->
-                            onAction(AppUiAction.ToggleWatchBatteryTelemetry(enabled))
-                        },
-                    )
-                }
+                BridgeSwitchRow(
+                    title = "手表电量与焦点通知",
+                    summary = "充电时推送 HyperOS 焦点通知",
+                    summaryMaxLines = 1,
+                    checked = config.watchBatteryTelemetry,
+                    onCheckedChange = { enabled ->
+                        onAction(AppUiAction.ToggleWatchBatteryTelemetry(enabled))
+                    },
+                )
                 CardDivider()
                 BridgeSwitchRow(
                     title = "手表满电提醒",
-                    summary = "手表电量达到下方阈值或充电保护上限时，在手机端发送高优满电通知",
+                    summary = null,
                     checked = config.watchFullChargeAlert,
                     enabled = config.watchBatteryTelemetry,
                     onCheckedChange = { enabled ->
@@ -339,7 +292,7 @@ fun WatchTelemetryCard(
                 CardDivider()
                 ChoiceChipsRow(
                     title = "满电提醒阈值",
-                    summary = "全量支持 4 档电量阈值（含 90% 保护档），单次充电周期仅提醒一次",
+                    summary = null,
                     options = FullChargeThresholdOptions,
                     selected = config.watchFullChargeThreshold,
                     enabled = config.watchBatteryTelemetry && config.watchFullChargeAlert,
@@ -351,7 +304,7 @@ fun WatchTelemetryCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "蓝牙断连提醒",
-                    summary = "手表与手机蓝牙连接意外断开时立即发出防丢通知提醒",
+                    summary = null,
                     checked = config.watchDisconnectAlert,
                     onCheckedChange = { enabled ->
                         onAction(AppUiAction.ToggleWatchDisconnectAlert(enabled))
@@ -367,7 +320,8 @@ fun WatchTelemetryCard(
             SurfaceCard {
                 BridgeSwitchRow(
                     title = "系统蓝牙电量公告",
-                    summary = "向系统蓝牙广播手表电量与充电状态，供蓝牙设置与电量小部件显示（需勾选 com.android.bluetooth）",
+                    summary = "需勾选 com.android.bluetooth",
+                    summaryMaxLines = 1,
                     checked = config.watchBluetoothBatteryBroadcast,
                     enabled = config.watchBatteryTelemetry,
                     onCheckedChange = { enabled ->
@@ -377,7 +331,8 @@ fun WatchTelemetryCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "接入 HyperOS 融合设备控制中心",
-                    summary = "在小米控制中心展示手表设备卡片与实时电量，点按跳转穿戴设置（需勾选 com.mi.health）",
+                    summary = "需勾选 com.mi.health",
+                    summaryMaxLines = 1,
                     checked = config.watchDeviceCenterBridge,
                     enabled = config.watchBatteryTelemetry,
                     onCheckedChange = { enabled ->

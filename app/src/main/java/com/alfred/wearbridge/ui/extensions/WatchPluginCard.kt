@@ -162,7 +162,6 @@ fun WatchPluginCard(
         Column {
             SectionHeader(
                 title = "DirtyFrag 手表插件控制台",
-                subtitle = "通过 Wear OS Data Layer 证书校验通道直接执行手表特权工具",
                 badgeText = "Data Layer",
                 badgeContentColor = colors.onTealContainer,
                 badgeContainerColor = colors.tealContainer,
@@ -235,7 +234,7 @@ fun WatchPluginCard(
                         text = sanitizeWatchPluginText(plugin.statusText),
                         style = type.cardSummary,
                         color = if (plugin.securityError != null) colors.danger else colors.inkSecondary,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
 
@@ -359,7 +358,7 @@ fun WatchPluginTerminalBar(
             "$statePrefix · $titleText$timeSuffix"
         }
 
-        else -> "手表插件终端就绪 · 点击展开输出"
+        else -> "终端就绪"
     }
 
     val textColor = when {
@@ -1040,7 +1039,7 @@ private fun WatchPluginReleaseSheet(
                 SurfaceCard {
                     ChoiceChipsRow(
                         title = "推送传输通道",
-                        summary = "优先 Wi-Fi Direct 传输更快，失败自动回退蓝牙",
+                        summary = null,
                         options = transferOptions,
                         selected = state.watchApkInstall.transferMode,
                         enabled = !pluginUpdate.isBusy,

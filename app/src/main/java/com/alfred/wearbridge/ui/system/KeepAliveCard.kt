@@ -32,12 +32,10 @@ import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
-import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.ConfirmDialog
-import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -48,7 +46,6 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import java.time.Instant
 import java.time.ZoneId
@@ -80,7 +77,7 @@ fun KeepAliveCard(
     val config = ka.config
     val rootOk = state.isRootGranted
     val canRoot = state.canRunRoot
-    val rootHint = if (rootOk) null else "需要 Root 权限"
+    val rootHint = if (rootOk) null else "需要 Root"
     val batteryOkCount = listOf(CheckItem.BATTERY_APP, CheckItem.BATTERY_PLUGIN)
         .count { report[it] == true }
     var showRestoreConfirm by remember { mutableStateOf(false) }
@@ -168,7 +165,6 @@ fun KeepAliveCard(
         Column {
             SectionHeader(
                 title = "受管进程实时状态",
-                subtitle = if (ka.totalCount > 0) "共监测 ${ka.totalCount} 个目标进程" else null,
                 trailing = {
                     if (ka.isLoading) {
                         InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
@@ -195,9 +191,11 @@ fun KeepAliveCard(
             ) {
                 if (!rootOk) {
                     Text(
-                        text = "授予 Root 权限后，可实时查看核心进程存活、OOM 优先级与冻结状态，并自动执行保活加固。",
+                        text = "授予 Root 权限后可查看进程状态与保活加固",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (!ka.hasChecked && ka.isLoading) {
                     Row(
@@ -206,16 +204,20 @@ fun KeepAliveCard(
                     ) {
                         InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
                         Text(
-                            text = "正在检测核心进程与保活策略状态…",
+                            text = "正在检测进程状态…",
                             style = type.cardSummary,
                             color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 } else if (ka.targets.isEmpty()) {
                     Text(
-                        text = "尚未获取进程状态，点按上方「刷新」或「立即执行保活」开始检测。",
+                        text = "点按上方「刷新」开始检测",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else {
                     ka.targets.forEachIndexed { index, status ->
@@ -280,7 +282,8 @@ fun KeepAliveCard(
             SurfaceCard {
                 BridgeSwitchRow(
                     title = "启用 Root 保活守护",
-                    summary = "解除墓碑冻结、自动配置 Doze 白名单、活跃分组、后台权限并定时巡检加固",
+                    summary = "Doze 白名单 · 防冻结 · 定时巡检",
+                    summaryMaxLines = 1,
                     checked = config.enabled,
                     onCheckedChange = { checked ->
                         onAction(AppUiAction.UpdateKeepAliveConfig { it.copy(enabled = checked) })
@@ -288,8 +291,9 @@ fun KeepAliveCard(
                 )
                 CardDivider()
                 BridgeSwitchRow(
-                    title = "OOM ${KeepAliveConfig.TARGET_OOM_ADJ} 进程防杀",
-                    summary = "将受保活进程 oom_score_adj 设为 ${KeepAliveConfig.TARGET_OOM_ADJ}，显著降低被 LMKD 内存回收概率",
+                    title = "OOM\u00A0${KeepAliveConfig.TARGET_OOM_ADJ} 进程防杀",
+                    summary = "降低被系统内存回收概率",
+                    summaryMaxLines = 1,
                     checked = config.protectOom,
                     enabled = config.enabled,
                     onCheckedChange = { checked ->
@@ -299,7 +303,8 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "手表插件掉线无头拉起",
-                    summary = "巡检检测到手表插件被杀退出时，通过后台 Provider 无界面静默唤醒，保障勿扰与闹钟提醒",
+                    summary = "插件退出时后台静默唤醒",
+                    summaryMaxLines = 1,
                     checked = config.autoRevivePlugin,
                     enabled = config.enabled,
                     onCheckedChange = { checked ->
@@ -309,7 +314,7 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "开机自动应用保活",
-                    summary = "系统重启完成后自动加固全部受管进程并重新注册定时巡检任务",
+                    summary = null,
                     checked = config.applyOnBoot,
                     enabled = config.enabled,
                     onCheckedChange = { checked ->
@@ -319,7 +324,8 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeSwitchRow(
                     title = "同时保活扩展关联应用",
-                    summary = "额外覆盖已安装的三星健康、小米运动健康与系统时钟",
+                    summary = "三星健康 · 小米健康 · 系统时钟",
+                    summaryMaxLines = 1,
                     checked = config.includeExtendedApps,
                     enabled = config.enabled,
                     onCheckedChange = { checked ->
@@ -329,7 +335,7 @@ fun KeepAliveCard(
                 CardDivider()
                 ChoiceChipsRow(
                     title = "定时巡检加固周期",
-                    summary = "通过系统 JobScheduler 低耗巡检（无常驻通知栏），定期解冻并复写 OOM 优先级",
+                    summary = null,
                     options = GuardIntervalOptions,
                     selected = config.guardIntervalMin,
                     enabled = config.enabled,
@@ -341,17 +347,10 @@ fun KeepAliveCard(
             }
         }
 
-        InlineCallout(
-            text = "手表插件常驻是勿扰联动与闹钟响铃推送到手表的前提。在 HyperOS / MIUI 上建议配合下方「省电策略 -> 无限制」与「自启动管理」使用。",
-            tone = CalloutTone.INFO,
-            icon = MiuixIcons.Info,
-        )
-
         // System battery & autostart 4-entry shortcut card
         Column {
             SectionHeader(
                 title = "系统省电与自启动",
-                subtitle = "HyperOS / MIUI 系统级后台策略快捷入口",
                 badgeText = if (batteryOkCount == 2) "已优化" else null,
                 badgeContentColor = colors.onSuccessContainer,
                 badgeContainerColor = colors.successContainer,
@@ -360,18 +359,15 @@ fun KeepAliveCard(
             SurfaceCard {
                 BridgeActionRow(
                     title = "一键加入电池白名单",
-                    summary = rootHint ?: if (batteryOkCount == 2) {
-                        "本应用与手表插件已在 Doze 白名单（点按可再次应用活跃分组）"
-                    } else {
-                        "Doze 白名单 + 活跃待机分组 + 允许后台运行（需 Root）"
-                    },
+                    summary = rootHint,
+                    summaryMaxLines = 1,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.ApplyBatteryWhitelist) },
                 )
                 CardDivider()
                 BridgeActionRow(
                     title = "本应用省电策略",
-                    summary = "在 HyperOS / MIUI 省电策略中选择「无限制」",
+                    summary = null,
                     onClick = {
                         onAction(AppUiAction.OpenBatteryConfig(PackageNames.MODULE, "WearBridge"))
                     },
@@ -379,7 +375,7 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeActionRow(
                     title = "手表插件省电策略",
-                    summary = "手表插件无桌面图标，从此入口直接进入系统省电设置",
+                    summary = null,
                     onClick = {
                         onAction(
                             AppUiAction.OpenBatteryConfig(
@@ -392,7 +388,7 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeActionRow(
                     title = "自启动管理",
-                    summary = "允许后台自启动以降低 HyperOS / MIUI 墓碑冻结延迟",
+                    summary = null,
                     onClick = { onAction(AppUiAction.OpenAutostart) },
                 )
             }
@@ -549,12 +545,12 @@ private fun TargetStatusRow(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MicroBadge(
-                text = if (status.inDozeWhitelist) "Doze 白名单" else "Doze 未加白",
+                text = if (status.inDozeWhitelist) "Doze 白名单" else "未加白",
                 contentColor = if (status.inDozeWhitelist) colors.onSuccessContainer else colors.onWarningContainer,
                 containerColor = if (status.inDozeWhitelist) colors.successContainer else colors.warningContainer,
             )
             MicroBadge(
-                text = "Bucket ${status.standbyBucket.label}",
+                text = status.standbyBucket.label,
                 contentColor = if (status.standbyBucket.isOptimal) colors.onPrimaryContainer else colors.onWarningContainer,
                 containerColor = if (status.standbyBucket.isOptimal) colors.primaryContainer else colors.warningContainer,
             )

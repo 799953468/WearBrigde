@@ -153,19 +153,19 @@ fun ApkCompatDetailSheet(
 
                 when (pkg.scanFallbackReason) {
                     ScanFallbackReason.DEX_STRIPPED_APK -> InlineCallout(
-                        text = "运行期反射验证（系统预编译 APK 无内嵌 DEX）：支持运行时反射的 Hook 正常生效，无需静态 DEX 扫描。",
+                        text = "系统预编译 APK，已使用运行期反射验证",
                         tone = CalloutTone.INFO,
                         icon = MiuixIcons.Info,
                     )
 
                     ScanFallbackReason.APK_UNREADABLE -> InlineCallout(
-                        text = "目标 APK 文件受限无法直读，已退回运行期反射验证；授予 Root 权限后可启用静态扫描。",
+                        text = "APK 无法直读，已退回反射验证（Root 可静态扫描）",
                         tone = CalloutTone.WARNING,
                         icon = MiuixIcons.Info,
                     )
 
                     ScanFallbackReason.DEXKIT_INIT_ERROR -> InlineCallout(
-                        text = "静态扫描引擎初始化异常，已自动退回运行期反射验证。",
+                        text = "静态扫描异常，已退回运行期反射验证",
                         tone = CalloutTone.WARNING,
                         icon = MiuixIcons.Info,
                     )
@@ -228,9 +228,11 @@ fun ApkCompatDetailSheet(
                 )
                 if (pkg.units.isEmpty()) {
                     Text(
-                        text = "当前阶段该应用尚未注册声明式扫描单元（仍由现有 Hook 正常运行）。",
+                        text = "暂未注册声明式扫描单元",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

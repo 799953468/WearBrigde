@@ -175,7 +175,7 @@ fun WearableUnlockSection(
             CardDivider(inset = 0.dp)
             CompatAwareSwitchPreference(
                 title = "手表端厂商伪装",
-                summary = "向手表插件声明三星宿主特征，启用跨生态协议；重启手表插件后生效",
+                summary = "向手表声明三星宿主",
                 checked = config.watchVendorSpoof,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_WATCH_VENDOR_SPOOF,
@@ -187,7 +187,7 @@ fun WearableUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "三星智能穿戴设备解锁",
-                summary = "解除非三星手机配对新型号 Galaxy Watch 拦截，并解锁手表端钱包与智能卡入口",
+                summary = "解锁钱包与智能卡入口",
                 checked = config.wearableDeviceUnlock,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_WEARABLE_DEVICE_UNLOCK,
@@ -199,7 +199,7 @@ fun WearableUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "三星智能穿戴地区解锁",
-                summary = "解除跨区手表插件与表盘商店区域限制，按全球机型拉取表盘与商店内容",
+                summary = "访问全球表盘与商店",
                 checked = config.wearableRegionUnlock,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_WEARABLE_REGION_UNLOCK,
@@ -209,13 +209,6 @@ fun WearableUnlockSection(
                 },
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "以上开关修改后，点按上方「重启插件」即可立即生效。",
-            style = type.caption,
-            color = colors.inkTertiary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
     }
 }
 
@@ -267,7 +260,7 @@ fun HealthUnlockSection(
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "SHM 地区解锁 (ECG / 血压)",
-                summary = "解除非三星手机与地区限制，启用心电图与血压监测；重新打开 SHM 后生效",
+                summary = "解锁心电图与血压监测",
                 checked = config.shmRegionUnlock,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_SHM_REGION_UNLOCK,
@@ -279,7 +272,7 @@ fun HealthUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "SHM 22 岁年龄限制解除",
-                summary = "默认关闭；按需解除心电图与血压 22 岁年龄校验，重新打开 SHM 后生效",
+                summary = "解除 22 岁年龄门槛",
                 checked = config.unlockShmAgeGate,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_UNLOCK_SHM_AGE_GATE,
@@ -291,7 +284,7 @@ fun HealthUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "三星健康中国区解锁",
-                summary = "忽略国行三星账号地区限制并隐藏功能受限提示；重启三星健康后生效",
+                summary = "忽略国行账号受限提示",
                 checked = config.shealthRegionUnlock,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_SHEALTH_REGION_UNLOCK,
@@ -303,7 +296,7 @@ fun HealthUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "三星健康进阶解锁",
-                summary = "开放 FlavorUtil、睡眠指导+、心脏健康与 Health Connect 进阶能力；重启三星健康后生效",
+                summary = "睡眠指导+ · Health Connect",
                 checked = config.unlockSHealthAdvanced,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_UNLOCK_SHEALTH_ADVANCED,
@@ -324,21 +317,21 @@ fun HealthUnlockSection(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = MiuixIcons.Info,
                             contentDescription = null,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(15.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = colors.inkTertiary,
                         )
                         Text(
-                            text = "ECG 与血压结果仅供健康参考，在未获地区监管批准时使用存在合规与准确性风险，不可替代专业医疗诊断。",
+                            text = "心电图与血压仅供参考，不可替代专业医疗诊断",
                             style = type.caption,
                             color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -358,7 +351,6 @@ fun SpayUnlockSection(
     onInspectCompatPackage: (String) -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
     val config = state.config
     val rootOk = state.isRootGranted
     val canRoot = state.canRunRoot
@@ -397,7 +389,7 @@ fun SpayUnlockSection(
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "去除智能卡更新检测",
-                summary = "跳过启动与开通时的强制版本检测，避免旧版卡在网络错误",
+                summary = "跳过启动强制版本检测",
                 checked = config.spayUpdateCheckDisabled,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED,
@@ -409,7 +401,7 @@ fun SpayUnlockSection(
             CardDivider()
             CompatAwareSwitchPreference(
                 title = "修复账号登录与令牌刷新",
-                summary = "修复非三星手机国行认证域名缺失，以及已缓存账号时无回调导致的转圈问题",
+                summary = "修复国行登录与令牌刷新",
                 checked = config.spaySkipAccountCheck,
                 hookCompat = state.hookCompat,
                 configSwitchKey = SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK,
@@ -421,11 +413,8 @@ fun SpayUnlockSection(
             CardDivider()
             BridgeActionRow(
                 title = "5.x 数据库一键修复 (Root)",
-                summary = if (rootOk) {
-                    "补建缺失的 inbox_message 表，修复 8.x 降级或覆盖 5.x 闪退，保留现有卡片与账号"
-                } else {
-                    "需要 Root 权限以初始化三星智能卡 spay.db"
-                },
+                summary = if (rootOk) "补建缺失表修复闪退" else "需要 Root 权限",
+                summaryMaxLines = 1,
                 enabled = canRoot,
                 leadingIcon = WearBridgeIcons.HookShieldScan,
                 leadingIconTint = if (rootOk) colors.primary else colors.inkTertiary,
@@ -433,13 +422,6 @@ fun SpayUnlockSection(
                 onClick = { showRepairConfirm = true },
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "功能解锁开关会在三星智能卡下次启动时生效。",
-            style = type.caption,
-            color = colors.inkTertiary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
     }
 
     ConfirmDialog(

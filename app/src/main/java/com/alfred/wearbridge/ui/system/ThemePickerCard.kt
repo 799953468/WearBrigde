@@ -49,23 +49,8 @@ fun ThemePickerCard(
     onSelect: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = WearBridgeTheme.colors
-    val type = WearBridgeTheme.typography
-
     Column(modifier = modifier) {
-        SectionHeader(
-            title = "外观与主题",
-            trailing = {
-                Text(
-                    text = "即时生效",
-                    style = type.caption,
-                    color = colors.inkTertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-        )
+        SectionHeader(title = "外观与主题")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard(contentPadding = PaddingValues(14.dp)) {
             Row(

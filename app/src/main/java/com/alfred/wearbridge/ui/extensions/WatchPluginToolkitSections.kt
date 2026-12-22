@@ -128,7 +128,7 @@ fun WatchPluginToolkitSections(
         // =====================================================================
         CollapsibleSectionCard(
             title = "1. 健康监测与实验室解锁",
-            subtitle = "SHM 呼吸暂停 / IHRN / BP·ECG / 28天续期 · SHealth 实验室",
+            subtitle = "SHM 全家桶 · 健康实验室",
             icon = WearBridgeIcons.HeartPulse,
             iconTint = colors.success,
             iconContainer = colors.successContainer,
@@ -136,7 +136,6 @@ fun WatchPluginToolkitSections(
         ) {
             ToolkitSubBlock(
                 title = "三星健康监测器 (SHM)",
-                subtitle = "调用手表 SHM 密钥改写配置，重启后依然生效",
             ) {
                 ActionChip(
                     text = "解锁睡眠呼吸暂停",
@@ -234,7 +233,7 @@ fun WatchPluginToolkitSections(
 
             ToolkitSubBlock(
                 title = "手表端三星健康实验室",
-                subtitle = "抗氧化指数、血管负荷、睡眠肤温与经期肤温预测",
+                subtitle = "抗氧化 · 血管负荷 · 睡眠肤温",
             ) {
                 ActionChip(
                     text = "检查配置",
@@ -284,7 +283,7 @@ fun WatchPluginToolkitSections(
         // =====================================================================
         CollapsibleSectionCard(
             title = "2. 系统保护与应用管理",
-            subtitle = "OTA 冻结/恢复 · 隐藏应用 · Data Layer 静默装 APK 与精简",
+            subtitle = "OTA 保护 · 隐藏应用 · 静默装包",
             icon = WearBridgeIcons.PackageInstall,
             iconTint = colors.primary,
             iconContainer = colors.primaryContainer,
@@ -292,7 +291,6 @@ fun WatchPluginToolkitSections(
         ) {
             ToolkitSubBlock(
                 title = "OTA 更新保护",
-                subtitle = "冻结系统更新组件，防止补丁封堵手表提权能力",
             ) {
                 ActionChip(
                     text = "检查状态",
@@ -326,7 +324,6 @@ fun WatchPluginToolkitSections(
 
             ToolkitSubBlock(
                 title = "原生隐藏应用解锁",
-                subtitle = "启用被系统禁用的相机控制器、人像表盘与三星生活助手",
             ) {
                 ActionChip(
                     text = "检查状态",
@@ -378,8 +375,8 @@ fun WatchPluginToolkitSections(
             CardDivider()
 
             ToolkitSubBlock(
-                title = "Data Layer 免点击静默安装 APK 与应用精简",
-                subtitle = "经 Data Layer 流式传输并支持覆盖降级静默安装（与上方三星插件通道独立）",
+                title = "Data Layer 静默安装与精简",
+                subtitle = "支持覆盖降级（独立于三星插件）",
             ) {
                 ActionChip(
                     text = if (plugin.silentApkUploading) {
@@ -433,7 +430,7 @@ fun WatchPluginToolkitSections(
         // =====================================================================
         CollapsibleSectionCard(
             title = "3. 省电与后台压制",
-            subtitle = "耗电体检 · 无痛/深度 Doze · 第三方压制 · L1/Bixby/L2/SMT",
+            subtitle = "耗电体检 · Doze · 后台压制",
             icon = WearBridgeIcons.BatteryBolt,
             iconTint = colors.warning,
             iconContainer = colors.warningContainer,
@@ -441,7 +438,7 @@ fun WatchPluginToolkitSections(
         ) {
             ToolkitSubBlock(
                 title = "耗电体检与一键省电",
-                subtitle = "检测内存/唤醒大户，调优 Doze 与进程冻结器；所有健康与传感器监测组件自动豁免",
+                subtitle = "健康与传感器组件自动豁免",
             ) {
                 ActionChip(
                     text = "耗电体检",
@@ -520,7 +517,6 @@ fun WatchPluginToolkitSections(
 
             ToolkitSubBlock(
                 title = "后台压制与分级精简",
-                subtitle = "通过 Standby Bucket + AppOps 限制后台与 WakeLock，含体征传感器权限应用自动保护",
             ) {
                 ActionChip(
                     text = "压制第三方后台",
@@ -616,8 +612,8 @@ fun WatchPluginToolkitSections(
         // Accordion 4: 模式直控、参数调优与 CSC 伪装 (Modes + Tweaks + Diag + CSC)
         // =====================================================================
         CollapsibleSectionCard(
-            title = "4. 模式直控、参数调优与 CSC 伪装",
-            subtitle = "双态模式开关 · 动画/息屏/DPI/手势 · Logcat 与 CSC 伪装",
+            title = "4. 模式直控与系统调优",
+            subtitle = "模式开关 · 参数 · 诊断 · CSC",
             icon = WearBridgeIcons.WatchTerminal,
             iconTint = colors.teal,
             iconContainer = colors.tealContainer,
@@ -626,7 +622,6 @@ fun WatchPluginToolkitSections(
             // Sub-block A: Watch Mode Direct Control with compact dual-state rows
             ToolkitStructuredBlock(
                 title = "手表模式直控",
-                subtitle = "直接读写手表系统模式，不依赖三星手机插件协议",
                 headerAction = {
                     ActionChip(
                         text = "读取模式",
@@ -702,7 +697,6 @@ fun WatchPluginToolkitSections(
             // Sub-block B: System Tweaks with segmented presets + dual-state rows + custom dialogs
             ToolkitStructuredBlock(
                 title = "系统参数调优",
-                subtitle = "动画倍率、息屏超时、无线 ADB、离腕静音、DPI 与助手手势",
                 headerAction = {
                     ActionChip(
                         text = "读取参数",
@@ -766,7 +760,6 @@ fun WatchPluginToolkitSections(
             // Sub-block C: Diagnostics & Permission Grant
             ToolkitSubBlock(
                 title = "免电脑诊断与权限工具",
-                subtitle = "抓取手表系统快照/Logcat，或直接授予应用敏感权限与通知监听",
             ) {
                 ActionChip(
                     text = "系统快照",
@@ -804,7 +797,7 @@ fun WatchPluginToolkitSections(
             // Sub-block D: Runtime CSC Spoof (Experimental)
             ToolkitSubBlock(
                 title = "运行时 CSC 地区伪装（实验性）",
-                subtitle = "仅修改内存属性区，不改 EFS / 不触 Knox，重启手表自动复原",
+                subtitle = "仅改内存，重启手表自动复原",
             ) {
                 ActionChip(
                     text = "查看当前 CSC",
@@ -943,7 +936,7 @@ fun WatchPluginToolkitSections(
 @Composable
 private fun ToolkitSubBlock(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
@@ -959,12 +952,19 @@ private fun ToolkitSubBlock(
                 text = title,
                 style = type.tileTitle,
                 color = colors.inkPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = subtitle,
-                style = type.caption,
-                color = colors.inkSecondary,
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = type.caption,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
@@ -979,7 +979,7 @@ private fun ToolkitSubBlock(
 @Composable
 private fun ToolkitStructuredBlock(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -1008,11 +1008,15 @@ private fun ToolkitStructuredBlock(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = subtitle,
-                    style = type.caption,
-                    color = colors.inkSecondary,
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = type.caption,
+                        color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (headerAction != null) {
                 headerAction()

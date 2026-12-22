@@ -68,7 +68,7 @@ fun PhoneToWatchCard(
         SurfaceCard {
             CompatAwareSwitchPreference(
                 title = "手机勿扰同步到手表",
-                summary = "手机开关勿扰时，手表自动跟随（并启用手表端「同步勿扰」）",
+                summary = "首次开启需重启手表插件",
                 checked = config.phoneDndToWatch,
                 hookCompat = hookCompat,
                 configSwitchKey = SyncConfig.KEY_PHONE_DND_TO_WATCH,
@@ -80,11 +80,7 @@ fun PhoneToWatchCard(
             CardDivider()
             ChoiceChipsRow(
                 title = "回写回声过滤时长",
-                summary = if (config.suppressWindowMs <= 0L) {
-                    "不忽略回写，可能把本模块引起的手机勿扰变化再次推回手表"
-                } else {
-                    "本模块切换手机勿扰后，在该窗口期内忽略反向推回，防止回声循环"
-                },
+                summary = null,
                 options = SuppressWindowOptions,
                 selected = config.suppressWindowMs,
                 enabled = config.phoneDndToWatch,
@@ -95,9 +91,9 @@ fun PhoneToWatchCard(
             )
             InlineCallout(
                 text = if (rootGranted) {
-                    "反向同步首次开启需重启手表插件以注册监听"
+                    "首次开启反向同步需重启手表插件"
                 } else {
-                    "重启手表插件需要 Root 权限，或手动强行停止插件后打开 Galaxy Wearable"
+                    "需 Root 重启插件，或手动强行停止后重开 Wearable"
                 },
                 tone = CalloutTone.WARNING,
                 icon = MiuixIcons.Refresh,

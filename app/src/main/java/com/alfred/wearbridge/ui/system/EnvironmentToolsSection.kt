@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
@@ -38,7 +37,7 @@ fun EnvironmentToolsSection(
     val report = state.environment.report
     val rootOk = state.isRootGranted
     val canRoot = state.canRunRoot
-    val rootHint = if (rootOk) null else "需要 Root 权限"
+    val rootHint = if (rootOk) null else "需要 Root"
     val dndReady = report.dndOk
 
     val compatFaultCount = state.hookCompat.totalRuntimeFailedUnits + state.hookCompat.totalAutoDisabledUnits
@@ -74,22 +73,22 @@ fun EnvironmentToolsSection(
 
     val headerSubtitle = buildString {
         if (!state.isChecked) {
-            append("正在检测系统权限、手表插件与 LSPosed 模块状态…")
+            append("")
         } else if (compatFaultCount > 0 || unscopedCount > 0) {
             val parts = ArrayList<String>(2)
             if (compatFaultCount > 0) {
-                parts.add("$compatFaultCount 项 Hook 兼容异常")
+                parts.add("$compatFaultCount 项 Hook 异常")
             }
             if (unscopedCount > 0) {
-                parts.add("$unscopedCount 项扩展作用域待勾选")
+                parts.add("$unscopedCount 项作用域待勾选")
             }
             append(parts.joinToString(" · "))
         } else if (report.allOk) {
-            append("全部 ${report.totalCount} 项检查通过，全功能套件运行最佳")
+            append("")
         } else if (report.requiredOk) {
-            append("核心功能已就绪，仍有 ${report.totalCount - report.readyCount} 项推荐优化")
+            append("还有 ${report.totalCount - report.readyCount} 项推荐优化")
         } else {
-            append("有必需权限或模块未就绪，请进入权限向导排查")
+            append("有必需项未就绪")
         }
     }
 
@@ -146,34 +145,36 @@ fun EnvironmentToolsSection(
         Column {
             SectionHeader(
                 title = "手表与框架工具",
-                subtitle = report.pluginVersion?.let { "当前手表插件版本 $it" }
-                    ?: "未检测到 Galaxy Wearable 手表插件",
+                subtitle = report.pluginVersion?.let { "插件 $it" },
             )
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 BridgeActionRow(
                     title = "检查手表固件更新",
-                    summary = rootHint ?: "直接唤起插件内置的手表固件检查页（需 Root）",
+                    summary = rootHint,
+                    summaryMaxLines = 1,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.OpenWatchFirmwareUpdate) },
                 )
                 CardDivider()
                 BridgeActionRow(
                     title = "重启手表插件",
-                    summary = rootHint ?: "停止插件并打开 Galaxy Wearable 重新拉起，让 Hook 重新加载（需 Root）",
+                    summary = rootHint,
+                    summaryMaxLines = 1,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.RestartPlugin) },
                 )
                 CardDivider()
                 BridgeActionRow(
                     title = "打开 Galaxy Wearable",
-                    summary = "查看手表连接状态或手动拉起手表插件",
+                    summary = null,
                     onClick = { onAction(AppUiAction.OpenWearable) },
                 )
                 CardDivider()
                 BridgeActionRow(
                     title = "打开 LSPosed 管理器",
-                    summary = rootHint ?: "查看模块激活状态、作用域与框架日志（需 Root）",
+                    summary = rootHint,
+                    summaryMaxLines = 1,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.OpenLsposedManager) },
                 )
@@ -195,18 +196,15 @@ fun EnvironmentToolsSection(
             SurfaceCard {
                 BridgeActionRow(
                     title = "授予勿扰权限\u00A0(Root)",
-                    summary = rootHint ?: if (report[CheckItem.DND_PLUGIN] == true && report[CheckItem.DND_APP] == true) {
-                        "本应用与手表插件均已授予（点按可重新授予）"
-                    } else {
-                        "同时给本应用与手表插件授予勿扰访问权限（需 Root）"
-                    },
+                    summary = rootHint,
+                    summaryMaxLines = 1,
                     enabled = canRoot,
                     onClick = { onAction(AppUiAction.GrantDndAccess) },
                 )
                 CardDivider()
                 BridgeActionRow(
                     title = "系统勿扰权限设置",
-                    summary = "无 Root 时可在此手动授予本应用勿扰访问权限",
+                    summary = null,
                     onClick = { onAction(AppUiAction.OpenDndSettings) },
                 )
             }

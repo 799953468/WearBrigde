@@ -172,9 +172,10 @@ private fun SystemHomeFlow(
         report.requiredOk -> colors.onPrimaryContainer
         else -> colors.onWarningContainer
     }
-    val envSummary = when {
-        compatFaults > 0 -> "检测到 $compatFaults 项 Hook 兼容异常"
-        else -> "11 包 Hook 扫描 · 固件 · LSPosed"
+    val envSummary = if (compatFaults > 0) {
+        "$compatFaults 项 Hook 异常"
+    } else {
+        null
     }
 
     val ka = state.keepAlive
@@ -201,20 +202,19 @@ private fun SystemHomeFlow(
         kaActive -> colors.onSuccessContainer
         else -> colors.inkSecondary
     }
-    val kaSummary = when {
-        !state.isRootGranted -> "需 Root 开启防杀与防冻结"
-        ka.frozenCount > 0 -> "检测到目标进程被冻结"
-        else -> "OOM\u00A0-700 防杀 · 防冻结巡检"
+    val kaSummary = if (ka.frozenCount > 0) {
+        "${ka.frozenCount} 个进程已冻结"
+    } else {
+        null
     }
 
     val config = state.config
     val telemetry = state.watchTelemetry
     val telemetryLowBattery = telemetry.hasBatteryLevel && telemetry.batteryLevel <= 15 && !telemetry.isCharging
     val telemetrySummary = when {
-        telemetry.isDisconnected -> "手表蓝牙已断开 · 点按查看遥测与提醒设置"
-        telemetry.hasBatteryLevel && telemetry.isCharging ->
-            "充电中 ${telemetry.batteryLevel}% · 焦点通知超级岛 · 融合设备中心"
-        else -> "焦点通知超级岛 · 蓝牙电量公告 · 融合设备中心"
+        telemetry.isDisconnected -> "蓝牙已断开"
+        telemetry.hasBatteryLevel && telemetry.isCharging -> "充电中 ${telemetry.batteryLevel}%"
+        else -> null
     }
     val telemetryBadgeText = when {
         telemetry.isDisconnected -> "已断开"
@@ -292,6 +292,7 @@ private fun SystemHomeFlow(
                     BridgeActionRow(
                         title = "手表电量与状态遥测",
                         summary = telemetrySummary,
+                        summaryMaxLines = 1,
                         leadingIcon = WearBridgeIcons.BatteryBolt,
                         leadingIconTint = telemetryIconTint,
                         leadingIconContainer = telemetryBadgeBg,
@@ -342,7 +343,7 @@ private fun SystemHomeFlow(
 @Composable
 private fun QuickConsoleCard(
     title: String,
-    summary: String,
+    summary: String?,
     statusText: String,
     icon: ImageVector,
     iconTint: Color,
@@ -395,14 +396,17 @@ private fun QuickConsoleCard(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = summary,
-            style = type.caption,
-            color = colors.inkSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (!summary.isNullOrBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = summary,
+                style = type.caption,
+                color = iconTint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
