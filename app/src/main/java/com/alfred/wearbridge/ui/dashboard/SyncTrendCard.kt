@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
@@ -73,20 +74,17 @@ fun SyncTrendCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column {
-                Text(
-                    text = "近 7 天联动统计",
-                    style = type.cardTitle,
-                    color = colors.inkPrimary,
-                )
-                Spacer(Modifier.height(5.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendMark(color = colors.primary, label = "手表到手机")
-                    LegendMark(color = colors.teal, label = "手机到手表")
-                }
-            }
+            Text(
+                text = "近 7 天联动统计",
+                modifier = Modifier.weight(1f),
+                style = type.cardTitle,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
 
             if (focused != null) {
                 StatusPill(
@@ -105,6 +103,17 @@ fun SyncTrendCard(
                     containerColor = colors.well,
                 )
             }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LegendMark(color = colors.primary, label = "手表到手机")
+            LegendMark(color = colors.teal, label = "手机到手表")
         }
 
         Spacer(Modifier.height(14.dp))
@@ -166,6 +175,9 @@ private fun LegendMark(
             text = label,
             style = WearBridgeTheme.typography.caption,
             color = WearBridgeTheme.colors.inkSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

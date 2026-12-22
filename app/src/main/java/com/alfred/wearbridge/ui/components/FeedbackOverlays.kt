@@ -93,6 +93,7 @@ fun BusyBanner(
                 style = WearBridgeTheme.typography.label,
                 color = colors.inkPrimary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -245,6 +246,8 @@ fun ReleaseNotesSheet(
                             text = update.publishedAt.take(10),
                             style = type.monoMeta,
                             color = colors.inkTertiary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -298,7 +301,7 @@ fun ReleaseNotesSheet(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = if (downloadState.downloadedBytes > 0L) {
@@ -306,8 +309,11 @@ fun ReleaseNotesSheet(
                                     } else {
                                         "正在连接下载服务器…"
                                     },
+                                    modifier = Modifier.weight(1f),
                                     style = type.label,
                                     color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val percent = downloadState.percent
                                 if (percent != null) {
@@ -315,6 +321,8 @@ fun ReleaseNotesSheet(
                                         text = "$percent%",
                                         style = type.monoMeta,
                                         color = accentColor,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 } else {
                                     InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
@@ -342,7 +350,7 @@ fun ReleaseNotesSheet(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 val downloadedText = UpdateDownloader.formatByteSize(downloadState.downloadedBytes)
                                 val sizeText = if (downloadState.totalBytes > 0L) {
@@ -352,14 +360,20 @@ fun ReleaseNotesSheet(
                                 }
                                 Text(
                                     text = sizeText,
+                                    modifier = Modifier.weight(1f),
                                     style = type.monoMeta,
                                     color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 if (downloadState.bytesPerSecond > 0L) {
                                     Text(
                                         text = "${UpdateDownloader.formatByteSize(downloadState.bytesPerSecond)}/s",
                                         style = type.monoMeta,
                                         color = colors.inkTertiary,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
@@ -567,6 +581,8 @@ fun ScopeInfoSheet(
                             text = "${entry.pkg}$versionSuffix",
                             style = type.monoMeta,
                             color = colors.inkTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (pkgCompat != null) {
                             Spacer(Modifier.height(4.dp))

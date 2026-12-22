@@ -150,7 +150,7 @@ fun HealthBridgeSection(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StatusPill(
                     text = modeBadge.label,
@@ -158,6 +158,7 @@ fun HealthBridgeSection(
                     containerColor = modeBadge.containerColor,
                     dotColor = modeBadge.dotColor,
                 )
+                Spacer(Modifier.weight(1f))
                 if (health.lastAutoSyncAt > 0L) {
                     val outcomeLabel = when (health.lastAutoSyncOk) {
                         true -> "成功"
@@ -169,6 +170,7 @@ fun HealthBridgeSection(
                         style = type.monoMeta,
                         color = if (health.lastAutoSyncOk == false) colors.danger else colors.inkTertiary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
@@ -177,6 +179,8 @@ fun HealthBridgeSection(
                         style = type.monoMeta,
                         color = colors.inkTertiary,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -186,7 +190,7 @@ fun HealthBridgeSection(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PipelineNode(
                     title = "三星健康",
@@ -206,12 +210,12 @@ fun HealthBridgeSection(
                 Icon(
                     imageVector = MiuixIcons.ChevronForward,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                     tint = colors.inkTertiary,
                 )
                 PipelineNode(
                     title = "同步队列",
-                    detail = if (health.totalQueueRecords > 0) "${health.totalQueueRecords} 条待入" else "空队列",
+                    detail = if (health.totalQueueRecords > 0) "${health.totalQueueRecords} 条" else "空队列",
                     active = health.totalQueueRecords > 0,
                     accentColor = colors.teal,
                     accentTextColor = colors.onTealContainer,
@@ -221,7 +225,7 @@ fun HealthBridgeSection(
                 Icon(
                     imageVector = MiuixIcons.ChevronForward,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                     tint = colors.inkTertiary,
                 )
                 PipelineNode(
@@ -351,6 +355,7 @@ fun HealthBridgeSection(
                                     style = type.label.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.inkPrimary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (groupRecords > 0) {
@@ -462,7 +467,7 @@ fun HealthBridgeSection(
 
             val diagBadgeText = when {
                 health.lastImportOk == false -> "导入异常"
-                health.hasDump -> "${health.tableCount} 表 / ${health.totalRows} 行"
+                health.hasDump -> "${health.tableCount}表 · ${health.totalRows}行"
                 else -> "暂无记录"
             }
             val diagBadgeFg = when {
@@ -517,6 +522,9 @@ fun HealthBridgeSection(
                                     text = "导出完成：${health.lastDumpAt}",
                                     style = type.monoMeta,
                                     color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val sizeSuffix = health.dumpSize?.let { "，占用 $it" }.orEmpty()
                                 Text(
@@ -631,6 +639,7 @@ private fun HealthCategoryMatrixPill(
             ),
             color = if (hasQueued) colors.onSuccessContainer else colors.inkSecondary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         if (hasQueued) {
@@ -646,6 +655,7 @@ private fun HealthCategoryMatrixPill(
                     style = type.micro.copy(fontWeight = FontWeight.Bold),
                     color = colors.onSuccess,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -689,6 +699,7 @@ private fun PipelineActionButton(
             style = type.label.copy(fontWeight = FontWeight.SemiBold),
             color = textColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -713,7 +724,7 @@ private fun PipelineNode(
         modifier = modifier
             .clip(WearBridgeTokens.WellShape)
             .background(if (highlighted) accentContainer else colors.well)
-            .padding(horizontal = 8.dp, vertical = 11.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -721,6 +732,7 @@ private fun PipelineNode(
             style = type.label.copy(fontWeight = FontWeight.SemiBold),
             color = if (highlighted) colors.inkPrimary else colors.inkSecondary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))
@@ -740,6 +752,7 @@ private fun PipelineNode(
                 style = type.micro,
                 color = if (highlighted) accentTextColor else colors.inkTertiary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }

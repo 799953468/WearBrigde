@@ -386,6 +386,7 @@ fun BridgeHeroCard(
                     style = type.micro,
                     color = colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -400,6 +401,7 @@ fun BridgeHeroCard(
                         style = type.heroTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     FlowRow(
@@ -418,6 +420,7 @@ fun BridgeHeroCard(
                             style = type.monoMeta,
                             color = colors.inkTertiary,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -515,6 +518,7 @@ fun BridgeHeroCard(
                     style = type.label.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onDangerContainer,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
@@ -544,13 +548,16 @@ fun BridgeHeroCard(
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1.05f)) {
                 Text(
                     text = "今日联动",
                     style = type.micro,
                     color = colors.inkTertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -558,12 +565,15 @@ fun BridgeHeroCard(
                     style = type.metricCompact,
                     color = colors.inkPrimary,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "表→机 ${status.w2pCount} / 机→表 ${status.p2wCount}",
                     style = type.micro,
                     color = colors.inkSecondary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -573,6 +583,9 @@ fun BridgeHeroCard(
                     text = "进程守护",
                     style = type.micro,
                     color = colors.inkTertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -580,6 +593,7 @@ fun BridgeHeroCard(
                     style = type.metricCompact,
                     color = guardColor,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -591,6 +605,7 @@ fun BridgeHeroCard(
                         colors.inkSecondary
                     },
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -627,6 +642,7 @@ private fun TelemetryWellTile(
             style = type.micro,
             color = colors.inkTertiary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
@@ -634,6 +650,7 @@ private fun TelemetryWellTile(
             style = type.label.copy(fontWeight = FontWeight.SemiBold),
             color = valueColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }

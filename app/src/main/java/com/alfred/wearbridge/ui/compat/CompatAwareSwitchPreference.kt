@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.data.compat.FeatureCompatUiSummary
@@ -117,9 +118,10 @@ fun CompatAwareSwitchPreference(
                 )
                 .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             FlowRow(
+                modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -155,6 +157,9 @@ fun CompatAwareSwitchPreference(
                     text = if (isRuntimeFailed) "查看详情 / 重置" else "查看详情",
                     style = type.chip,
                     color = if (isRuntimeFailed || isIncompatible) colors.danger else colors.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

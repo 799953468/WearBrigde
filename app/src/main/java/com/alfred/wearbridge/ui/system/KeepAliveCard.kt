@@ -114,7 +114,7 @@ fun KeepAliveCard(
                     modifier = Modifier.weight(1f),
                 )
                 GuardianKpiTile(
-                    label = "OOM 防杀",
+                    label = "OOM\u00A0防杀",
                     value = if (rootOk && ka.totalCount > 0) "${ka.oomProtectedCount}/${ka.totalCount}" else "--",
                     valueColor = when {
                         !rootOk || ka.totalCount == 0 -> colors.inkTertiary
@@ -178,6 +178,8 @@ fun KeepAliveCard(
                             style = type.monoMeta,
                             color = colors.inkTertiary,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -250,6 +252,7 @@ fun KeepAliveCard(
                             style = type.monoMeta,
                             color = statusTint,
                             maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
                             text = ka.lastRunSummary?.takeIf { it.isNotBlank() }
@@ -433,6 +436,8 @@ private fun GuardianKpiTile(
                 style = type.metricValue,
                 color = valueColor,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             Text(
@@ -440,6 +445,7 @@ private fun GuardianKpiTile(
                 style = type.caption,
                 color = colors.inkSecondary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -500,6 +506,7 @@ private fun TargetStatusRow(
                         style = type.tileTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     MicroBadge(
@@ -522,6 +529,7 @@ private fun TargetStatusRow(
                     style = type.monoMeta,
                     color = colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

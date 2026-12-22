@@ -1,14 +1,24 @@
 package com.alfred.wearbridge.ui.sync
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -22,8 +32,7 @@ import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 
@@ -112,18 +121,19 @@ fun AlarmSyncCard(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
+                SyncActionButton(
                     text = "立即全量同步闹钟",
-                    onClick = { onAction(AppUiAction.SyncAlarmsNow) },
+                    primary = true,
                     enabled = config.alarmSync,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = { onAction(AppUiAction.SyncAlarmsNow) },
                     modifier = Modifier.weight(1.35f),
                 )
                 if (rootGranted) {
-                    TextButton(
+                    SyncActionButton(
                         text = "重启插件",
-                        onClick = { onAction(AppUiAction.RestartPlugin) },
+                        primary = false,
                         enabled = canRunRoot,
+                        onClick = { onAction(AppUiAction.RestartPlugin) },
                         modifier = Modifier.weight(0.85f),
                     )
                 }
@@ -137,5 +147,58 @@ fun AlarmSyncCard(
                 icon = MiuixIcons.Info,
             )
         }
+    }
+}
+
+/** Full-width single-line tactile button that never wraps labels on 360dp screens. */
+@Composable
+internal fun SyncActionButton(
+    text: String,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val bgColor = if (primary) {
+        colors.primarySolid
+    } else {
+        colors.well
+    }
+    val contentColor = if (primary) {
+        colors.onPrimary
+    } else {
+        colors.inkPrimary
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = WearBridgeTokens.MinTouchTarget)
+            .alpha(
+                if (enabled) {
+                    1f
+                } else {
+                    0.42f
+                },
+            )
+            .clip(WearBridgeTokens.ChipShape)
+            .background(bgColor)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = type.label.copy(fontWeight = FontWeight.SemiBold),
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

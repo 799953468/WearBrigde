@@ -127,6 +127,7 @@ fun WatchApkInstallCard(
                         style = type.rowTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -186,6 +187,7 @@ fun WatchApkInstallCard(
                         style = type.rowTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -194,6 +196,7 @@ fun WatchApkInstallCard(
                         style = type.monoMeta,
                         color = colors.inkSecondary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (versionSummary.isNotBlank()) {
@@ -203,6 +206,7 @@ fun WatchApkInstallCard(
                             style = type.caption,
                             color = colors.inkTertiary,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -233,6 +237,7 @@ fun WatchApkInstallCard(
                             style = type.monoMeta,
                             color = statusTint,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     Text(

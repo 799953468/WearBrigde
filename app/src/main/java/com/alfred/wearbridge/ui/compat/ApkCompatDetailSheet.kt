@@ -98,6 +98,9 @@ fun ApkCompatDetailSheet(
                     text = pkg.packageName,
                     style = type.monoMeta,
                     color = colors.inkTertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 FlowRow(
@@ -219,6 +222,9 @@ fun ApkCompatDetailSheet(
                     text = "Hook 单元详情（${pkg.units.size}）",
                     style = type.sectionHeader,
                     color = colors.inkSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (pkg.units.isEmpty()) {
                     Text(
@@ -255,6 +261,9 @@ fun ApkCompatDetailSheet(
                         text = "最近运行期异常（${pkg.recentFaults.size}）",
                         style = type.sectionHeader,
                         color = colors.danger,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Column(
                         modifier = Modifier
@@ -280,7 +289,7 @@ fun ApkCompatDetailSheet(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -288,6 +297,7 @@ fun ApkCompatDetailSheet(
                                         style = type.monoMeta,
                                         color = colors.onDangerContainer,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -315,6 +325,9 @@ fun ApkCompatDetailSheet(
                                     text = "${formatCompatTime(fault.timestampMs)} · proc=${fault.processName}",
                                     style = type.monoMeta,
                                     color = colors.inkTertiary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -382,6 +395,7 @@ private fun UnitCompatFlatCard(
                     style = type.rowTitle,
                     color = colors.inkPrimary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!unit.summaryReason.isNullOrBlank()) {
@@ -490,7 +504,7 @@ private fun UnitCompatFlatCard(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -499,6 +513,7 @@ private fun UnitCompatFlatCard(
                                     color = colors.inkPrimary,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -506,6 +521,8 @@ private fun UnitCompatFlatCard(
                                     style = type.monoMeta,
                                     color = pointColor,
                                     maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (!memberSummary.isNullOrBlank()) {

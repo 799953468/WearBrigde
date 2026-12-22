@@ -312,6 +312,8 @@ fun WatchBatteryGauge(
                     ),
                     color = if (level != null) colors.inkPrimary else colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
                 )
                 if (showBolt) {
                     Spacer(Modifier.height(1.dp))
@@ -331,6 +333,7 @@ fun WatchBatteryGauge(
                 ),
                 color = if (level != null) animatedAccent else colors.inkTertiary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.data.telemetry.EventRecord
@@ -87,12 +89,16 @@ fun EventTimelineCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = "联动事件日志",
+                modifier = Modifier.weight(1f),
                 style = type.cardTitle,
                 color = colors.inkPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             if (events.isNotEmpty()) {
                 ActionChip(
@@ -173,6 +179,8 @@ fun EventTimelineCard(
                             ),
                             color = textColor,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -246,6 +254,9 @@ fun EventTimelineCard(
                         text = "查看全部 ${filtered.size} 条记录",
                         style = type.label.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -319,10 +330,12 @@ private fun EventRow(record: EventRecord) {
         Text(
             text = formatEventTime(record.time),
             modifier = Modifier
-                .width(68.dp)
+                .widthIn(min = 66.dp)
                 .padding(top = 1.dp),
             style = type.monoMeta,
             color = colors.inkTertiary,
+            maxLines = 1,
+            softWrap = false,
         )
         Spacer(Modifier.width(8.dp))
         Text(

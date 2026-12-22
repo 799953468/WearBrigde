@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -179,6 +180,7 @@ fun DashboardScreen(
                                     style = type.tileTitle,
                                     color = colors.inkPrimary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (isBetaUpdate) {
@@ -229,9 +231,10 @@ fun DashboardScreen(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         when (downloadState) {
                             is UpdateDownloadState.Downloading -> {
@@ -329,6 +332,9 @@ fun DashboardScreen(
                             text = "全部模块就绪",
                             style = type.caption,
                             color = colors.inkTertiary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 } else {
@@ -576,7 +582,7 @@ fun DashboardScreen(
                 CapabilityTile(
                     title = "生态与工具",
                     value = unlockValue,
-                    detail = "9 项解锁 · 伴侣 · DirtyFrag",
+                    detail = "解锁 · 伴侣 · DirtyFrag",
                     icon = MiuixIcons.Unlock,
                     accentColor = colors.primary,
                     accentContainer = colors.primaryContainer,
@@ -669,7 +675,7 @@ fun DashboardScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconBadge(
                         icon = WearBridgeIcons.ProcessGuard,
@@ -684,6 +690,7 @@ fun DashboardScreen(
                             style = type.tileTitle,
                             color = colors.inkPrimary,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(2.dp))
@@ -696,6 +703,7 @@ fun DashboardScreen(
                                 colors.inkSecondary
                             },
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

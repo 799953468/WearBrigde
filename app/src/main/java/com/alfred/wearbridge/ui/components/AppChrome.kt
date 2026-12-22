@@ -1,40 +1,48 @@
 package com.alfred.wearbridge.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
@@ -52,8 +60,11 @@ data class NavDestination(
 )
 
 /**
- * Native Miuix 0.9.4 HyperOS bottom navigation bar supporting 4 root tabs with
- * outline/filled icon switching and high-contrast alert badge dot.
+ * HyperOS bottom navigation bar supporting 4 root tabs with outline/filled icon switching
+ * and high-contrast alert badge dot.
+ *
+ * Avoids Miuix v0.9.4 `NavigationBarItem`'s `isPressed` alpha dimming (0.5x selected / 0.4x unselected)
+ * so switching tabs never dims the newly selected tab or washes out inactive labels.
  */
 @Composable
 fun WearBridgeBottomBar(
@@ -63,41 +74,85 @@ fun WearBridgeBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = WearBridgeTheme.colors
-    val itemColors = NavigationBarDefaults.navigationBarItemColors(
-        unselectedContentColor = colors.inkTertiary,
-        selectedContentColor = colors.primary,
-    )
+    val type = WearBridgeTheme.typography
 
-    NavigationBar(
-        modifier = modifier,
-        color = colors.card,
-        showDivider = true,
-        defaultWindowInsetsPadding = true,
-        mode = NavigationBarDisplayMode.IconAndText,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.card)
+            .navigationBarsPadding(),
     ) {
-        destinations.forEachIndexed { index, dest ->
-            val selected = index == selectedIndex
-            val badgeSlot: (@Composable () -> Unit)? = if (dest.showBadge) {
-                {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(colors.danger),
+        HorizontalDivider(
+            thickness = WearBridgeTokens.DividerThickness,
+            color = colors.divider,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            destinations.forEachIndexed { index, dest ->
+                val selected = index == selectedIndex
+                val contentTint = if (selected) {
+                    colors.primary
+                } else {
+                    colors.inkTertiary
+                }
+                val interactionSource = remember(index) { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .selectable(
+                            selected = selected,
+                            onClick = {
+                                if (!selected) {
+                                    onSelect(index)
+                                }
+                            },
+                            role = Role.Tab,
+                            interactionSource = interactionSource,
+                            indication = null,
+                        )
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = contentTint,
+                        )
+                        if (dest.showBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 3.dp, y = (-2).dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.danger),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = dest.label,
+                        style = type.micro.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = contentTint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            } else {
-                null
             }
-
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(index) },
-                icon = if (selected) dest.selectedIcon else dest.icon,
-                label = dest.label,
-                colors = itemColors,
-                badge = badgeSlot,
-            )
         }
     }
 }
@@ -119,8 +174,11 @@ fun InstrumentBottomDock(
 }
 
 /**
- * HyperOS segmented pill control (outer 13dp tonal track, 3dp inset, 10dp elevated white/card thumb).
- * Designed for flat segmented workbenches in Tab 2 (`联动`) and Tab 3 (`生态`).
+ * HyperOS segmented pill control with a single solid sliding thumb pill (outer 13dp tonal track,
+ * 3dp inset, 10dp elevated card thumb, >= 48dp accessible touch height).
+ *
+ * Uses explicit `indication = null` and a sliding solid thumb so neither the clicked segment
+ * nor the previously active segment ever flashes gray during tab switching.
  */
 @Composable
 fun SegmentedTabBar(
@@ -129,53 +187,81 @@ fun SegmentedTabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (tabs.isEmpty()) {
+        return
+    }
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
+    val safeIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
+    val itemGap = 3.dp
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .height(WearBridgeTokens.MinTouchTarget)
             .clip(WearBridgeTokens.SegmentOuterShape)
             .background(colors.well)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = if (selected) colors.card else Color.Transparent,
-                animationSpec = WearBridgeTokens.crispSpring(),
-                label = "seg_tab_bg",
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (selected) colors.inkPrimary else colors.inkSecondary,
-                animationSpec = WearBridgeTokens.crispSpring(),
-                label = "seg_tab_text",
-            )
+        val totalGap = itemGap * (tabs.size - 1)
+        val tabWidth = ((maxWidth - totalGap) / tabs.size).coerceAtLeast(0.dp)
+        val thumbOffset by animateDpAsState(
+            targetValue = (tabWidth + itemGap) * safeIndex,
+            animationSpec = WearBridgeTokens.crispSpring(),
+            label = "seg_thumb_offset",
+        )
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 42.dp)
-                    .clip(WearBridgeTokens.SegmentInnerShape)
-                    .background(bg)
-                    .clickable(
-                        role = Role.Tab,
-                        onClick = { onSelect(index) },
+        // Single solid elevated thumb gliding smoothly between segments
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(thumbOffset.roundToPx(), 0) }
+                .width(tabWidth)
+                .fillMaxHeight()
+                .clip(WearBridgeTokens.SegmentInnerShape)
+                .background(colors.card),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(itemGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { index, label ->
+                val selected = index == safeIndex
+                val interactionSource = remember(index) { MutableInteractionSource() }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(WearBridgeTokens.SegmentInnerShape)
+                        .selectable(
+                            selected = selected,
+                            onClick = {
+                                if (!selected) {
+                                    onSelect(index)
+                                }
+                            },
+                            role = Role.Tab,
+                            interactionSource = interactionSource,
+                            indication = null,
+                        )
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = type.label.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (selected) colors.inkPrimary else colors.inkSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = type.label.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                }
             }
         }
     }

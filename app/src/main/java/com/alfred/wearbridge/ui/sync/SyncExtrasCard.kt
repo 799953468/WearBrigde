@@ -22,8 +22,6 @@ import com.alfred.wearbridge.ui.components.SurfaceCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 
@@ -85,14 +83,17 @@ fun SyncExtrasCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    TextButton(
+                    SyncActionButton(
                         text = "模拟进入睡眠",
+                        primary = true,
+                        enabled = true,
                         onClick = { onAction(AppUiAction.SimulateWatchSleep(true)) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
-                    TextButton(
+                    SyncActionButton(
                         text = "模拟退出睡眠",
+                        primary = false,
+                        enabled = true,
                         onClick = { onAction(AppUiAction.SimulateWatchSleep(false)) },
                         modifier = Modifier.weight(1f),
                     )

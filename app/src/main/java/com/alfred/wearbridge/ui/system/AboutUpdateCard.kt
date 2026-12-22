@@ -2,11 +2,13 @@ package com.alfred.wearbridge.ui.system
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,18 +16,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
+import com.alfred.wearbridge.R
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.update.UpdateChannel
 import com.alfred.wearbridge.data.update.UpdateDownloadState
@@ -38,7 +46,6 @@ import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.components.WatchMoonEmblem
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -46,7 +53,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * Inlined About & Update card on System Home:
- * - WearBridge emblem, API status pill, build version, and inline Stable/Beta channel toggle
+ * - WearBridge launcher app icon, API status pill, build version, and inline Stable/Beta channel toggle
  * - In-app update check / live download progress / ReleaseNotesSheet trigger
  * - LSPosed 11-package scope reference sheet trigger
  * - Open-source GitHub repository link
@@ -69,80 +76,101 @@ fun AboutUpdateCard(
         SectionHeader(title = "关于与更新")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                WatchMoonEmblem(size = 46.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "WearBridge",
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = type.rowTitle,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        StatusPill(
-                            text = if (state.isModuleActive) {
-                                "API ${state.environment.report.moduleApi}"
-                            } else if (state.isChecked) {
-                                "未激活"
-                            } else {
-                                "检查中"
-                            },
-                            contentColor = if (state.isModuleActive) {
-                                colors.onSuccessContainer
-                            } else if (state.isChecked) {
-                                colors.onDangerContainer
-                            } else {
-                                colors.inkSecondary
-                            },
-                            containerColor = if (state.isModuleActive) {
-                                colors.successContainer
-                            } else if (state.isChecked) {
-                                colors.dangerContainer
-                            } else {
-                                colors.well
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = type.monoMeta,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (isCurrentPrerelease) {
-                            MicroBadge(
-                                text = "测试版",
-                                contentColor = colors.onWarningContainer,
-                                containerColor = colors.warningContainer,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    WearBridgeAppIcon(size = 46.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "WearBridge",
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = type.rowTitle,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            StatusPill(
+                                text = if (state.isModuleActive) {
+                                    "API\u00A0${state.environment.report.moduleApi}"
+                                } else if (state.isChecked) {
+                                    "未激活"
+                                } else {
+                                    "检查中"
+                                },
+                                contentColor = if (state.isModuleActive) {
+                                    colors.onSuccessContainer
+                                } else if (state.isChecked) {
+                                    colors.onDangerContainer
+                                } else {
+                                    colors.inkSecondary
+                                },
+                                containerColor = if (state.isModuleActive) {
+                                    colors.successContainer
+                                } else if (state.isChecked) {
+                                    colors.dangerContainer
+                                } else {
+                                    colors.well
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                style = type.monoMeta,
+                                color = colors.inkTertiary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isCurrentPrerelease) {
+                                MicroBadge(
+                                    text = "测试版",
+                                    contentColor = colors.onWarningContainer,
+                                    containerColor = colors.warningContainer,
+                                )
+                            }
                         }
                     }
                 }
 
-                InlineChannelToggle(
-                    selected = update.channel,
-                    onSelect = { channel ->
-                        onAction(AppUiAction.SetUpdateChannel(channel))
-                    },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "更新通道",
+                        style = type.label,
+                        color = colors.inkSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    InlineChannelToggle(
+                        selected = update.channel,
+                        onSelect = { channel ->
+                            onAction(AppUiAction.SetUpdateChannel(channel))
+                        },
+                    )
+                }
             }
 
             CardDivider()
@@ -217,15 +245,12 @@ fun AboutUpdateCard(
                                 }
 
                                 UpdateDownloadState.Idle -> {
-                                    if (isBetaUpdate) {
-                                        MicroBadge(
-                                            text = "测试版",
-                                            contentColor = colors.onWarningContainer,
-                                            containerColor = colors.warningContainer,
-                                        )
-                                    }
                                     StatusPill(
-                                        text = "${update.available.tag} 新版",
+                                        text = if (isBetaUpdate) {
+                                            "测试新版"
+                                        } else {
+                                            "有新版本"
+                                        },
                                         contentColor = if (isBetaUpdate) {
                                             colors.onWarningContainer
                                         } else {
@@ -353,8 +378,44 @@ private fun InlineChannelToggle(
                     ),
                     color = fg,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
+
+/**
+ * Renders WearBridge's adaptive launcher icon by layering the standard vector
+ * [R.drawable.ic_launcher_background] and [R.drawable.ic_launcher_foreground] resources
+ * at the exact Android Adaptive Icon 108/72 (1.5x) safe-zone framing inside a rounded container.
+ */
+@Composable
+private fun WearBridgeAppIcon(
+    size: Dp = 46.dp,
+    modifier: Modifier = Modifier,
+) {
+    val iconShape = RoundedCornerShape(12.dp)
+    val adaptiveLayerSize = size * 1.5f
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(iconShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_launcher_background),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.requiredSize(adaptiveLayerSize),
+        )
+        Image(
+            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.requiredSize(adaptiveLayerSize),
+        )
     }
 }

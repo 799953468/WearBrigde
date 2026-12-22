@@ -194,18 +194,7 @@ fun WatchPluginCard(
                             containerColor = badgeBg,
                             dotColor = badgeDot,
                         )
-                        if (deviceMeta.isNotBlank()) {
-                            Text(
-                                text = deviceMeta,
-                                modifier = Modifier.weight(1f),
-                                style = type.monoMeta,
-                                color = colors.inkTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
+                        Spacer(Modifier.weight(1f))
 
                         if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
                             InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
@@ -231,6 +220,17 @@ fun WatchPluginCard(
                         }
                     }
 
+                    if (deviceMeta.isNotBlank()) {
+                        Text(
+                            text = deviceMeta,
+                            style = type.monoMeta,
+                            color = colors.inkTertiary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
                     Text(
                         text = sanitizeWatchPluginText(plugin.statusText),
                         style = type.cardSummary,
@@ -251,7 +251,7 @@ fun WatchPluginCard(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             val summaryHint = when {
                                 plugin.executing || plugin.silentApkUploading -> {
@@ -278,6 +278,7 @@ fun WatchPluginCard(
                                     else -> colors.inkSecondary
                                 },
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             HeaderMiniButton(
@@ -419,6 +420,7 @@ fun WatchPluginTerminalBar(
             style = type.monoMeta,
             color = textColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
 
@@ -439,6 +441,7 @@ fun WatchPluginTerminalBar(
                 style = type.chip.copy(fontWeight = FontWeight.SemiBold),
                 color = if (isRunning) colors.onPrimary else colors.onPrimaryContainer,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -518,6 +521,8 @@ fun WatchPluginTerminalSheet(
                         text = formatWatchPluginTime(result.receivedAtMs),
                         style = type.monoMeta,
                         color = colors.inkTertiary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -583,9 +588,10 @@ fun WatchPluginTerminalSheet(
                 else -> ""
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
             ) {
                 if (copyPayload.isNotBlank()) {
                     ActionChip(
@@ -643,6 +649,8 @@ private fun HeaderMiniButton(
             style = type.chip.copy(fontWeight = FontWeight.SemiBold),
             color = if (highlighted) colors.onPrimaryContainer else colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -704,27 +712,15 @@ private fun WatchPluginUpdateSubSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
+            Text(
+                text = "手表端插件安装与更新",
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "手表端插件安装与更新",
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = type.tileTitle,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (latest?.isPrerelease == true) {
-                    MicroBadge(
-                        text = "测试版",
-                        contentColor = colors.onWarningContainer,
-                        containerColor = colors.warningContainer,
-                    )
-                }
-            }
+                style = type.tileTitle,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (pluginUpdate.isBusy) {
                 InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
             }
@@ -733,6 +729,18 @@ private fun WatchPluginUpdateSubSection(
                     text = statusPill.first,
                     contentColor = statusPill.second,
                     containerColor = statusPill.third,
+                )
+            }
+        }
+        if (latest?.isPrerelease == true) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                MicroBadge(
+                    text = "测试版通道",
+                    contentColor = colors.onWarningContainer,
+                    containerColor = colors.warningContainer,
                 )
             }
         }
@@ -753,7 +761,7 @@ private fun WatchPluginUpdateSubSection(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = if (phase.downloadedBytes > 0L) {
@@ -761,14 +769,20 @@ private fun WatchPluginUpdateSubSection(
                             } else {
                                 "正在连接 GitHub 下载服务器…"
                             },
+                            modifier = Modifier.weight(1f),
                             style = type.caption,
                             color = colors.inkPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         phase.percent?.let { percent ->
                             Text(
                                 text = "$percent%",
                                 style = type.monoMeta,
                                 color = accentColor,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -793,7 +807,7 @@ private fun WatchPluginUpdateSubSection(
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val downloadedText = UpdateDownloader.formatByteSize(phase.downloadedBytes)
                         val sizeText = if (phase.totalBytes > 0L) {
@@ -803,14 +817,20 @@ private fun WatchPluginUpdateSubSection(
                         }
                         Text(
                             text = sizeText,
+                            modifier = Modifier.weight(1f),
                             style = type.monoMeta,
                             color = colors.inkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (phase.bytesPerSecond > 0L) {
                             Text(
                                 text = "${UpdateDownloader.formatByteSize(phase.bytesPerSecond)}/s",
                                 style = type.monoMeta,
                                 color = colors.inkTertiary,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -993,6 +1013,8 @@ private fun WatchPluginReleaseSheet(
                             text = latest.publishedAt.take(10),
                             style = type.monoMeta,
                             color = colors.inkTertiary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -1092,7 +1114,7 @@ private fun WatchPluginReleaseSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(
-                                text = if (phase.canRetryPushOnly) "重试推送" else "重试下载安装",
+                                text = if (phase.canRetryPushOnly) "重试推送" else "重试安装",
                                 onClick = { onAction(AppUiAction.InstallWatchPluginUpdate(forceRedownload = false)) },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -1115,7 +1137,7 @@ private fun WatchPluginReleaseSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(
-                                text = "推送到手表安装",
+                                text = "推送安装",
                                 onClick = { onAction(AppUiAction.InstallWatchPluginUpdate(forceRedownload = false)) },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.textButtonColorsPrimary(),

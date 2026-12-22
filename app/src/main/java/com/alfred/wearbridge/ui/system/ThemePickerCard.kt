@@ -61,6 +61,8 @@ fun ThemePickerCard(
                     style = type.caption,
                     color = colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             },
         )
@@ -130,7 +132,7 @@ private fun ThemeSwatchTile(
                 },
             )
             .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 8.dp),
+            .padding(horizontal = 5.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -222,6 +224,7 @@ private fun ThemeSwatchTile(
             ),
             color = labelColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.environment.CheckItem
@@ -193,6 +194,9 @@ fun SetupScreen(
                                 text = "暂时跳过，稍后在系统页配置",
                                 style = type.caption,
                                 color = colors.inkTertiary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -240,12 +244,16 @@ fun SetupScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = "WearBridge",
+                                    modifier = Modifier.weight(1f),
                                     style = type.heroTitle,
                                     color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 if (report.isChecked) {
                                     StatusPill(
@@ -403,6 +411,9 @@ private fun SetupFeatureTag(label: String) {
             text = label,
             style = type.micro,
             color = colors.inkSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -476,6 +487,8 @@ private fun CheckGroupCard(
                             text = item.title,
                             style = type.rowTitle,
                             color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(

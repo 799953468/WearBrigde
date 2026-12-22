@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.ui.system
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
@@ -27,6 +31,7 @@ import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
+import com.alfred.wearbridge.ui.components.InstrumentSwitch
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -116,6 +121,7 @@ fun WatchTelemetryCard(
                         style = type.heroTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
 
@@ -267,14 +273,59 @@ fun WatchTelemetryCard(
             SectionHeader(title = "焦点通知与充电提醒")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
-                BridgeSwitchRow(
-                    title = "手表电量与 HyperOS 焦点通知",
-                    summary = "采集手表电量、充电与佩戴状态，充电时推送澎湃 OS 实时焦点通知与超级岛",
-                    checked = config.watchBatteryTelemetry,
-                    onCheckedChange = { enabled ->
-                        onAction(AppUiAction.ToggleWatchBatteryTelemetry(enabled))
-                    },
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = WearBridgeTokens.RowMinHeight)
+                        .clickable(
+                            role = Role.Switch,
+                            onClick = {
+                                onAction(AppUiAction.ToggleWatchBatteryTelemetry(!config.watchBatteryTelemetry))
+                            },
+                        )
+                        .padding(
+                            horizontal = WearBridgeTokens.RowHorizontalPadding,
+                            vertical = WearBridgeTokens.RowVerticalPadding,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "手表电量与焦点通知",
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = type.rowTitle,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            MicroBadge(
+                                text = "超级岛",
+                                contentColor = colors.onPrimaryContainer,
+                                containerColor = colors.primaryContainer,
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "采集手表电量、充电与佩戴状态，充电时推送 HyperOS 实时焦点通知与超级岛",
+                            style = type.cardSummary,
+                            color = colors.inkSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    InstrumentSwitch(
+                        checked = config.watchBatteryTelemetry,
+                        onCheckedChange = { enabled ->
+                            onAction(AppUiAction.ToggleWatchBatteryTelemetry(enabled))
+                        },
+                    )
+                }
                 CardDivider()
                 BridgeSwitchRow(
                     title = "手表满电提醒",

@@ -194,7 +194,7 @@ fun EnvironmentToolsSection(
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 BridgeActionRow(
-                    title = "授予勿扰权限 (Root)",
+                    title = "授予勿扰权限\u00A0(Root)",
                     summary = rootHint ?: if (report[CheckItem.DND_PLUGIN] == true && report[CheckItem.DND_APP] == true) {
                         "本应用与手表插件均已授予（点按可重新授予）"
                     } else {

@@ -156,6 +156,7 @@ fun WearableUnlockSection(
                     style = type.monoMeta,
                     color = colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 StripInlineAction(
@@ -480,6 +481,8 @@ private fun StripInlineAction(
             style = type.chip.copy(fontWeight = FontWeight.SemiBold),
             color = textColor,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

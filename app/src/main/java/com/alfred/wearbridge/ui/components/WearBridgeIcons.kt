@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.ui.components
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -80,7 +81,7 @@ object WearBridgeIcons {
                 moveTo(9.2f, 21f)
                 lineTo(14.8f, 21f)
             }
-            path(fill = fill) {
+            path(fill = fill, pathFillType = PathFillType.EvenOdd) {
                 moveTo(12f, 5f)
                 arcToRelative(7f, 7f, 0f, true, true, 0f, 14f)
                 arcToRelative(7f, 7f, 0f, true, true, 0f, -14f)

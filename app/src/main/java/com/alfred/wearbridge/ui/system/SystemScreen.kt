@@ -204,7 +204,7 @@ private fun SystemHomeFlow(
     val kaSummary = when {
         !state.isRootGranted -> "需 Root 开启防杀与防冻结"
         ka.frozenCount > 0 -> "检测到目标进程被冻结"
-        else -> "OOM -700 防杀 · 防冻结巡检"
+        else -> "OOM\u00A0-700 防杀 · 防冻结巡检"
     }
 
     val config = state.config
@@ -370,7 +370,7 @@ private fun QuickConsoleCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IconBadge(
                 icon = icon,
@@ -379,6 +379,7 @@ private fun QuickConsoleCard(
                 size = 34.dp,
                 iconSize = 18.dp,
             )
+            Spacer(Modifier.weight(1f))
             StatusPill(
                 text = statusText,
                 contentColor = badgeFg,
@@ -391,6 +392,7 @@ private fun QuickConsoleCard(
             style = type.tileTitle,
             color = colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))

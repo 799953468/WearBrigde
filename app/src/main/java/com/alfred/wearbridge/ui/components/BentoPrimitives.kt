@@ -253,6 +253,8 @@ fun BridgeSwitchRow(
                 text = title,
                 style = type.rowTitle,
                 color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             if (showSummary && !summary.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
@@ -322,6 +324,8 @@ fun BridgeActionRow(
                 text = title,
                 style = type.rowTitle,
                 color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             if (showSummary && !summary.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
@@ -449,6 +453,7 @@ fun ModuleNavigationRow(
                     style = type.chip.copy(fontWeight = FontWeight.SemiBold),
                     color = statusColor,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -501,6 +506,7 @@ fun StatusPill(
             style = WearBridgeTheme.typography.chip,
             color = contentColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -583,6 +589,7 @@ fun ActionChip(
                 style = WearBridgeTheme.typography.label.copy(fontWeight = FontWeight.SemiBold),
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -748,6 +755,7 @@ fun MicroBadge(
             style = WearBridgeTheme.typography.microBadge,
             color = contentColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -800,7 +808,7 @@ fun CapabilityTile(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IconBadge(
                 icon = icon,
@@ -809,6 +817,7 @@ fun CapabilityTile(
                 size = 34.dp,
                 iconSize = 18.dp,
             )
+            Spacer(Modifier.weight(1f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -823,6 +832,7 @@ fun CapabilityTile(
                     style = type.micro.copy(fontWeight = FontWeight.SemiBold),
                     color = indicatorColor,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -833,6 +843,7 @@ fun CapabilityTile(
             style = type.tileTitle,
             color = colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))
@@ -845,6 +856,7 @@ fun CapabilityTile(
                 else -> colors.inkSecondary
             },
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         if (detail.isNotBlank()) {
@@ -854,6 +866,7 @@ fun CapabilityTile(
                 style = type.caption,
                 color = colors.inkTertiary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }

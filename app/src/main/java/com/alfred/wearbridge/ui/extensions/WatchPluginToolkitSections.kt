@@ -669,12 +669,16 @@ fun WatchPluginToolkitSections(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
                         text = "飞行模式",
+                        modifier = Modifier.weight(1f),
                         style = WearBridgeTheme.typography.label,
                         color = colors.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     ActionChip(
                         text = "开启飞行模式",
@@ -721,9 +725,9 @@ fun WatchPluginToolkitSections(
                     title = "息屏超时",
                     enabled = canSend,
                     options = listOf(
-                        "15 秒" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 15_000)) },
-                        "2 分钟" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 120_000)) },
-                        "5 分钟" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 300_000)) },
+                        "15秒" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 15_000)) },
+                        "2分" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 120_000)) },
+                        "5分" to { dispatch(WatchPluginCommand.SYSTEM_TWEAKS, argsObj("action" to "timeout", "ms" to 300_000)) },
                     ),
                 )
                 DualCommandControlRow(
@@ -1000,6 +1004,9 @@ private fun ToolkitStructuredBlock(
                     text = title,
                     style = type.tileTitle,
                     color = colors.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
@@ -1030,7 +1037,7 @@ private fun DualCommandControlRow(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = title,
@@ -1038,6 +1045,7 @@ private fun DualCommandControlRow(
             style = type.label.copy(fontWeight = FontWeight.Medium),
             color = colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
@@ -1078,7 +1086,7 @@ private fun PresetActionRow(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = title,
@@ -1086,6 +1094,7 @@ private fun PresetActionRow(
             style = type.label.copy(fontWeight = FontWeight.Medium),
             color = colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
@@ -1127,7 +1136,7 @@ private fun CompactSegmentButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1135,6 +1144,8 @@ private fun CompactSegmentButton(
             style = type.chip.copy(fontWeight = FontWeight.SemiBold),
             color = if (accent) colors.onPrimaryContainer else colors.inkPrimary,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1172,6 +1183,7 @@ private fun ToolkitInputField(
                     style = type.monoMeta,
                     color = colors.inkTertiary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1414,12 +1426,12 @@ private fun CustomGestureDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(
-                    text = "设为抬腕助手",
+                    text = "抬腕助手",
                     onClick = { onSetAssistant(component.trim()) },
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
-                    text = "设为手势启动",
+                    text = "手势启动",
                     onClick = { onSetGestureApp(component.trim()) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),

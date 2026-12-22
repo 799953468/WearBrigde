@@ -159,6 +159,8 @@ fun <T> ChoiceChipsRow(
                             ),
                             color = textColor,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

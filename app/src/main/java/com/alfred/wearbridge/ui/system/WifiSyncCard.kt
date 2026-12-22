@@ -110,6 +110,7 @@ fun WifiSyncInlineBlock(
                         style = type.rowTitle,
                         color = colors.inkPrimary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     MicroBadge(
@@ -167,6 +168,7 @@ fun WifiSyncInlineBlock(
                                 style = type.caption,
                                 color = colors.primary,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

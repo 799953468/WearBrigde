@@ -215,43 +215,31 @@ private fun PackageCompatRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = pkg.displayName,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = type.rowTitle,
-                        color = if (pkg.installed) colors.inkPrimary else colors.inkTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (pkg.installed && pkg.versionName != null) {
-                        Text(
-                            text = "v${pkg.versionName}",
-                            style = type.monoMeta,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                Text(
+                    text = pkg.displayName,
+                    style = type.rowTitle,
+                    color = if (pkg.installed) colors.inkPrimary else colors.inkTertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (pkg.installed) pkg.packageName else "$versionLine · ${pkg.packageName}",
                     style = type.monoMeta,
                     color = colors.inkSecondary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (pkg.installed && pkg.splitCount > 0) {
+                if (pkg.installed) {
                     Spacer(Modifier.height(1.dp))
                     Text(
                         text = versionLine,
-                        style = type.caption,
+                        style = type.monoMeta,
                         color = colors.inkTertiary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -262,6 +250,7 @@ private fun PackageCompatRow(
                         style = type.caption,
                         color = colors.inkTertiary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -289,10 +278,11 @@ private fun PackageCompatRow(
         }
 
         if (pkg.installed && pkg.inLspScope == false) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 MicroBadge(
                     text = "未勾选 LSPosed 作用域",
