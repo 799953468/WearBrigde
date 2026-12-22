@@ -19,6 +19,7 @@ import java.io.InputStream
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.Locale
 
 /**
  * Samsung Health (`com.sec.android.app.shealth`) region restriction & advanced capability unlocks:
@@ -77,6 +78,17 @@ internal object SHealthRegionHook {
 
     internal const val FLAVOR_UTIL_CLASS =
         "com.samsung.android.sdk.healthdata.privileged.util.FlavorUtil"
+    internal const val SERVER_API_UTIL_CLASS =
+        "com.samsung.android.service.health.util.ServerApiUtil"
+    internal const val COUNTRY_CHECKER_CLASS =
+        "com.samsung.android.sdk.healthdata.privileged.CountryChecker"
+    private const val ACCOUNT_COUNTRY_LOOKUP_CLASS =
+        "com.samsung.android.sdk.healthdata.privileged.util.AccountCountryLookup"
+    private const val COUNTRY_LOOKUP_CLASS =
+        "com.samsung.android.sdk.healthdata.privileged.util.CountryLookup"
+    private const val CONTEXT_HOLDER_CLASS =
+        "com.samsung.android.app.shealth.app.helper.ContextHolder"
+    internal const val CHINA_CLOUD_ENDPOINT = "https://api.samsungcloudcn.com"
     internal const val CSC_CHINA_REPO_CLASS =
         "com.samsung.android.rubin.sdk.common.condition.CscChinaRepository"
     internal const val HEALTH_CONNECT_RECEIVER_CLASS =
@@ -84,6 +96,8 @@ internal object SHealthRegionHook {
     private const val BASE_FLAVOR_710_CLASS = "s080"
     private const val BASE_FLAVOR_710_METHOD = "n0"
     private const val HEALTH_CONNECT_ITEM_710_CLASS = "cfe"
+
+    private val resolvingAccountCountry = ThreadLocal<Boolean>()
 
     /**
      * Unobfuscated SDK / sync-service prefixes whose calls to `FlavorUtil.isChinaApk()` control
@@ -185,30 +199,124 @@ internal object SHealthRegionHook {
     }
 
     private fun installFlavorUtilManaged(context: ResolvedHookContext) {
+        val cl = context.target.classLoader
         val method = context.optionalMethod("flavor_is_china_apk")
             ?: (if (context.usingFallback) {
-                Reflect.loadClassOrNull(FLAVOR_UTIL_CLASS, context.target.classLoader)
+                Reflect.loadClassOrNull(FLAVOR_UTIL_CLASS, cl)
                     ?.let(::findFlavorIsChinaApkMethod)
             } else {
                 null
             })
             ?: throw NoSuchMethodException("FlavorUtil.isChinaApk() not resolved")
 
+        val realIsChinaApk = runOrNull { method.invoke(null) as? Boolean }
         context.hookExecutable(
             pointId = "flavor_is_china_apk",
             origin = method,
-            onBefore = {
-                if (!isAdvancedUnlockEnabled() || shouldPreserveRealChinaApk(Throwable().stackTrace)) {
-                    CircuitBreakerEngine.BeforeResult.Proceed
+            onAfter = { _, rawResult ->
+                val actualChinaApk = (rawResult as? Boolean) ?: (realIsChinaApk == true)
+                val regionEnabled = isRegionUnlockEnabled()
+                val chinaAccount = if (!actualChinaApk && regionEnabled) {
+                    isChinaSamsungAccount(context.app, cl)
                 } else {
-                    CircuitBreakerEngine.BeforeResult.ShortCircuit(false)
+                    false
                 }
+                resolveFlavorIsChinaApk(
+                    realIsChinaApk = actualChinaApk,
+                    advancedUnlockEnabled = isAdvancedUnlockEnabled(),
+                    regionUnlockEnabled = regionEnabled,
+                    isChinaAccount = chinaAccount,
+                    stackTrace = Throwable().stackTrace,
+                )
             },
         )
         HookLog.i(
             "Samsung Health FlavorUtil.isChinaApk caller-aware bypass installed " +
-                "(preserves AccountOperation/RemotePreferencesHelper/SyncStatusProvider sync integrity)",
+                "(realIsChinaApk=$realIsChinaApk, sync integrity + global-APK CN cloud bridge)",
         )
+
+        // When running a Global (prodFinal) APK with a China (CN) Samsung Account, redirect
+        // Samsung Cloud sync/E2EE endpoints to China Cloud (`api.samsungcloudcn.com`) and guard
+        // CountryChecker consent so cloud sync works without switching back to a China APK.
+        if (realIsChinaApk != true) {
+            safely("SHealth Global APK CN cloud endpoint bridge") {
+                installChinaCloudEndpointBridgeManaged(context, realIsChinaApk = false)
+            }
+            safely("SHealth Global APK CN consent guard") {
+                installChinaConsentGuardManaged(context, realIsChinaApk = false)
+            }
+        }
+    }
+
+    private fun installChinaCloudEndpointBridgeManaged(
+        context: ResolvedHookContext,
+        realIsChinaApk: Boolean,
+    ) {
+        val cl = context.target.classLoader
+        val cls = Reflect.loadClassOrNull(SERVER_API_UTIL_CLASS, cl) ?: return
+        var hooked = 0
+        for (methodName in listOf("getCloudServerEndPoint", "getE2eeServerEndPoint")) {
+            val endpointMethod = findServerApiEndpointMethod(cls, methodName) ?: continue
+            context.hookExecutable(
+                pointId = "flavor_is_china_apk",
+                origin = endpointMethod,
+                onAfter = { _, rawResult ->
+                    val originalUrl = rawResult as? String
+                    val regionEnabled = isRegionUnlockEnabled()
+                    val chinaAccount = if (!realIsChinaApk && regionEnabled) {
+                        isChinaSamsungAccount(context.app, cl)
+                    } else {
+                        false
+                    }
+                    resolveChinaCloudEndpoint(
+                        originalUrl = originalUrl,
+                        realIsChinaApk = realIsChinaApk,
+                        regionUnlockEnabled = regionEnabled,
+                        isChinaAccount = chinaAccount,
+                    )
+                },
+            )
+            hooked++
+        }
+        if (hooked > 0) {
+            HookLog.i(
+                "Samsung Health Global-APK CN cloud endpoint bridge installed " +
+                    "(ServerApiUtil methods=$hooked -> $CHINA_CLOUD_ENDPOINT for CN accounts)",
+            )
+        }
+    }
+
+    private fun installChinaConsentGuardManaged(
+        context: ResolvedHookContext,
+        realIsChinaApk: Boolean,
+    ) {
+        val cl = context.target.classLoader
+        val cls = Reflect.loadClassOrNull(COUNTRY_CHECKER_CLASS, cl) ?: return
+        val consentMethod = findConsentGrantedMethod(cls) ?: return
+        context.hookExecutable(
+            pointId = "flavor_is_china_apk",
+            origin = consentMethod,
+            onAfter = { _, rawResult ->
+                val originalGranted = (rawResult as? Boolean) ?: false
+                if (originalGranted) {
+                    true
+                } else {
+                    val regionEnabled = isRegionUnlockEnabled()
+                    val chinaAccount = if (!realIsChinaApk && regionEnabled) {
+                        isChinaSamsungAccount(context.app, cl)
+                    } else {
+                        false
+                    }
+                    resolveChinaConsentGranted(
+                        originalGranted = false,
+                        realIsChinaApk = realIsChinaApk,
+                        regionUnlockEnabled = regionEnabled,
+                        isChinaAccount = chinaAccount,
+                    )
+                }
+            },
+        )
+        HookLog.i("Samsung Health Global-APK CN CountryChecker.isConsentGranted guard installed")
     }
 
     private fun installCscChinaRepoManaged(context: ResolvedHookContext) {
@@ -286,6 +394,8 @@ internal object SHealthRegionHook {
         }
     }
 
+    private fun isRegionUnlockEnabled(): Boolean = HookConfig.current().shealthRegionUnlock
+
     private fun isAdvancedUnlockEnabled(): Boolean = HookConfig.current().let {
         it.shealthRegionUnlock && it.unlockSHealthAdvanced
     }
@@ -313,11 +423,20 @@ internal object SHealthRegionHook {
             return
         }
         HookRuntime.hook(method).intercept { chain ->
-            if (!isAdvancedUnlockEnabled() || shouldPreserveRealChinaApk(Throwable().stackTrace)) {
-                chain.proceed()
+            val actualChinaApk = (chain.proceed() as? Boolean) ?: false
+            val regionEnabled = isRegionUnlockEnabled()
+            val chinaAccount = if (!actualChinaApk && regionEnabled) {
+                isChinaSamsungAccount(null, cl)
             } else {
                 false
             }
+            resolveFlavorIsChinaApk(
+                realIsChinaApk = actualChinaApk,
+                advancedUnlockEnabled = isAdvancedUnlockEnabled(),
+                regionUnlockEnabled = regionEnabled,
+                isChinaAccount = chinaAccount,
+                stackTrace = Throwable().stackTrace,
+            )
         }
         HookLog.i(
             "Samsung Health FlavorUtil.isChinaApk caller-aware bypass installed " +
@@ -404,6 +523,93 @@ internal object SHealthRegionHook {
                 it.parameterCount == 0 &&
                 Reflect.isBooleanType(it.returnType)
         }
+
+    internal fun findServerApiEndpointMethod(serverApiUtilClass: Class<*>, name: String): Method? =
+        Reflect.findMatchingMethod(serverApiUtilClass) {
+            it.name == name &&
+                Modifier.isStatic(it.modifiers) &&
+                it.parameterCount == 0 &&
+                it.returnType == String::class.java
+        }
+
+    internal fun findConsentGrantedMethod(countryCheckerClass: Class<*>): Method? =
+        Reflect.findMatchingMethod(countryCheckerClass) {
+            it.name == "isConsentGranted" &&
+                !Modifier.isStatic(it.modifiers) &&
+                it.parameterCount == 0 &&
+                Reflect.isBooleanType(it.returnType)
+        }
+
+    internal fun isChinaAccountCountryCode(countryCode: String?): Boolean {
+        val normalized = countryCode?.trim()?.uppercase(Locale.US) ?: return false
+        return normalized == "CN" || normalized == "CHN"
+    }
+
+    internal fun resolveFlavorIsChinaApk(
+        realIsChinaApk: Boolean,
+        advancedUnlockEnabled: Boolean,
+        regionUnlockEnabled: Boolean,
+        isChinaAccount: Boolean,
+        stackTrace: Array<StackTraceElement>,
+    ): Boolean {
+        if (shouldPreserveRealChinaApk(stackTrace)) {
+            return if (!realIsChinaApk && regionUnlockEnabled && isChinaAccount) {
+                true
+            } else {
+                realIsChinaApk
+            }
+        }
+        return if (advancedUnlockEnabled) false else realIsChinaApk
+    }
+
+    internal fun resolveChinaCloudEndpoint(
+        originalUrl: String?,
+        realIsChinaApk: Boolean,
+        regionUnlockEnabled: Boolean,
+        isChinaAccount: Boolean,
+    ): String? = if (!realIsChinaApk && regionUnlockEnabled && isChinaAccount) {
+        CHINA_CLOUD_ENDPOINT
+    } else {
+        originalUrl
+    }
+
+    internal fun resolveChinaConsentGranted(
+        originalGranted: Boolean,
+        realIsChinaApk: Boolean,
+        regionUnlockEnabled: Boolean,
+        isChinaAccount: Boolean,
+    ): Boolean = if (!originalGranted && !realIsChinaApk && regionUnlockEnabled && isChinaAccount) {
+        true
+    } else {
+        originalGranted
+    }
+
+    private fun resolveContextHolder(cl: ClassLoader): Context? = runOrNull {
+        val holderCls = Reflect.loadClassOrNull(CONTEXT_HOLDER_CLASS, cl) ?: return@runOrNull null
+        Reflect.callStaticMethod(holderCls, "getContext") as? Context
+    }
+
+    private fun isChinaSamsungAccount(hostContext: Context?, cl: ClassLoader): Boolean {
+        if (resolvingAccountCountry.get() == true) return false
+        resolvingAccountCountry.set(true)
+        return try {
+            val ctx = hostContext ?: resolveContextHolder(cl) ?: return false
+            val accountLookupCls = Reflect.loadClassOrNull(ACCOUNT_COUNTRY_LOOKUP_CLASS, cl)
+            if (accountLookupCls != null) {
+                val cc = runOrNull {
+                    Reflect.callStaticMethod(accountLookupCls, "getCountryCode", ctx) as? String
+                }
+                return isChinaAccountCountryCode(cc)
+            }
+            val countryLookupCls = Reflect.loadClassOrNull(COUNTRY_LOOKUP_CLASS, cl) ?: return false
+            val cc = runOrNull {
+                Reflect.callStaticMethod(countryLookupCls, "getAccountCountryCode", ctx) as? String
+            }
+            isChinaAccountCountryCode(cc)
+        } finally {
+            resolvingAccountCountry.set(false)
+        }
+    }
 
     internal fun findCscChinaDeviceMethod(repoClass: Class<*>): Method? =
         Reflect.findMatchingMethod(repoClass) {

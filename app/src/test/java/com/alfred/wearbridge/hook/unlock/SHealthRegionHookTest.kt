@@ -305,4 +305,114 @@ class SHealthRegionHookTest {
         assertEquals("isChinaDevice", cscMethod!!.name)
         assertNull(SHealthRegionHook.findCscChinaDeviceMethod(EmptyHelper::class.java))
     }
+
+    @Test
+    fun globalApkWithChinaAccountBridgesSyncIntegrityAndCloudEndpointsWithoutTouchingGlobalAccounts() {
+        val syncStack = arrayOf(
+            frame("com.alfred.wearbridge.hook.unlock.SHealthRegionHook", "installFlavorUtilManaged\$lambda\$0"),
+            frame("org.lsposed.lspd.impl.LSPosedBridge", "handleHookedMethod"),
+            frame("J", "callback"),
+            frame("com.samsung.android.sdk.healthdata.privileged.AccountOperation", "isValidSync"),
+        )
+        val featureStack = arrayOf(
+            frame("com.alfred.wearbridge.hook.unlock.SHealthRegionHook", "installFlavorUtilManaged\$lambda\$0"),
+            frame("org.lsposed.lspd.impl.LSPosedBridge", "handleHookedMethod"),
+            frame("J", "callback"),
+            frame("bl80", "q"),
+        )
+
+        // Play Store Global APK (realIsChinaApk=false) + CN account -> sync integrity bridged to true, features stay false.
+        assertTrue(
+            SHealthRegionHook.resolveFlavorIsChinaApk(
+                realIsChinaApk = false,
+                advancedUnlockEnabled = true,
+                regionUnlockEnabled = true,
+                isChinaAccount = true,
+                stackTrace = syncStack,
+            ),
+        )
+        assertFalse(
+            SHealthRegionHook.resolveFlavorIsChinaApk(
+                realIsChinaApk = false,
+                advancedUnlockEnabled = true,
+                regionUnlockEnabled = true,
+                isChinaAccount = true,
+                stackTrace = featureStack,
+            ),
+        )
+        assertEquals(
+            SHealthRegionHook.CHINA_CLOUD_ENDPOINT,
+            SHealthRegionHook.resolveChinaCloudEndpoint(
+                originalUrl = "https://api.samsungcloud.com",
+                realIsChinaApk = false,
+                regionUnlockEnabled = true,
+                isChinaAccount = true,
+            ),
+        )
+        assertTrue(
+            SHealthRegionHook.resolveChinaConsentGranted(
+                originalGranted = false,
+                realIsChinaApk = false,
+                regionUnlockEnabled = true,
+                isChinaAccount = true,
+            ),
+        )
+
+        // Play Store Global APK + non-CN account (HK/US) -> untouched global cloud sync.
+        assertFalse(
+            SHealthRegionHook.resolveFlavorIsChinaApk(
+                realIsChinaApk = false,
+                advancedUnlockEnabled = true,
+                regionUnlockEnabled = true,
+                isChinaAccount = false,
+                stackTrace = syncStack,
+            ),
+        )
+        assertEquals(
+            "https://api.samsungcloud.com",
+            SHealthRegionHook.resolveChinaCloudEndpoint(
+                originalUrl = "https://api.samsungcloud.com",
+                realIsChinaApk = false,
+                regionUnlockEnabled = true,
+                isChinaAccount = false,
+            ),
+        )
+        assertFalse(
+            SHealthRegionHook.resolveChinaConsentGranted(
+                originalGranted = false,
+                realIsChinaApk = false,
+                regionUnlockEnabled = true,
+                isChinaAccount = false,
+            ),
+        )
+
+        // Region unlock disabled -> always preserves real values.
+        assertFalse(
+            SHealthRegionHook.resolveFlavorIsChinaApk(
+                realIsChinaApk = false,
+                advancedUnlockEnabled = false,
+                regionUnlockEnabled = false,
+                isChinaAccount = true,
+                stackTrace = syncStack,
+            ),
+        )
+        assertEquals(
+            "https://api.samsungcloud.com",
+            SHealthRegionHook.resolveChinaCloudEndpoint(
+                originalUrl = "https://api.samsungcloud.com",
+                realIsChinaApk = false,
+                regionUnlockEnabled = false,
+                isChinaAccount = true,
+            ),
+        )
+
+        // Country code normalization.
+        assertTrue(SHealthRegionHook.isChinaAccountCountryCode("CN"))
+        assertTrue(SHealthRegionHook.isChinaAccountCountryCode(" cn "))
+        assertTrue(SHealthRegionHook.isChinaAccountCountryCode("CHN"))
+        assertFalse(SHealthRegionHook.isChinaAccountCountryCode("HK"))
+        assertFalse(SHealthRegionHook.isChinaAccountCountryCode("US"))
+        assertFalse(SHealthRegionHook.isChinaAccountCountryCode(null))
+        assertFalse(SHealthRegionHook.isChinaAccountCountryCode(""))
+    }
 }
