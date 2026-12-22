@@ -39,8 +39,9 @@ import javax.crypto.spec.SecretKeySpec
  * 4. Saved SIM/network country (`o.E()` / `o.D()` / `q.h()`), direct SIM/network country
  *    (`o.B(Context)` / `o.A(Context)` / `q.g(Context)`), CSC country (`o.p()` / `o.o()` / `q.d()`),
  *    and Contact Us country map (`io.reactivex.internal.operators.observable.b.k(Context)` /
- *    `s7.e.C(Context)`) spoofed to `"SG"` (in BP, ECG2+IHRN, and Sleep Apnea allowlists, with no
- *    country-specific branching),
+ *    `s7.e.C(Context)`) spoofed to `"HK"` (in BP, ECG2+IHRN, and Sleep Apnea 2.0 allowlists in
+ *    1.5.4+ as well as Sleep Apnea allowlists in 1.4.x/1.5.2, with no country-specific UI
+ *    branches),
  * 5. Samsung Accessory SDK vendor check (`SsdkVendorCheck.isSamsungDevice()`) pinned to `true`,
  * 6. Opt-in age-22 / Sleep Apnea age-gate bypass (`o.c0(int)` / `o.X(int)`) gated by
  *    `"unlock_shm_age_gate"`,
@@ -67,11 +68,14 @@ internal object ShmRegionHook {
     internal const val KEY_UNLOCK_SHM_AGE_GATE = "unlock_shm_age_gate"
 
     /**
-     * Country ISO present in Blood Pressure (`o.f8573j` / `o.i`), ECG2 + IHRN (`o.f8576m` / `o.l`),
-     * and Sleep Apnea (`o.n` / `o.m`), absent from legacy ECG-only lists, and free of
-     * country-specific UI branches.
+     * Country ISO present in Blood Pressure (`o.f8573j` / `o.i` / `q.f7562h`), ECG2 + IHRN
+     * (`o.f8576m` / `o.f8590l` / `q.f7565k`), and Sleep Apnea 2.0 (`o.f8577o` in 1.5.4+;
+     * Sleep Apnea 1.0 `o.f8591m` / `q.f7566l` in 1.5.2 / 1.4.4), absent from legacy ECG-only
+     * lists, and free of country-specific UI branches. Using `"HK"` instead of `"SG"` ensures
+     * SHM 1.5.4+ negotiates SA 2.0 (`phone_feature_version = 2.0.2.003`) with capable watches
+     * rather than downgrading them to SA 1.0.
      */
-    internal const val SPOOFED_SIM_COUNTRY = "SG"
+    internal const val SPOOFED_SIM_COUNTRY = "HK"
 
     private val rootCheckCandidates = listOf(
         "ol.a" to "k", // 1.5.4

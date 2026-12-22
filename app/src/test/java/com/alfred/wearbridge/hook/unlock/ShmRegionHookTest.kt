@@ -313,10 +313,10 @@ class ShmRegionHookTest {
             mapOf("countryCd" to "CN", "lang" to "zh"),
             ShmRegionHook.SPOOFED_SIM_COUNTRY,
         )
-        assertEquals(mapOf("countryCd" to "SG", "lang" to "zh"), rewritten)
+        assertEquals(mapOf("countryCd" to "HK", "lang" to "zh"), rewritten)
 
-        assertNull(ShmRegionHook.rewriteCountryCodeMap(mapOf("other" to "value"), "SG"))
-        assertNull(ShmRegionHook.rewriteCountryCodeMap("not-a-map", "SG"))
+        assertNull(ShmRegionHook.rewriteCountryCodeMap(mapOf("other" to "value"), "HK"))
+        assertNull(ShmRegionHook.rewriteCountryCodeMap("not-a-map", "HK"))
     }
 
     @Test
