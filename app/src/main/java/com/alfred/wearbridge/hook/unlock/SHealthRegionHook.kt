@@ -94,6 +94,19 @@ internal object SHealthRegionHook {
         "com.samsung.android.service.health.server.",
     )
 
+    /**
+     * Exact unobfuscated sync-integrity classes that invoke `FlavorUtil.isChinaApk()` directly.
+     * Used as a near-top stack scan fail-safe so unrecognized Xposed/LSPosed/ART bridge frames
+     * can never cause Samsung Cloud Sync validation to receive a spoofed `false`.
+     */
+    private val flavorSyncIntegrityClasses = setOf(
+        "com.samsung.android.sdk.healthdata.privileged.AccountOperation",
+        "com.samsung.android.sdk.healthdata.privileged.util.RemotePreferencesHelper",
+        "com.samsung.android.service.health.server.SyncStatusProvider",
+    )
+
+    private const val SYNC_INTEGRITY_SCAN_DEPTH = 16
+
     private val healthConnect710Callers = setOf(
         HEALTH_CONNECT_ITEM_710_CLASS,
         HEALTH_CONNECT_RECEIVER_CLASS,
@@ -400,19 +413,83 @@ internal object SHealthRegionHook {
                 Reflect.isBooleanType(it.returnType)
         }
 
+    private fun isHookEntryFrame(
+        frame: StackTraceElement,
+        hookedClass: String,
+        hookedMethod: String,
+    ): Boolean {
+        val cls = frame.className
+        return (cls == hookedClass && frame.methodName == hookedMethod) ||
+            cls.startsWith("LSPHooker_") ||
+            cls.startsWith("LspHooker_") ||
+            (cls.length == 1 && cls[0].isUpperCase() && frame.methodName == "callback")
+    }
+
+    private fun isFrameworkOrHookFrame(
+        frame: StackTraceElement,
+        hookedClass: String,
+        hookedMethod: String,
+    ): Boolean {
+        val cls = frame.className
+        return isHookEntryFrame(frame, hookedClass, hookedMethod) ||
+            cls.startsWith("com.alfred.wearbridge.") ||
+            cls.startsWith("io.github.libxposed.") ||
+            cls.startsWith("org.lsposed.") ||
+            cls.startsWith("de.robv.android.xposed.") ||
+            cls.startsWith("java.lang.reflect.") ||
+            cls.startsWith("java.lang.invoke.") ||
+            cls.startsWith("dalvik.system.") ||
+            cls.startsWith("kotlin.")
+    }
+
+    private fun isKnownHostPackageFrame(
+        frame: StackTraceElement,
+        hookedClass: String,
+        hookedMethod: String,
+    ): Boolean {
+        val cls = frame.className
+        if (cls == hookedClass && frame.methodName == hookedMethod) return false
+        return cls.startsWith("com.samsung.") ||
+            cls.startsWith("com.sec.") ||
+            cls.startsWith("android.") ||
+            cls.startsWith("androidx.")
+    }
+
     internal fun findImmediateHostCaller(
         stackTrace: Array<StackTraceElement>,
         hookedClass: String,
         hookedMethod: String,
-    ): StackTraceElement? = stackTrace.firstOrNull { frame ->
-        val cls = frame.className
-        !cls.startsWith("com.alfred.wearbridge.") &&
-            !cls.startsWith("io.github.libxposed.") &&
-            !cls.startsWith("de.robv.android.xposed.") &&
-            !cls.startsWith("LSPHooker_") &&
-            !cls.startsWith("java.lang.reflect.") &&
-            !cls.startsWith("dalvik.system.") &&
-            !(cls == hookedClass && frame.methodName == hookedMethod)
+    ): StackTraceElement? {
+        // Anchor on the hook-entry boundary (`LSPHooker_*`, `J.callback`, or `hookedClass.hookedMethod`)
+        // before entering host code so any LSPosed/libxposed/obfuscated bridge frames above the
+        // trampoline are skipped cleanly without leaking into outer nested hooks deeper in the stack.
+        var lastEntryIdx = -1
+        for (i in stackTrace.indices) {
+            val frame = stackTrace[i]
+            if (lastEntryIdx < 0) {
+                if (isKnownHostPackageFrame(frame, hookedClass, hookedMethod)) break
+                if (isHookEntryFrame(frame, hookedClass, hookedMethod)) {
+                    lastEntryIdx = i
+                }
+            } else {
+                if (frame.className.startsWith("com.alfred.wearbridge.") ||
+                    !isFrameworkOrHookFrame(frame, hookedClass, hookedMethod)
+                ) {
+                    break
+                }
+                if (isHookEntryFrame(frame, hookedClass, hookedMethod)) {
+                    lastEntryIdx = i
+                }
+            }
+        }
+        val startIdx = if (lastEntryIdx >= 0) lastEntryIdx + 1 else 0
+        for (i in startIdx until stackTrace.size) {
+            val frame = stackTrace[i]
+            if (!isFrameworkOrHookFrame(frame, hookedClass, hookedMethod)) {
+                return frame
+            }
+        }
+        return null
     }
 
     /**
@@ -423,6 +500,13 @@ internal object SHealthRegionHook {
      * Defaults to `true` (preserve real value) if no host caller frame is found.
      */
     internal fun shouldPreserveRealChinaApk(stackTrace: Array<StackTraceElement>): Boolean {
+        val limit = minOf(stackTrace.size, SYNC_INTEGRITY_SCAN_DEPTH)
+        for (i in 0 until limit) {
+            val outerClass = stackTrace[i].className.substringBefore('$')
+            if (outerClass in flavorSyncIntegrityClasses) {
+                return true
+            }
+        }
         val caller = findImmediateHostCaller(stackTrace, FLAVOR_UTIL_CLASS, "isChinaApk")
             ?: return true
         val outerClass = caller.className.substringBefore('$')
