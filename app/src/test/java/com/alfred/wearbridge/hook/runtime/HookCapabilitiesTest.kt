@@ -187,4 +187,43 @@ class HookCapabilitiesTest {
         assertFalse(HookCapabilities.shouldTriggerVoiceRecorderMiImport(legacyOff))
         assertTrue(HookCapabilities.shouldTriggerVoiceRecorderMiImport(null))
     }
+
+    @Test
+    fun voiceRecorderExport_honorsExplicitRecorderExportReadySnapshotAcrossAllRoms() {
+        val colorOsReady = FakeSharedPreferences(
+            mapOf(
+                MediaBridgeContract.KEY_VOICE_RECORDER_MI_IMPORT to true,
+                EffectiveConfig.KEY_CAP_ROM_FAMILY to RomFamily.COLOR_OS.name,
+                EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY to true,
+            ),
+        )
+        assertTrue(HookCapabilities.shouldTriggerVoiceRecorderMiImport(colorOsReady))
+
+        val pixelCustomReady = FakeSharedPreferences(
+            mapOf(
+                MediaBridgeContract.KEY_VOICE_RECORDER_MI_IMPORT to true,
+                EffectiveConfig.KEY_CAP_ROM_FAMILY to RomFamily.PIXEL_AOSP.name,
+                EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY to true,
+            ),
+        )
+        assertTrue(HookCapabilities.shouldTriggerVoiceRecorderMiImport(pixelCustomReady))
+
+        val colorOsNotReady = FakeSharedPreferences(
+            mapOf(
+                MediaBridgeContract.KEY_VOICE_RECORDER_MI_IMPORT to true,
+                EffectiveConfig.KEY_CAP_ROM_FAMILY to RomFamily.COLOR_OS.name,
+                EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY to false,
+            ),
+        )
+        assertFalse(HookCapabilities.shouldTriggerVoiceRecorderMiImport(colorOsNotReady))
+
+        val colorOsSwitchOff = FakeSharedPreferences(
+            mapOf(
+                MediaBridgeContract.KEY_VOICE_RECORDER_MI_IMPORT to false,
+                EffectiveConfig.KEY_CAP_ROM_FAMILY to RomFamily.COLOR_OS.name,
+                EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY to true,
+            ),
+        )
+        assertFalse(HookCapabilities.shouldTriggerVoiceRecorderMiImport(colorOsSwitchOff))
+    }
 }

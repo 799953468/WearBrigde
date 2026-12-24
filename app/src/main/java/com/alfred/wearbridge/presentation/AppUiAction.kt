@@ -59,6 +59,7 @@ sealed interface AppUiAction {
     data class ToggleCalendarEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
+    data class SetVoiceRecorderExportDir(val dir: String) : AppUiAction
     data class ToggleCameraController(val enabled: Boolean) : AppUiAction
 
     // Watch APK install push actions

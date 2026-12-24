@@ -13,6 +13,7 @@ import com.alfred.wearbridge.core.platform.CapabilityId
 import com.alfred.wearbridge.core.platform.CapabilityResolution
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.platform.RomFamily
 import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +60,7 @@ class DeviceCapabilityProbe(
             expectedPackage = PackageNames.MILINK_SERVICE,
         )
         val miSoundRecorderInstalled = isPackageInstalled(PackageNames.SOUND_RECORDER)
+        val colorOsSoundRecorderInstalled = isPackageInstalled(PackageNames.COLOROS_SOUND_RECORDER)
         val hasXiaomiCamera = profile.isXiaomiRom && hasActivity(
             ComponentName(PackageNames.CAMERA, XIAOMI_CAMERA_CLASS),
         )
@@ -106,11 +108,22 @@ class DeviceCapabilityProbe(
                     reason = "未安装小米录音机",
                 )
             },
-            CapabilityId.RECORDER_EXPORT_GENERIC to CapabilityResolution(
-                id = CapabilityId.RECORDER_EXPORT_GENERIC,
-                availability = CapabilityAvailability.AVAILABLE,
-                providerId = DeviceCapabilities.PROVIDER_GENERIC_RECORDER,
-            ),
+            CapabilityId.RECORDER_EXPORT_GENERIC to if (
+                profile.romFamily == RomFamily.COLOR_OS && colorOsSoundRecorderInstalled
+            ) {
+                CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_COLOROS_RECORDER,
+                    hostPackage = PackageNames.COLOROS_SOUND_RECORDER,
+                )
+            } else {
+                CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_GENERIC_RECORDER,
+                )
+            },
             CapabilityId.CAMERA_CONTROLLER to if (hasXiaomiCamera) {
                 CapabilityResolution(
                     id = CapabilityId.CAMERA_CONTROLLER,

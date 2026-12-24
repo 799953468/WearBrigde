@@ -1,5 +1,7 @@
 package com.alfred.wearbridge.core.platform
 
+import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -44,6 +46,45 @@ data class EffectiveConfig(
 
     val voiceRecorderMiImport: Boolean
         get() = raw.voiceRecorderMiImport && capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI)
+
+    val hasColorOsRecorderPreset: Boolean
+        get() = capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
+            DeviceCapabilities.PROVIDER_COLOROS_RECORDER
+
+    val hasRomRecorderPreset: Boolean
+        get() = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) || hasColorOsRecorderPreset
+
+    val customVoiceRecorderExportDir: String
+        get() = raw.voiceRecorderExportDir.trim()
+            .takeIf { it.isNotEmpty() && VoiceRecorderPathPolicy.validateCustomTargetDir(it) == null }
+            ?.let(VoiceRecorderPathPolicy::normalizeCustomTargetDir)
+            .orEmpty()
+
+    /** ROM-appropriate default archive directory when no custom directory is configured. */
+    val defaultVoiceRecorderExportDir: String
+        get() = when {
+            capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ->
+                MediaBridgeContract.DEFAULT_MI_SOUND_RECORDER_DIR
+            hasColorOsRecorderPreset || capabilities.profile.romFamily == RomFamily.COLOR_OS ->
+                MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR
+            else ->
+                MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR
+        }
+
+    /** Effective target directory used when archiving received Watch Voice Recorder audio files. */
+    val resolvedVoiceRecorderExportDir: String
+        get() = customVoiceRecorderExportDir.ifEmpty { defaultVoiceRecorderExportDir }
+
+    /**
+     * True when the host has an active archive destination (either an adapted ROM recorder preset
+     * such as MIUI/HyperOS or ColorOS, or an explicit valid custom export directory).
+     */
+    val voiceRecorderExportReady: Boolean
+        get() = hasRomRecorderPreset || customVoiceRecorderExportDir.isNotEmpty()
+
+    /** True when received watch recordings should be archived and scanned into [resolvedVoiceRecorderExportDir]. */
+    val voiceRecorderAutoArchive: Boolean
+        get() = raw.voiceRecorderMiImport && voiceRecorderExportReady
 
     val watchBluetoothBatteryBridge: Boolean
         get() = raw.watchBatteryTelemetry &&
@@ -93,6 +134,7 @@ data class EffectiveConfig(
         KEY_CAP_CLOCK_AUTHORITY to clockBridgeAuthority,
         KEY_CAP_BT_PACKAGE to bluetoothHostPackage,
         KEY_CAP_HEALTH_SINK_READY to capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH),
+        KEY_CAP_RECORDER_EXPORT_READY to voiceRecorderExportReady,
     )
 
     companion object {
@@ -105,5 +147,6 @@ data class EffectiveConfig(
         const val KEY_CAP_CLOCK_AUTHORITY = "cap_clock_authority"
         const val KEY_CAP_BT_PACKAGE = "cap_bt_package"
         const val KEY_CAP_HEALTH_SINK_READY = "cap_health_sink_ready"
+        const val KEY_CAP_RECORDER_EXPORT_READY = "cap_recorder_export_ready"
     }
 }

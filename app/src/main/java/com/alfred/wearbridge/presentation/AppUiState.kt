@@ -11,6 +11,7 @@ import com.alfred.wearbridge.core.platform.CapabilityAvailability
 import com.alfred.wearbridge.core.platform.CapabilityId
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.platform.EffectiveConfig
+import com.alfred.wearbridge.core.platform.RomFamily
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.compat.AppAdaptationUiState
@@ -227,6 +228,9 @@ data class AppUiState(
     val isXiaomiRom: Boolean
         get() = deviceCapabilities.profile.isXiaomiRom
 
+    val isColorOsRom: Boolean
+        get() = deviceCapabilities.profile.romFamily == RomFamily.COLOR_OS
+
     /** Show Health Bridge on Xiaomi ROMs or when the user installed `com.mi.health` on any ROM. */
     val showHealthBridge: Boolean
         get() = isXiaomiRom || deviceCapabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
@@ -246,6 +250,14 @@ data class AppUiState(
     /** Show Xiaomi Sound Recorder auto-import strictly on Xiaomi ROMs. */
     val showVoiceRecorderMiImport: Boolean
         get() = isXiaomiRom
+
+    /** Effective target directory used when archiving received Watch Voice Recorder audio files. */
+    val resolvedVoiceRecorderExportDir: String
+        get() = effectiveConfig.resolvedVoiceRecorderExportDir
+
+    /** ROM default archive directory used when no custom directory is set. */
+    val defaultVoiceRecorderExportDir: String
+        get() = effectiveConfig.defaultVoiceRecorderExportDir
 
     /** Show dedicated vendor autostart shortcut only on ROMs that provide one. */
     val showAutostartEntry: Boolean
