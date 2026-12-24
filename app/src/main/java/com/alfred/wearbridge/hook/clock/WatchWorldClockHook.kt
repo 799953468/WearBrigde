@@ -9,6 +9,8 @@ import com.alfred.wearbridge.core.clock.BridgeWorldClockCity
 import com.alfred.wearbridge.core.clock.ClockBridgeContract
 import com.alfred.wearbridge.core.clock.WorldClockCodec
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.ClockBridgeTarget
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -59,8 +61,15 @@ internal object WatchWorldClockHook {
         Thread(runnable, "WearBridge-WatchWorldClock").apply { isDaemon = true }
     }
 
-    private val isEnabled: Boolean
-        get() = ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_WORLD_CLOCK_SYNC_ENABLED, true)
+    private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
+        if (!ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_WORLD_CLOCK_SYNC_ENABLED, true)) {
+            return null
+        }
+        return HookCapabilities.resolveClockBridge(context)
+    }
+
+    private fun isBridgeActive(context: Context? = null): Boolean =
+        activeClockTarget(context) != null
 
     fun install(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
@@ -72,6 +81,7 @@ internal object WatchWorldClockHook {
         installWCUtilHooks(cl)
         installWCDataHelperHooks(cl)
         ClockHookSupport.onApplicationReady("WatchWorldClockHook") { app ->
+            HookCapabilities.primeClockFallback(app)
             registerBridgeReceiver(app, cl)
         }
         HookLog.i("watch world clock hooks installed in ${target.processName}")
@@ -90,7 +100,8 @@ internal object WatchWorldClockHook {
             safely("hook worldclock ClockPackageInfo.initInfo") {
                 HookRuntime.hook(initInfo).intercept { chain ->
                     val result = chain.proceed()
-                    if (isEnabled) {
+                    val ctx = chain.args.firstOrNull() as? Context
+                    if (isBridgeActive(ctx)) {
                         spoofWorldClockInfo(infoCls)
                     }
                     result
@@ -100,7 +111,7 @@ internal object WatchWorldClockHook {
 
         for (method in Reflect.findMethods(infoCls, "isInstalled")) {
             safely("hook worldclock ClockPackageInfo.isInstalled") {
-                HookDsl.hookForceTrueWhen(method) { isEnabled }
+                HookDsl.hookForceTrueWhen(method) { isBridgeActive() }
             }
         }
     }
@@ -137,7 +148,7 @@ internal object WatchWorldClockHook {
         for (method in Reflect.findMethods(companionCls, "getDeviceManufacturer")) {
             safely("hook WCUtil.getDeviceManufacturer") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (isEnabled) "samsung" else chain.proceed()
+                    if (isBridgeActive()) "samsung" else chain.proceed()
                 }
             }
         }
@@ -152,8 +163,9 @@ internal object WatchWorldClockHook {
             for (method in Reflect.findMethods(companionCls, methodName)) {
                 safely("hook WCUtil.$methodName") {
                     HookRuntime.hook(method).intercept { chain ->
-                        if (!isEnabled) return@intercept chain.proceed()
-                        val ctx = chain.args.firstOrNull() as? Context ?: return@intercept Unit
+                        val ctx = chain.args.firstOrNull() as? Context
+                        if (!isBridgeActive(ctx)) return@intercept chain.proceed()
+                        if (ctx == null) return@intercept Unit
                         openDeskClock(ctx)
                         Unit
                     }
@@ -172,7 +184,8 @@ internal object WatchWorldClockHook {
         for (method in Reflect.findMethods(companionCls, "init")) {
             safely("hook WCDataHelper.init") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (isEnabled) {
+                    val ctx = chain.args.firstOrNull() as? Context
+                    if (isBridgeActive(ctx)) {
                         HookLog.i("WCDataHelper.init bypassed (using DeskClock worldclock bridge)")
                         Unit
                     } else {
@@ -186,8 +199,8 @@ internal object WatchWorldClockHook {
             val returnType = method.returnType
             safely("hook WCDataHelper.getClockData") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (!isEnabled) return@intercept chain.proceed()
                     val context = chain.args.getOrNull(0) as? Context ?: return@intercept chain.proceed()
+                    if (!isBridgeActive(context)) return@intercept chain.proceed()
                     val timestamp = (chain.args.getOrNull(1) as? Long) ?: System.currentTimeMillis()
                     val cities = queryDeskClockWorldClocks(context) ?: latestSnapshot.get().orEmpty()
                     val built = buildWorldClockReturnValue(cl, returnType, cities, timestamp)
@@ -212,7 +225,7 @@ internal object WatchWorldClockHook {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 val ctx = context?.applicationContext ?: app
-                if (!isEnabled) return
+                if (!isBridgeActive(ctx)) return
                 when (action) {
                     ClockBridgeContract.ACTION_WORLDCLOCK_LIST_CHANGED -> {
                         val json = intent.getStringExtra(ClockBridgeContract.EXTRA_WORLDCLOCKS_JSON)
@@ -319,7 +332,8 @@ internal object WatchWorldClockHook {
     }
 
     private fun openDeskClock(context: Context) = safely("open DeskClock from watch worldclock") {
-        val intent = context.packageManager.getLaunchIntentForPackage(PackageNames.DESKCLOCK)?.apply {
+        val clockPkg = activeClockTarget(context)?.packageName ?: return@safely
+        val intent = context.packageManager.getLaunchIntentForPackage(clockPkg)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } ?: return@safely
         context.startActivity(intent)

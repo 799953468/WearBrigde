@@ -7,6 +7,9 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.EffectiveConfig
 import com.alfred.wearbridge.core.telemetry.BluetoothBatteryPayload
 import com.alfred.wearbridge.core.telemetry.DeviceCenterPayload
 import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
@@ -19,13 +22,15 @@ import java.util.concurrent.Executors
 
 /**
  * Publishes live watch battery & connection state to:
- * 1. Android system Bluetooth (`com.android.bluetooth` via [BridgeActions.BLUETOOTH_BATTERY_PUBLISH]).
+ * 1. Android system Bluetooth (`com.android.bluetooth` or `com.google.android.bluetooth` via
+ *    [BridgeActions.BLUETOOTH_BATTERY_PUBLISH]).
  * 2. HyperOS Converged Device Control Center (`com.milink.service.device` via `com.mi.health:device`
- *    headless `content call`, falling back to explicit broadcast when Root is unavailable).
+ *    headless `content call`, gated strictly on [EffectiveConfig.watchDeviceCenterBridge]).
  */
 class WatchExternalPublishers(
     context: Context,
     private val shell: ShellExecutor = RootShell,
+    private val capabilitiesProvider: (() -> DeviceCapabilities)? = null,
 ) {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -38,25 +43,45 @@ class WatchExternalPublishers(
     @Volatile
     private var lastDeviceCenterPayload: DeviceCenterPayload? = null
 
-    /** Publishes updated state to both system Bluetooth and HyperOS Device Center asynchronously. */
+    /** Publishes updated state to system Bluetooth and (on HyperOS) Device Center asynchronously. */
     fun publish(
         state: WatchTelemetryState,
         config: SyncConfig,
         forceBluetooth: Boolean = false,
         forceDeviceCenter: Boolean = false,
     ) {
-        val btPayload = WatchSystemIntegrationPolicy.buildBluetoothPayload(state, config)
-        val dcPayload = WatchSystemIntegrationPolicy.buildDeviceCenterPayload(state, config)
+        val caps = capabilitiesProvider?.invoke()
+        val effective = caps?.let { EffectiveConfig(config, it) }
 
-        val shouldSendBt = forceBluetooth || btPayload != lastBluetoothPayload
-        val shouldSendDc = forceDeviceCenter || dcPayload != lastDeviceCenterPayload
+        val btTargetPackage = caps?.hostPackageOf(CapabilityId.BT_BATTERY_BROADCAST)
+            ?: PackageNames.BLUETOOTH_PACKAGES.firstOrNull(::isPackageInstalled)
+            ?: PackageNames.BLUETOOTH
+        val btConfig = if (effective != null && !effective.watchBluetoothBatteryBridge) {
+            config.copy(watchBluetoothBatteryBroadcast = false)
+        } else {
+            config
+        }
+        val btPayload = WatchSystemIntegrationPolicy.buildBluetoothPayload(state, btConfig)
+
+        val deviceCenterSupported = caps?.isAvailable(CapabilityId.HYPEROS_DEVICE_CENTER)
+            ?: (isPackageInstalled(PackageNames.MILINK_SERVICE) && isPackageInstalled(PackageNames.MI_HEALTH))
+        val dcConfig = if (effective != null && !effective.watchDeviceCenterBridge) {
+            config.copy(watchDeviceCenterBridge = false)
+        } else {
+            config
+        }
+        val dcPayload = WatchSystemIntegrationPolicy.buildDeviceCenterPayload(state, dcConfig)
+
+        val shouldSendBt = (caps == null || caps.isAvailable(CapabilityId.BT_BATTERY_BROADCAST)) &&
+            (forceBluetooth || btPayload != lastBluetoothPayload)
+        val shouldSendDc = deviceCenterSupported && (forceDeviceCenter || dcPayload != lastDeviceCenterPayload)
 
         if (!shouldSendBt && !shouldSendDc) return
 
         executor.execute {
             if (shouldSendBt) {
                 lastBluetoothPayload = btPayload
-                sendBluetoothBroadcast(btPayload)
+                sendBluetoothBroadcast(btPayload, btTargetPackage)
             }
             if (shouldSendDc) {
                 lastDeviceCenterPayload = dcPayload
@@ -65,10 +90,10 @@ class WatchExternalPublishers(
         }
     }
 
-    private fun sendBluetoothBroadcast(payload: BluetoothBatteryPayload) {
+    private fun sendBluetoothBroadcast(payload: BluetoothBatteryPayload, targetPackage: String) {
         try {
             val intent = Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
-                setPackage(PackageNames.BLUETOOTH)
+                setPackage(targetPackage)
                 addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                 if (!payload.macAddress.isNullOrBlank()) {
                     putExtra(BridgeActions.EXTRA_DEVICE_ID, payload.macAddress)
@@ -79,7 +104,7 @@ class WatchExternalPublishers(
             }
             appContext.sendBroadcast(intent)
         } catch (t: Throwable) {
-            Log.w(PackageNames.LOG_TAG, "failed to publish watch BT battery broadcast", t)
+            Log.w(PackageNames.LOG_TAG, "failed to publish watch BT battery broadcast to $targetPackage", t)
         }
     }
 

@@ -22,6 +22,7 @@ import com.alfred.wearbridge.hook.dnd.SleepSignalHook
 import com.alfred.wearbridge.hook.health.MiHealthSinkHook
 import com.alfred.wearbridge.hook.health.SHealthDumpHook
 import com.alfred.wearbridge.hook.recorder.WatchVoiceRecorderHook
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -65,9 +66,23 @@ class HookEntry : XposedModule() {
             return
         }
 
+        val pkg = param.packageName
+        // Collision pre-guard (#9 P1-1): AOSP / LineageOS / Honor ship `com.android.deskclock`
+        // without Xiaomi's AdditionProvider. Bail out before HookOrchestrator.onPackageReady and
+        // afterAppCreate to guarantee zero hook installation and zero CACHE_MISS loops.
+        if (pkg == PackageNames.DESKCLOCK &&
+            !HookCapabilities.isAdaptedXiaomiDeskClock(param.classLoader)
+        ) {
+            HookLog.i(
+                "non-Xiaomi DeskClock detected in ${HookRuntime.processName} " +
+                    "(AdditionProvider absent), skipping all hooks",
+            )
+            return
+        }
+
         val fastKey = computeFastKey(param)
         val target = HookTarget(
-            packageName = param.packageName,
+            packageName = pkg,
             processName = HookRuntime.processName,
             classLoader = param.classLoader,
             applicationInfo = param.applicationInfo,
@@ -76,12 +91,11 @@ class HookEntry : XposedModule() {
         )
         // Dispatch migrated declarative hook units (SupportApiGuard, WatchCameraController,
         // SHealthRegion, ShmRegion, SamsungPayGear).
-        safely("hook orchestrator ${param.packageName}") {
+        safely("hook orchestrator $pkg") {
             HookOrchestrator.shared.onPackageReady(target)
         }
 
         // Legacy non-migrated hook modules (to be migrated in Phases 3-4).
-        val pkg = param.packageName
         when {
             PackageNames.isWatchPlugin(pkg) -> {
                 if (param.isFirstPackage) {
@@ -110,7 +124,7 @@ class HookEntry : XposedModule() {
                 safely("Mi Health sink early") { MiHealthSinkHook.installEarly(target) }
                 afterAppCreate(target) { app -> MiHealthSinkHook.install(target, app) }
             }
-            pkg == PackageNames.BLUETOOTH -> {
+            PackageNames.isBluetoothPackage(pkg) -> {
                 safely("Bluetooth battery early") { BluetoothBatteryHook.installEarly(target) }
                 afterAppCreate(target) { app -> BluetoothBatteryHook.install(target, app) }
             }

@@ -28,4 +28,18 @@ class SHealthDumpHookTest {
         )
         assertFalse(SHealthDumpHook.isDbLockedError(IllegalStateException("unrelated error")))
     }
+
+    @Test
+    fun autoDumpRequiresHealthSinkReadyWhileManualDumpStillProceeds() {
+        assertTrue(SHealthDumpHook.shouldRunAutoDump(miHealthSync = true, healthAutoSync = true, healthSinkReady = true))
+        assertFalse(SHealthDumpHook.shouldRunAutoDump(miHealthSync = true, healthAutoSync = true, healthSinkReady = false))
+        assertFalse(SHealthDumpHook.shouldRunAutoDump(miHealthSync = false, healthAutoSync = true, healthSinkReady = true))
+        assertFalse(SHealthDumpHook.shouldRunAutoDump(miHealthSync = true, healthAutoSync = false, healthSinkReady = true))
+
+        // Auto-dump is blocked when sink is absent; manual trigger still proceeds.
+        assertFalse(SHealthDumpHook.shouldProceedWithDump(auto = true, healthSinkReady = false))
+        assertTrue(SHealthDumpHook.shouldProceedWithDump(auto = true, healthSinkReady = true))
+        assertTrue(SHealthDumpHook.shouldProceedWithDump(auto = false, healthSinkReady = false))
+        assertTrue(SHealthDumpHook.shouldProceedWithDump(auto = false, healthSinkReady = true))
+    }
 }

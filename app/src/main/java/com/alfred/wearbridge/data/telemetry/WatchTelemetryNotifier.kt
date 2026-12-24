@@ -8,22 +8,25 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.alfred.wearbridge.MainActivity
 import com.alfred.wearbridge.R
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.DeviceProfile
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryTransition
 
 /**
- * Posts ongoing charging/battery notifications (with Xiaomi HyperOS Focus / Super Island metadata
- * extras and automatic standard Android notification fallback) as well as full-charge and Bluetooth
- * disconnection alerts.
+ * Posts ongoing charging/battery notifications (attaching HyperOS Focus / Super Island extras
+ * strictly when [DeviceProfile.supportsHyperOsFocus] is true, and standard Android progress
+ * notifications everywhere else) as well as full-charge and Bluetooth disconnection alerts.
  */
-class WatchTelemetryNotifier(context: Context) {
+class WatchTelemetryNotifier(
+    context: Context,
+    private val profileProvider: (() -> DeviceProfile)? = null,
+) {
 
     private val appContext = context.applicationContext
 
@@ -65,7 +68,7 @@ class WatchTelemetryNotifier(context: Context) {
             .setProgress(100, level, false)
             .setContentIntent(launchMainPendingIntent())
 
-        if (isHyperOsOrMiuiDevice()) {
+        if (supportsHyperOsFocus()) {
             val extras = Bundle().apply {
                 putBoolean(EXTRA_MIUI_FOCUS_ENABLE, true)
                 putString(EXTRA_MIUI_FOCUS_TICKER, title)
@@ -137,7 +140,7 @@ class WatchTelemetryNotifier(context: Context) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_CHARGING,
-                    "手表充电进度（焦点通知）",
+                    "手表充电进度",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
                     description = "显示 Galaxy Watch 实时充电电量与预计剩余时间"
@@ -178,14 +181,8 @@ class WatchTelemetryNotifier(context: Context) {
         }
     }
 
-    private fun isHyperOsOrMiuiDevice(): Boolean {
-        val brand = Build.BRAND.orEmpty()
-        val manufacturer = Build.MANUFACTURER.orEmpty()
-        return brand.equals("Xiaomi", ignoreCase = true) ||
-            brand.equals("Redmi", ignoreCase = true) ||
-            brand.equals("POCO", ignoreCase = true) ||
-            manufacturer.equals("Xiaomi", ignoreCase = true)
-    }
+    private fun supportsHyperOsFocus(): Boolean =
+        profileProvider?.invoke()?.supportsHyperOsFocus == true
 
     companion object {
         const val CHANNEL_CHARGING = "watch_charging_status"

@@ -361,7 +361,7 @@ fun ApkCompatDetailSheet(
  * rather than 3rd-level nested cards.
  */
 @Composable
-private fun UnitCompatFlatCard(
+internal fun UnitCompatFlatCard(
     unit: UnitCompatUiItem,
     onResetBreaker: () -> Unit,
     onSetOverride: (UnitOverride?) -> Unit,
@@ -611,7 +611,7 @@ private fun UnitCompatFlatCard(
     }
 }
 
-private fun formatCompatTime(epochMs: Long): String {
+internal fun formatCompatTime(epochMs: Long): String {
     return compatTimeFormatter.format(
         Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()),
     )

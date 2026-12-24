@@ -2,6 +2,8 @@ package com.alfred.wearbridge.data.camera
 
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.platform.DefaultSystemCameraAdapter
+import com.alfred.wearbridge.data.platform.XiaomiCameraAdapter
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.ShellResult
 import org.junit.Assert.assertEquals
@@ -45,6 +47,7 @@ class CameraBridgeControllerTest {
             sleepMs = { ms -> sleptDurations.add(ms) },
             nowMs = { 1_700_000_000_000L },
             logger = {},
+            cameraAdapterProvider = { XiaomiCameraAdapter },
         )
 
         // 1. Start camera -> launches Xiaomi Camera and pushes started + state snapshot.
@@ -199,6 +202,7 @@ class CameraBridgeControllerTest {
             isScreenInteractive = { interactive },
             isKeyguardLocked = { keyguardLocked },
             resolveDisplaySize = { 1208 to 2624 },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
         )
 
         // 1. Launch while screen is off & locked -> wakes screen, launches STILL_IMAGE_CAMERA_SECURE, starts streamer.
@@ -241,6 +245,44 @@ class CameraBridgeControllerTest {
             pluginPackage = PackageNames.PLUGIN,
         )
         assertEquals("stop", streamerCalls.last())
+    }
+
+    @Test
+    fun usesImplicitDefaultCameraAndGenericCropOnNonXiaomiDevices() {
+        val shellCommands = mutableListOf<String>()
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(0, "")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ -> false },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, _, _ -> },
+            sleepMs = {},
+            nowMs = { 30_000L },
+            logger = {},
+            resolveDisplaySize = { 1208 to 2624 },
+            cameraAdapterProvider = { DefaultSystemCameraAdapter(resolvedPackage = null) },
+        )
+
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+        )
+        assertTrue(shellCommands.any { it.contains("STILL_IMAGE_CAMERA") && !it.contains("com.android.camera") })
+
+        shellCommands.clear()
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_SET_TOUCH_FOCUS,
+            value = """{"touchX":320.0,"touchY":320.0}""",
+            pluginPackage = PackageNames.PLUGIN,
+        )
+        // Generic 0.50f portrait crop center on 1208x2624 -> (604, 1312).
+        assertEquals(listOf("input tap 604 1312"), shellCommands)
     }
 
     private class FakeShell(

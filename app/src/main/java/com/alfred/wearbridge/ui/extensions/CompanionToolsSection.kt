@@ -49,21 +49,23 @@ fun CompanionToolsSection(
                         onAction(AppUiAction.ToggleVoiceRecorderEnhance(enabled))
                     },
                 )
+                if (state.showVoiceRecorderMiImport) {
+                    CardDivider()
+                    CompatAwareSwitchPreference(
+                        title = "自动导入小米录音机",
+                        summary = "接收手表录音后自动归档至手机录音机目录",
+                        checked = config.voiceRecorderMiImport,
+                        hookCompat = state.hookCompat,
+                        configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_MI_IMPORT,
+                        onInspectPackage = onInspectCompatPackage,
+                        onCheckedChange = { enabled ->
+                            onAction(AppUiAction.ToggleVoiceRecorderMiImport(enabled))
+                        },
+                    )
+                }
                 CardDivider()
                 CompatAwareSwitchPreference(
-                    title = "自动导入小米录音机",
-                    summary = "接收手表录音后自动归档至手机录音机目录",
-                    checked = config.voiceRecorderMiImport,
-                    hookCompat = state.hookCompat,
-                    configSwitchKey = SyncConfig.KEY_VOICE_RECORDER_MI_IMPORT,
-                    onInspectPackage = onInspectCompatPackage,
-                    onCheckedChange = { enabled ->
-                        onAction(AppUiAction.ToggleVoiceRecorderMiImport(enabled))
-                    },
-                )
-                CardDivider()
-                CompatAwareSwitchPreference(
-                    title = "手表遥控小米相机",
+                    title = "手表遥控相机",
                     summary = "解锁相机控制器远程快门、录像、变焦与实时预览",
                     checked = config.cameraControllerEnabled,
                     hookCompat = state.hookCompat,

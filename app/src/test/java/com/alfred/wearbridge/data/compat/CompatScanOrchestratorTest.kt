@@ -172,6 +172,83 @@ class CompatScanOrchestratorTest {
         assertEquals(listOf(PackageNames.SPAY_GEAR), removed)
     }
 
+    @Test
+    fun skipsDexKitScanForNonXiaomiDeskClockVariant() = runBlocking {
+        val apk = createDexApk("aosp_deskclock.apk")
+        val catalog = FakeCatalog(
+            mutableMapOf(
+                PackageNames.DESKCLOCK to InstalledPackageSnapshot(
+                    packageName = PackageNames.DESKCLOCK,
+                    versionName = "15.0",
+                    longVersionCode = 1500L,
+                    lastUpdateTime = 1000L,
+                    sourceDir = apk.absolutePath,
+                    providerClasses = setOf("com.android.deskclock.provider.ClockProvider"),
+                    providersInspected = true,
+                ),
+            ),
+        )
+        val store = CompatRemoteStore(tempFolder.newFolder("orch_aosp_clock"), InMemoryKvStore())
+        val repo = CompatRepository(store, catalog, registryProvider = { HookSpecRegistry.EMPTY })
+        val prepareCalls = AtomicInteger(0)
+        val accessProvider = object : ApkAccessProvider {
+            override fun prepare(input: InstalledPackageInput): PreparedApkAccess {
+                prepareCalls.incrementAndGet()
+                error("must not prepare APK for unsupported DeskClock variant")
+            }
+        }
+        val engine = ApkScannerEngine(
+            registry = HookSpecRegistry.EMPTY,
+            dexQueryEngine = object : DexQueryEngine {
+                override fun open(apkPaths: List<String>): DexSessionOpenResult =
+                    error("must not open DexKit for unsupported DeskClock variant")
+            },
+            apkAccessProvider = accessProvider,
+            moduleVersionCode = 12,
+            androidSdkInt = 35,
+        )
+        val orchestrator = CompatScanOrchestrator(
+            repository = repo,
+            scannerEngine = engine,
+            packageCatalog = catalog,
+            apkAccessProvider = accessProvider,
+            moduleVersionCode = 12,
+            androidSdkInt = 35,
+            registryProvider = { HookSpecRegistry.EMPTY },
+            scanDispatcher = Dispatchers.IO,
+        )
+
+        val outcome = orchestrator.scanPackage(PackageNames.DESKCLOCK)
+        assertTrue(orchestrator.isUnsupportedVariant(catalog.installed.getValue(PackageNames.DESKCLOCK)))
+        assertEquals(PackageScanOutcome.NotInstalled, outcome)
+        assertEquals(0, prepareCalls.get())
+    }
+
+    @Test
+    fun packageChangeReceiver_notifiesInspectedCompanionWithoutTriggeringDexScan() = runBlocking {
+        val scanned = ArrayList<String>()
+        val removed = ArrayList<String>()
+        val inspectedChanged = ArrayList<String>()
+        val receiver = PackageChangeReceiver(
+            onScanPackage = { scanned.add(it) },
+            onRemovePackage = { removed.add(it) },
+            debounceMs = 0L,
+            scope = this,
+        ).apply {
+            onInspectedPackageChanged = { inspectedChanged.add(it) }
+        }
+
+        receiver.handlePackageEvent("android.intent.action.PACKAGE_ADDED", PackageNames.WEARABLE, isReplacing = false)
+        receiver.handlePackageEvent("android.intent.action.PACKAGE_REPLACED", PackageNames.GOOGLE_BLUETOOTH, isReplacing = false)
+
+        kotlinx.coroutines.yield()
+        kotlinx.coroutines.delay(20L)
+
+        assertEquals(listOf(PackageNames.GOOGLE_BLUETOOTH), scanned)
+        assertEquals(listOf(PackageNames.WEARABLE, PackageNames.GOOGLE_BLUETOOTH), inspectedChanged)
+        assertTrue(removed.isEmpty())
+    }
+
     private fun createDexApk(name: String, extraByte: Byte = 1): File {
         val file = tempFolder.newFile(name)
         ZipOutputStream(FileOutputStream(file)).use { zos ->

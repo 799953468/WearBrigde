@@ -26,7 +26,15 @@
         <package android:name="com.android.soundrecorder" />
         <package android:name="com.android.calendar" />
         <package android:name="com.android.bluetooth" />
+        <package android:name="com.google.android.bluetooth" />
+        <package android:name="com.google.android.gms" />
         <package android:name="com.milink.service" />
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAMERA" />
+        </intent>
     </queries>
 
     <application

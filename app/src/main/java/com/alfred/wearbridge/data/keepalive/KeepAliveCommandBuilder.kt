@@ -34,9 +34,7 @@ object KeepAliveCommandBuilder {
 
     private val SAFE_PACKAGE_REGEX = Regex("^[a-zA-Z0-9._]+$")
     private val SAFE_AUTHORITY_REGEX = Regex("^[a-zA-Z0-9._:-]+$")
-
-    /** MIUI / HyperOS private AppOps: 10008 = OP_AUTO_START, 10021 = OP_BACKGROUND_START_ACTIVITY. */
-    private val MIUI_EXTRA_OPS = listOf("10008", "10021")
+    private val SAFE_APPOP_REGEX = Regex("^[A-Z0-9_]+$")
 
     private val STANDARD_APPOPS = listOf(
         "RUN_IN_BACKGROUND",
@@ -50,6 +48,9 @@ object KeepAliveCommandBuilder {
 
     fun isValidAuthority(authority: String): Boolean =
         authority.isNotBlank() && SAFE_AUTHORITY_REGEX.matches(authority)
+
+    fun isValidAppOp(appOp: String): Boolean =
+        appOp.isNotBlank() && SAFE_APPOP_REGEX.matches(appOp)
 
     /**
      * Builds a single batched Root script that inspects Doze whitelist, running processes
@@ -99,8 +100,10 @@ object KeepAliveCommandBuilder {
         protectOom: Boolean,
         oomScoreAdj: Int = KeepAliveConfig.TARGET_OOM_ADJ,
         reviveAuthorities: Map<String, String?> = emptyMap(),
+        extraAppOps: List<String> = emptyList(),
     ): Array<String> {
         val safePackages = packages.filter(::isValidPackageName).distinct()
+        val safeExtraOps = extraAppOps.filter(::isValidAppOp).distinct()
         val safeAdj = oomScoreAdj.coerceIn(-850, 0)
         val cmds = mutableListOf<String>()
 
@@ -119,7 +122,7 @@ object KeepAliveCommandBuilder {
             for (op in STANDARD_APPOPS) {
                 cmds += "cmd appops set $pkg $op allow >/dev/null 2>&1 || true"
             }
-            for (op in MIUI_EXTRA_OPS) {
+            for (op in safeExtraOps) {
                 cmds += "cmd appops set $pkg $op allow >/dev/null 2>&1 || true"
             }
         }
@@ -184,8 +187,12 @@ object KeepAliveCommandBuilder {
      * whitelist entries for [packages] without killing running processes or wiping unrelated
      * runtime permissions.
      */
-    fun buildRestoreDefaultsScript(packages: List<String>): Array<String> {
+    fun buildRestoreDefaultsScript(
+        packages: List<String>,
+        extraAppOps: List<String> = emptyList(),
+    ): Array<String> {
         val safePackages = packages.filter(::isValidPackageName).distinct()
+        val safeExtraOps = extraAppOps.filter(::isValidAppOp).distinct()
         val cmds = mutableListOf<String>()
         cmds += "echo '$MARKER_UID'"
         cmds += "id -u"
@@ -196,7 +203,7 @@ object KeepAliveCommandBuilder {
             for (op in STANDARD_APPOPS) {
                 cmds += "cmd appops set $pkg $op default >/dev/null 2>&1 || true"
             }
-            for (op in MIUI_EXTRA_OPS) {
+            for (op in safeExtraOps) {
                 cmds += "cmd appops set $pkg $op default >/dev/null 2>&1 || true"
             }
         }

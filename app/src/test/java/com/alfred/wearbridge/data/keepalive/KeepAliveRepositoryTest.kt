@@ -2,6 +2,12 @@ package com.alfred.wearbridge.data.keepalive
 
 import android.content.SharedPreferences
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.CapabilityAvailability
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.CapabilityResolution
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.platform.RomFamily
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.ShellResult
 import org.junit.Assert.assertEquals
@@ -171,6 +177,53 @@ class KeepAliveRepositoryTest {
         assertTrue(state.hasChecked)
         assertFalse(state.isLoading)
         assertTrue(state.targets.isEmpty())
+    }
+
+    @Test
+    fun injectsMiuiAppOpsOnlyOnXiaomiRomsAndExcludesUnadaptedDeskClock() {
+        var pixelScript = ""
+        val pixelCaps = DeviceCapabilities(
+            profile = DeviceProfile(romFamily = RomFamily.PIXEL_AOSP, manufacturer = "Google", sdkInt = 35),
+            items = mapOf(
+                CapabilityId.CLOCK_ALARM_BRIDGE to CapabilityResolution(
+                    id = CapabilityId.CLOCK_ALARM_BRIDGE,
+                    availability = CapabilityAvailability.HOST_APP_MISMATCH,
+                    hostPackage = PackageNames.DESKCLOCK,
+                ),
+            ),
+        )
+        val pixelRepo = KeepAliveRepository(
+            shell = FakeShell { cmds ->
+                pixelScript = cmds.joinToString("\n")
+                ShellResult(0, "${KeepAliveCommandBuilder.MARKER_UID}\n0\n${KeepAliveCommandBuilder.MARKER_EVENTS}")
+            },
+            prefsOverride = FakePrefs(),
+            installedCheck = { it == PackageNames.PLUGIN || it == PackageNames.DESKCLOCK },
+            capabilitiesProvider = { pixelCaps },
+        )
+        val pixelTargets = pixelRepo.resolveTargets(includeExtended = true).map { it.packageName }
+        assertFalse(PackageNames.DESKCLOCK in pixelTargets)
+        assertTrue(pixelRepo.applyKeepAlive().ok)
+        assertFalse(pixelScript.contains("10008"))
+        assertFalse(pixelScript.contains("10021"))
+
+        var hyperScript = ""
+        val hyperCaps = DeviceCapabilities(
+            profile = DeviceProfile(romFamily = RomFamily.HYPER_OS, romVersion = "OS2.0", sdkInt = 35),
+            items = emptyMap(),
+        )
+        val hyperRepo = KeepAliveRepository(
+            shell = FakeShell { cmds ->
+                hyperScript = cmds.joinToString("\n")
+                ShellResult(0, "${KeepAliveCommandBuilder.MARKER_UID}\n0\n${KeepAliveCommandBuilder.MARKER_EVENTS}")
+            },
+            prefsOverride = FakePrefs(),
+            installedCheck = { it == PackageNames.PLUGIN },
+            capabilitiesProvider = { hyperCaps },
+        )
+        assertTrue(hyperRepo.applyKeepAlive().ok)
+        assertTrue(hyperScript.contains("cmd appops set ${PackageNames.PLUGIN} 10008 allow"))
+        assertTrue(hyperScript.contains("cmd appops set ${PackageNames.PLUGIN} 10021 allow"))
     }
 
     private class FakeShell(

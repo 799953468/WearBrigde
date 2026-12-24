@@ -3,6 +3,8 @@ package com.alfred.wearbridge.core.config
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 
 /** DND level to use on the phone while the watch is asleep. */
 enum class DndLevel(val filter: Int, val label: String) {
@@ -219,6 +221,8 @@ data class SyncConfig(
         const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
+        const val KEY_CONFIG_SCHEMA_VERSION = "config_schema_version"
+        const val CURRENT_CONFIG_SCHEMA_VERSION = 2
 
         const val MIN_OFF_DELAY_MS = 0L
         const val MAX_OFF_DELAY_MS = 60_000L
@@ -243,6 +247,33 @@ data class SyncConfig(
         )
 
         private val DEFAULT = SyncConfig()
+
+        /**
+         * Returns capability-aware default switches for a fresh installation.
+         *
+         * Universal features stay enabled on every non-Samsung Android 14+ device, while
+         * Xiaomi/HyperOS-bound or optional-host features default to `false` when the host
+         * capability is absent (while preserving full-on defaults on Xiaomi/HyperOS devices).
+         */
+        fun defaultsFor(capabilities: DeviceCapabilities): SyncConfig {
+            val miHealthReady = capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+            val alarmReady = capabilities.isAvailable(CapabilityId.CLOCK_ALARM_BRIDGE)
+            val timerReady = capabilities.isAvailable(CapabilityId.CLOCK_TIMER_BRIDGE)
+            val worldClockReady = capabilities.isAvailable(CapabilityId.CLOCK_WORLDCLOCK_BRIDGE)
+            val deviceCenterReady = capabilities.isAvailable(CapabilityId.HYPEROS_DEVICE_CENTER)
+            val miRecorderReady = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI)
+            val btBatteryReady = capabilities.isAvailable(CapabilityId.BT_BATTERY_BROADCAST)
+            return DEFAULT.copy(
+                miHealthSync = miHealthReady,
+                healthAutoSync = miHealthReady,
+                alarmSync = alarmReady,
+                timerSyncEnabled = timerReady,
+                worldClockSyncEnabled = worldClockReady,
+                watchDeviceCenterBridge = deviceCenterReady,
+                voiceRecorderMiImport = miRecorderReady,
+                watchBluetoothBatteryBroadcast = btBatteryReady,
+            )
+        }
 
         fun sharedPrefs(context: Context): SharedPreferences =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

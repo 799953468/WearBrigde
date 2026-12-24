@@ -86,7 +86,7 @@ class CompatScanOrchestrator(
     }
 
     /**
-     * Sweeps all 9 scoped packages: prunes manifests for uninstalled packages and scans any
+     * Sweeps all 12 scoped packages: prunes manifests for uninstalled packages and scans any
      * installed package whose manifest is missing or stale (or all installed when [force] is true).
      */
     suspend fun scanStalePackages(force: Boolean = false): Map<String, PackageScanOutcome> {
@@ -153,6 +153,16 @@ class CompatScanOrchestrator(
             return PackageScanOutcome.NotInstalled
         }
 
+        // Skip DexKit scan for known same-package unsupported variants (e.g. AOSP DeskClock
+        // lacking Xiaomi AdditionProvider) so non-Xiaomi devices never waste native scan RAM,
+        // never count it as a scan failure, and never loop on unsupported packages.
+        if (isUnsupportedVariant(installed)) {
+            if (repository.manifestFor(packageName) != null) {
+                repository.recordPackageRemoved(packageName)
+            }
+            return PackageScanOutcome.NotInstalled
+        }
+
         val currentFastKey = computeFastKey(installed)
         val cached = repository.manifestFor(packageName)
         if (!force &&
@@ -210,6 +220,12 @@ class CompatScanOrchestrator(
         )
     }
 
+    fun isUnsupportedVariant(installed: InstalledPackageSnapshot): Boolean {
+        if (installed.packageName != PackageNames.DESKCLOCK) return false
+        if (!installed.providersInspected && installed.providerClasses.isEmpty()) return false
+        return DESKCLOCK_ADDITION_PROVIDER !in installed.providerClasses
+    }
+
     private fun logWarn(msg: String, t: Throwable) {
         try {
             Log.w(TAG, msg, t)
@@ -220,6 +236,8 @@ class CompatScanOrchestrator(
     companion object {
         private const val TAG = "CompatScanOrchestrator"
         private const val MAX_MID_SCAN_ATTEMPTS = 2
+        internal const val DESKCLOCK_ADDITION_PROVIDER =
+            "com.android.deskclock.addition.AdditionProvider"
 
         private fun defaultBackgroundScanDispatcher(): CoroutineDispatcher =
             Executors.newSingleThreadExecutor { runnable ->

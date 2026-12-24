@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.data.platform.RomPowerAdapter
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.telemetry.EventLogStore
@@ -29,6 +32,11 @@ class KeepAliveRepository(
         findMainProcessProviderAuthority(context, pkg)
     },
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val capabilitiesProvider: (() -> DeviceCapabilities)? = null,
+    private val extraAppOpsProvider: () -> List<String> = {
+        capabilitiesProvider?.invoke()?.profile?.let { RomPowerAdapter.forProfile(it).extraKeepAliveAppOps }
+            .orEmpty()
+    },
 ) {
     private val prefs: SharedPreferences? = prefsOverride
         ?: context?.applicationContext?.getSharedPreferences(
@@ -105,6 +113,7 @@ class KeepAliveRepository(
             )
         }
         if (includeExtended) {
+            val caps = capabilitiesProvider?.invoke()
             if (installedCheck(PackageNames.SHEALTH)) {
                 result += KeepAliveTarget(
                     packageName = PackageNames.SHEALTH,
@@ -112,14 +121,18 @@ class KeepAliveRepository(
                     tier = KeepAliveTargetTier.EXTENDED,
                 )
             }
-            if (installedCheck(PackageNames.MI_HEALTH)) {
+            if (installedCheck(PackageNames.MI_HEALTH) &&
+                (caps == null || caps.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH))
+            ) {
                 result += KeepAliveTarget(
                     packageName = PackageNames.MI_HEALTH,
                     label = "小米运动健康",
                     tier = KeepAliveTargetTier.EXTENDED,
                 )
             }
-            if (installedCheck(PackageNames.DESKCLOCK)) {
+            if (installedCheck(PackageNames.DESKCLOCK) &&
+                (caps == null || caps.isAvailable(CapabilityId.CLOCK_ALARM_BRIDGE))
+            ) {
                 result += KeepAliveTarget(
                     packageName = PackageNames.DESKCLOCK,
                     label = "系统时钟",
@@ -190,6 +203,7 @@ class KeepAliveRepository(
                 protectOom = config.protectOom,
                 oomScoreAdj = KeepAliveConfig.TARGET_OOM_ADJ,
                 reviveAuthorities = reviveAuthorities,
+                extraAppOps = extraAppOpsProvider(),
             )
             val out = shell.exec(*script, timeoutSec = SHELL_TIMEOUT_SEC)
             val metrics = KeepAliveStatusParser.parseApplyOutput(out.text)
@@ -245,7 +259,10 @@ class KeepAliveRepository(
         val packages = targets.map { it.packageName }
 
         val out = shell.exec(
-            *KeepAliveCommandBuilder.buildRestoreDefaultsScript(packages),
+            *KeepAliveCommandBuilder.buildRestoreDefaultsScript(
+                packages = packages,
+                extraAppOps = extraAppOpsProvider(),
+            ),
             timeoutSec = SHELL_TIMEOUT_SEC,
         )
         val rootOk = out.ok && KeepAliveStatusParser.parseRootGrantedOnly(out.text)

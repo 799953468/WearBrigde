@@ -30,13 +30,16 @@ enum class EcologyModule(val title: String) {
     WATCH_PLUGIN("手表插件"),
 }
 
-private val EcologySegmentTabs = listOf("生态解锁", "健康桥接", "工具与插件")
+private enum class EcologySegment(val label: String) {
+    UNLOCK("生态解锁"),
+    HEALTH("健康桥接"),
+    TOOLS("工具与插件"),
+}
 
 /**
- * Ecosystem & Health ("生态与健康") 3-segment workbench:
- * - Segment 0 (`生态解锁`): 9 Samsung ecosystem unlock switches grouped cleanly by host app
- * - Segment 1 (`健康桥接`): pipeline status, sync switches, collapsible 21-category matrix & diagnostics
- * - Segment 2 (`工具与插件`): companion tools, wireless APK installer, and watch plugin console
+ * Ecosystem & Health ("生态与健康") workbench:
+ * - On Xiaomi ROMs (or when `com.mi.health` is installed): 3 segments (`生态解锁`, `健康桥接`, `工具与插件`)
+ * - On non-Xiaomi ROMs without `com.mi.health`: 2 segments (`生态解锁`, `工具与插件`), completely hiding Health Bridge.
  */
 @Composable
 fun ExtensionsScreen(
@@ -50,23 +53,31 @@ fun ExtensionsScreen(
     activeModule: EcologyModule? = null,
     @Suppress("UNUSED_PARAMETER") onOpenModule: (EcologyModule) -> Unit = {},
 ) {
-    val effectiveSegment = when (activeModule) {
+    val showHealth = state.showHealthBridge
+    val visibleSegments = if (showHealth) {
+        listOf(EcologySegment.UNLOCK, EcologySegment.HEALTH, EcologySegment.TOOLS)
+    } else {
+        listOf(EcologySegment.UNLOCK, EcologySegment.TOOLS)
+    }
+
+    val effectiveSegmentKind = when (activeModule) {
         EcologyModule.WEARABLE_UNLOCK,
         EcologyModule.HEALTH_UNLOCK,
-        EcologyModule.SPAY_UNLOCK -> 0
+        EcologyModule.SPAY_UNLOCK -> EcologySegment.UNLOCK
 
-        EcologyModule.HEALTH_BRIDGE -> 1
+        EcologyModule.HEALTH_BRIDGE -> if (showHealth) EcologySegment.HEALTH else EcologySegment.UNLOCK
 
         EcologyModule.COMPANION_TOOLS,
-        EcologyModule.WATCH_PLUGIN -> 2
+        EcologyModule.WATCH_PLUGIN -> EcologySegment.TOOLS
 
-        null -> selectedSegment.coerceIn(0, EcologySegmentTabs.lastIndex)
+        null -> visibleSegments[selectedSegment.coerceIn(0, visibleSegments.lastIndex)]
     }
+    val effectiveSegmentIndex = visibleSegments.indexOf(effectiveSegmentKind).coerceAtLeast(0)
 
     var showTerminalSheet by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(effectiveSegment, state.isRootGranted) {
-        if (effectiveSegment == 1 &&
+    LaunchedEffect(effectiveSegmentKind, state.isRootGranted) {
+        if (effectiveSegmentKind == EcologySegment.HEALTH &&
             state.isRootGranted &&
             !state.healthBridge.isLoadingSummary &&
             !state.healthBridge.hasDump &&
@@ -82,7 +93,7 @@ fun ExtensionsScreen(
         plugin.securityError != null ||
         plugin.lastResult != null
 
-    val showStickyTerminalDock = effectiveSegment == 2 &&
+    val showStickyTerminalDock = effectiveSegmentKind == EcologySegment.TOOLS &&
         (activeModule == null || activeModule == EcologyModule.WATCH_PLUGIN) &&
         hasTerminalActivity
 
@@ -101,8 +112,8 @@ fun ExtensionsScreen(
             if (activeModule == null) {
                 item(key = "extensions_segment_bar") {
                     SegmentedTabBar(
-                        tabs = EcologySegmentTabs,
-                        selectedIndex = effectiveSegment,
+                        tabs = visibleSegments.map { it.label },
+                        selectedIndex = effectiveSegmentIndex,
                         onSelect = onSelectSegment,
                     )
                 }
@@ -136,11 +147,19 @@ fun ExtensionsScreen(
                         }
 
                         EcologyModule.HEALTH_BRIDGE -> {
-                            HealthBridgeSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
+                            if (showHealth) {
+                                HealthBridgeSection(
+                                    state = state,
+                                    onAction = onAction,
+                                    onInspectCompatPackage = onInspectCompatPackage,
+                                )
+                            } else {
+                                UnlockSuiteSection(
+                                    state = state,
+                                    onAction = onAction,
+                                    onInspectCompatPackage = onInspectCompatPackage,
+                                )
+                            }
                         }
 
                         EcologyModule.COMPANION_TOOLS -> {
@@ -161,8 +180,8 @@ fun ExtensionsScreen(
                     }
                 }
             } else {
-                when (effectiveSegment) {
-                    0 -> {
+                when (effectiveSegmentKind) {
+                    EcologySegment.UNLOCK -> {
                         item(key = "segment_unlock_suite") {
                             UnlockSuiteSection(
                                 state = state,
@@ -172,7 +191,7 @@ fun ExtensionsScreen(
                         }
                     }
 
-                    1 -> {
+                    EcologySegment.HEALTH -> {
                         item(key = "segment_health_bridge") {
                             HealthBridgeSection(
                                 state = state,
@@ -182,7 +201,7 @@ fun ExtensionsScreen(
                         }
                     }
 
-                    else -> {
+                    EcologySegment.TOOLS -> {
                         item(key = "segment_companion_tools") {
                             CompanionToolsSection(
                                 state = state,

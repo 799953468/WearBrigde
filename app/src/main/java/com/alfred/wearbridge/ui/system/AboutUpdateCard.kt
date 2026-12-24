@@ -64,6 +64,7 @@ fun AboutUpdateCard(
     onOpenReleaseNotes: () -> Unit,
     onOpenScopeSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEnvironment: (() -> Unit)? = null,
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
@@ -286,11 +287,15 @@ fun AboutUpdateCard(
 
             CardDivider()
 
+            val scopeSummary = state.adaptationState?.let { adapt ->
+                "${adapt.totalCount} 项适用软件 · 查看版本范围与作用域"
+            } ?: "${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名"
+
             BridgeActionRow(
-                title = "LSPosed 作用域清单",
-                summary = "${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名",
+                title = "适配软件范围与作用域",
+                summary = scopeSummary,
                 summaryMaxLines = 1,
-                onClick = onOpenScopeSheet,
+                onClick = onOpenEnvironment ?: onOpenScopeSheet,
             )
 
             CardDivider()

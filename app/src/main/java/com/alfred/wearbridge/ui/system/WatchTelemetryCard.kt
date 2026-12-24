@@ -74,10 +74,18 @@ fun WatchTelemetryCard(
         null
     }
 
-    val btMissingScope = state.hookCompat.packageSummary(PackageNames.BLUETOOTH)
+    val btPkg = state.effectiveConfig.bluetoothHostPackage
+        .takeIf { it.isNotBlank() }
+        ?: PackageNames.BLUETOOTH_PACKAGES.firstOrNull { pkg ->
+            state.hookCompat.packageSummary(pkg)?.installed == true
+        }
+        ?: PackageNames.BLUETOOTH
+    val btMissingScope = state.hookCompat.packageSummary(btPkg)
         ?.let { it.installed && it.inLspScope == false } == true
-    val miHealthMissingScope = state.hookCompat.packageSummary(PackageNames.MI_HEALTH)
-        ?.let { it.installed && it.inLspScope == false } == true
+    val miHealthMissingScope = state.showDeviceCenterBridge &&
+        state.hookCompat.packageSummary(PackageNames.MI_HEALTH)
+            ?.let { it.installed && it.inLspScope == false } == true
+    val supportsFocus = state.deviceCapabilities.profile.supportsHyperOsFocus
 
     Column(
         modifier = modifier,
@@ -235,14 +243,18 @@ fun WatchTelemetryCard(
             }
         }
 
-        // Group 1: Focus notifications & charging alerts
+        // Group 1: Charging notifications & alerts
         Column {
-            SectionHeader(title = "焦点通知与充电提醒")
+            SectionHeader(title = if (supportsFocus) "焦点通知与充电提醒" else "充电与状态通知")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 BridgeSwitchRow(
-                    title = "手表电量与焦点通知",
-                    summary = "充电时自动推送 HyperOS 实时焦点通知",
+                    title = if (supportsFocus) "手表电量与焦点通知" else "手表电量与充电通知",
+                    summary = if (supportsFocus) {
+                        "充电时自动推送 HyperOS 实时焦点通知"
+                    } else {
+                        "充电时推送常驻实时电量进度通知"
+                    },
                     summaryMaxLines = 1,
                     checked = config.watchBatteryTelemetry,
                     onCheckedChange = { enabled ->
@@ -285,9 +297,9 @@ fun WatchTelemetryCard(
             }
         }
 
-        // Group 2: HyperOS system-level integration
+        // Group 2: System-level integration (HyperOS Device Center strictly hidden on non-Xiaomi)
         Column {
-            SectionHeader(title = "HyperOS 系统级集成")
+            SectionHeader(title = "系统级集成")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 BridgeSwitchRow(
@@ -304,21 +316,23 @@ fun WatchTelemetryCard(
                         onAction(AppUiAction.ToggleWatchBluetoothBatteryBroadcast(enabled))
                     },
                 )
-                CardDivider()
-                BridgeSwitchRow(
-                    title = "接入融合设备中心",
-                    summary = if (miHealthMissingScope) {
-                        "需在 LSPosed 勾选「小米运动健康」作用域"
-                    } else {
-                        "在 HyperOS 控制中心融合设备面板展示手表状态"
-                    },
-                    summaryMaxLines = 2,
-                    checked = config.watchDeviceCenterBridge,
-                    enabled = config.watchBatteryTelemetry,
-                    onCheckedChange = { enabled ->
-                        onAction(AppUiAction.ToggleWatchDeviceCenterBridge(enabled))
-                    },
-                )
+                if (state.showDeviceCenterBridge) {
+                    CardDivider()
+                    BridgeSwitchRow(
+                        title = "接入融合设备中心",
+                        summary = if (miHealthMissingScope) {
+                            "需在 LSPosed 勾选「小米运动健康」作用域"
+                        } else {
+                            "在 HyperOS 控制中心融合设备面板展示手表状态"
+                        },
+                        summaryMaxLines = 2,
+                        checked = config.watchDeviceCenterBridge,
+                        enabled = config.watchBatteryTelemetry,
+                        onCheckedChange = { enabled ->
+                            onAction(AppUiAction.ToggleWatchDeviceCenterBridge(enabled))
+                        },
+                    )
+                }
             }
         }
     }

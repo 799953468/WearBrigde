@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateDownloader
@@ -465,7 +467,7 @@ private val ScopeEntries = listOf(
         true,
     ),
     ScopeEntry(
-        "系统时钟 (小米时钟)",
+        "小米时钟",
         PackageNames.DESKCLOCK,
         "手机闹钟、倒计时与世界时钟双向同步、响铃提醒推送与手表端控制",
         false,
@@ -491,27 +493,47 @@ private val ScopeEntries = listOf(
     ScopeEntry(
         "小米运动健康",
         PackageNames.MI_HEALTH,
-        "后台无头写入 21 类手表健康/运动/睡眠数据，并接入 HyperOS 融合设备控制中心",
+        "后台无头写入 21 类手表健康、运动与睡眠数据",
         false,
     ),
     ScopeEntry(
-        "系统蓝牙",
+        "系统蓝牙 (AOSP / OEM)",
         PackageNames.BLUETOOTH,
         "向系统蓝牙公告手表实时电量与充电状态（蓝牙设置、状态栏与电量小部件）",
         false,
     ),
+    ScopeEntry(
+        "系统蓝牙 (Google Mainline)",
+        PackageNames.GOOGLE_BLUETOOTH,
+        "Pixel / GMS Mainline 机型的系统蓝牙电量公告服务",
+        false,
+    ),
 )
 
-/** Bottom sheet listing all 11 LSPosed scope packages with live install/compat badges and 1-tap copy actions. */
+/** Bottom sheet listing applicable LSPosed scope packages with live install/compat badges and 1-tap copy actions. */
 @Composable
 fun ScopeInfoSheet(
     show: Boolean,
     onCopyPackage: (label: String, pkg: String) -> Unit,
     onDismiss: () -> Unit,
     hookCompat: HookCompatUiState = HookCompatUiState(),
+    capabilities: DeviceCapabilities = DeviceCapabilities.unknown(),
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
+    val isXiaomi = capabilities.profile.isXiaomiRom
+    val showMiHealth = isXiaomi || capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+    val btHostPkg = capabilities.hostPackageOf(CapabilityId.BT_BATTERY_BROADCAST)
+
+    val visibleEntries = ScopeEntries.filter { entry ->
+        when (entry.pkg) {
+            PackageNames.DESKCLOCK -> isXiaomi
+            PackageNames.MI_HEALTH -> showMiHealth
+            PackageNames.BLUETOOTH -> btHostPkg == null || btHostPkg == PackageNames.BLUETOOTH
+            PackageNames.GOOGLE_BLUETOOTH -> btHostPkg == PackageNames.GOOGLE_BLUETOOTH
+            else -> true
+        }
+    }
 
     WindowBottomSheet(
         show = show,
@@ -526,12 +548,12 @@ fun ScopeInfoSheet(
                 .padding(bottom = 20.dp),
         ) {
             Text(
-                text = "共 ${ScopeEntries.size} 个支持作用域（手表插件按已安装机型勾选其一即可）；启用模块或修改作用域后，请重启手机让 Hook 生效。",
+                text = "当前设备适用 ${visibleEntries.size} 个作用域（手表插件按已安装机型勾选其一即可）；启用模块或修改作用域后，请重启手机让 Hook 生效。",
                 style = type.cardSummary,
                 color = colors.inkSecondary,
             )
             Spacer(Modifier.height(12.dp))
-            ScopeEntries.forEachIndexed { index, entry ->
+            visibleEntries.forEachIndexed { index, entry ->
                 if (index > 0) {
                     HorizontalDivider(
                         thickness = WearBridgeTokens.DividerThickness,

@@ -32,6 +32,7 @@ import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
+import com.alfred.wearbridge.ui.compat.SetupCoreAppsCard
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
@@ -269,7 +270,11 @@ fun SetupScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "为非三星手机补全 Galaxy Watch 双向联动、21 类健康桥接、穿戴解锁与 Root 守护。",
+                                text = if (state.showHealthBridge) {
+                                    "为非三星手机补全 Galaxy Watch 双向联动、21 类健康桥接、穿戴解锁与 Root 守护。"
+                                } else {
+                                    "为非三星安卓手机补全 Galaxy Watch 双向联动、穿戴生态解锁、实用工具与 Root 守护。"
+                                },
                                 style = type.cardSummary,
                                 color = colors.inkSecondary,
                             )
@@ -344,21 +349,40 @@ fun SetupScreen(
                 )
             }
 
-            // Installed target APK compatibility summary
+            // Core software adaptation status (always shows required base apps + installed applicable items)
             item(key = "group_compat") {
-                HookCompatOverviewCard(
-                    compat = state.hookCompat,
-                    isModuleActive = state.isModuleActive,
-                    onAction = onAction,
-                    onInspectPackage = onInspectCompatPackage,
-                    installedOnly = true,
-                )
+                val adaptation = state.adaptationState
+                if (adaptation != null) {
+                    SetupCoreAppsCard(
+                        adaptation = adaptation,
+                        hookCompat = state.hookCompat,
+                        isModuleActive = state.isModuleActive,
+                        onAction = onAction,
+                        onInspectApp = { appId -> onAction(AppUiAction.InspectSupportedApp(appId)) },
+                    )
+                } else {
+                    HookCompatOverviewCard(
+                        compat = state.hookCompat,
+                        isModuleActive = state.isModuleActive,
+                        onAction = onAction,
+                        onInspectPackage = onInspectCompatPackage,
+                        installedOnly = true,
+                    )
+                }
             }
 
-            // Scope guidance callout
+            // Dynamic ROM-aware LSPosed scope guidance callout
             item(key = "scope_hint") {
+                val optionalScopes = buildList {
+                    if (state.hasAdaptedClock) add("小米时钟")
+                    add("三星健康")
+                    add("健康监测器")
+                    add("智能卡")
+                    if (state.showHealthBridge) add("小米运动健康")
+                    add("系统蓝牙")
+                }.joinToString("、")
                 InlineCallout(
-                    text = "请在 LSPosed 勾选当前手表插件（${report.pluginPackage}），并按需勾选时钟、三星健康、健康监测器、智能卡、小米运动健康与系统蓝牙，修改后重启手机生效。",
+                    text = "请在 LSPosed 勾选当前手表插件（${report.pluginPackage}），并按需勾选$optionalScopes，修改后重启手机生效。",
                     tone = CalloutTone.INFO,
                     icon = MiuixIcons.Info,
                 )

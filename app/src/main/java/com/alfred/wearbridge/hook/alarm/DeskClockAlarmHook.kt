@@ -13,6 +13,7 @@ import com.alfred.wearbridge.core.alarm.AlarmJsonCodec
 import com.alfred.wearbridge.core.alarm.BridgeAlarm
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -78,6 +79,10 @@ internal object DeskClockAlarmHook {
     fun installEarly(target: HookTarget) {
         if (target.packageName != PackageNames.DESKCLOCK) return
         if (target.processName != PackageNames.DESKCLOCK) return
+        if (!HookCapabilities.isAdaptedXiaomiDeskClock(target.classLoader)) {
+            HookLog.i("DeskClock AdditionProvider not found in ${target.processName}, alarm hook skipped")
+            return
+        }
         if (!earlyInstalled.compareAndSet(false, true)) return
 
         hostClassLoader = target.classLoader
@@ -90,6 +95,7 @@ internal object DeskClockAlarmHook {
     fun install(target: HookTarget, app: Application) {
         if (target.packageName != PackageNames.DESKCLOCK) return
         if (target.processName != PackageNames.DESKCLOCK) return
+        if (!HookCapabilities.isAdaptedXiaomiDeskClock(target.classLoader)) return
         hostApp = app
         hostClassLoader = target.classLoader
         installEarly(target)

@@ -2,28 +2,27 @@ package com.alfred.wearbridge.ui.system
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.compat.EnvironmentReadinessHeroCard
 import com.alfred.wearbridge.ui.compat.HookCompatOverviewCard
-import com.alfred.wearbridge.ui.components.ActionChip
+import com.alfred.wearbridge.ui.compat.SupportedAppMatrixSection
 import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.CardDivider
-import com.alfred.wearbridge.ui.components.PillarHeaderCard
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.SurfaceCard
-import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
- * Environment readiness summary, 11-package Hook Compatibility diagnostic matrix,
- * Galaxy Watch + LSPosed framework utilities, and DND permissions console.
+ * Unified Environment & Software Adaptation workbench:
+ * - Top device profile & readiness KPI hero card ([EnvironmentReadinessHeroCard])
+ * - 3-group software adaptation range & installed version comparison matrix ([SupportedAppMatrixSection])
+ * - Galaxy Watch + LSPosed framework utilities and DND permission controls
  */
 @Composable
 fun EnvironmentToolsSection(
@@ -39,108 +38,34 @@ fun EnvironmentToolsSection(
     val canRoot = state.canRunRoot
     val rootHint = if (rootOk) null else "需要 Root"
     val dndReady = report.dndOk
-
-    val compatFaultCount = state.hookCompat.totalRuntimeFailedUnits + state.hookCompat.totalAutoDisabledUnits
-    val unscopedCount = state.hookCompat.packages.values.count { it.installed && it.inLspScope == false }
-
-    val readinessAccent = when {
-        compatFaultCount > 0 -> colors.danger
-        !state.isChecked -> colors.primary
-        report.allOk && unscopedCount == 0 -> colors.success
-        report.requiredOk -> colors.primary
-        else -> colors.warning
-    }
-    val readinessContainer = when {
-        compatFaultCount > 0 -> colors.dangerContainer
-        !state.isChecked -> colors.primaryContainer
-        report.allOk && unscopedCount == 0 -> colors.successContainer
-        report.requiredOk -> colors.primaryContainer
-        else -> colors.warningContainer
-    }
-    val readinessBadgeFg = when {
-        compatFaultCount > 0 -> colors.onDangerContainer
-        !state.isChecked -> colors.onPrimaryContainer
-        report.allOk && unscopedCount == 0 -> colors.onSuccessContainer
-        report.requiredOk -> colors.onPrimaryContainer
-        else -> colors.onWarningContainer
-    }
-
-    val headerTitle = if (state.isChecked) {
-        "环境检查 ${report.readyCount}/${report.totalCount} 已通过"
-    } else {
-        "正在检查运行环境…"
-    }
-
-    val headerSubtitle = buildString {
-        if (!state.isChecked) {
-            append("")
-        } else if (compatFaultCount > 0 || unscopedCount > 0) {
-            val parts = ArrayList<String>(2)
-            if (compatFaultCount > 0) {
-                parts.add("$compatFaultCount 项 Hook 异常")
-            }
-            if (unscopedCount > 0) {
-                parts.add("$unscopedCount 项作用域待勾选")
-            }
-            append(parts.joinToString(" · "))
-        } else if (report.allOk) {
-            append("")
-        } else if (report.requiredOk) {
-            append("还有 ${report.totalCount - report.readyCount} 项推荐优化")
-        } else {
-            append("有必需项未就绪")
-        }
-    }
+    val adaptation = state.adaptationState
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.SectionGap),
     ) {
-        PillarHeaderCard(
-            title = headerTitle,
-            subtitle = headerSubtitle,
-            icon = WearBridgeIcons.HookShieldScan,
-            accentColor = readinessAccent,
-            accentContainer = readinessContainer,
-            badgeText = if (state.isChecked) {
-                if (compatFaultCount > 0) "$compatFaultCount 项异常" else "${report.readyCount}/${report.totalCount}"
-            } else {
-                null
-            },
-            badgeContentColor = readinessBadgeFg,
-            badgeContainerColor = readinessContainer,
-            badgeDotColor = if (state.isChecked) readinessAccent else null,
-            borderActive = compatFaultCount > 0 || (state.isChecked && !report.requiredOk),
-            footer = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (rootOk && !report.allOk) {
-                        ActionChip(
-                            text = "Root 一键修复",
-                            prominent = true,
-                            enabled = canRoot,
-                            accentColor = colors.primary,
-                            onClick = { onAction(AppUiAction.FixAllWithRoot) },
-                        )
-                    }
-                    ActionChip(
-                        text = "权限向导",
-                        prominent = !report.requiredOk && !rootOk,
-                        accentColor = if (!report.requiredOk) colors.warning else colors.primary,
-                        onClick = onOpenSetup,
-                    )
-                }
-            },
+        EnvironmentReadinessHeroCard(
+            state = state,
+            onAction = onAction,
+            onOpenSetup = onOpenSetup,
         )
 
-        HookCompatOverviewCard(
-            compat = state.hookCompat,
-            isModuleActive = state.isModuleActive,
-            onAction = onAction,
-            onInspectPackage = onInspectCompatPackage,
-        )
+        if (adaptation != null) {
+            SupportedAppMatrixSection(
+                adaptation = adaptation,
+                hookCompat = state.hookCompat,
+                isModuleActive = state.isModuleActive,
+                onAction = onAction,
+                onInspectApp = { appId -> onAction(AppUiAction.InspectSupportedApp(appId)) },
+            )
+        } else {
+            HookCompatOverviewCard(
+                compat = state.hookCompat,
+                isModuleActive = state.isModuleActive,
+                onAction = onAction,
+                onInspectPackage = onInspectCompatPackage,
+            )
+        }
 
         Column {
             SectionHeader(

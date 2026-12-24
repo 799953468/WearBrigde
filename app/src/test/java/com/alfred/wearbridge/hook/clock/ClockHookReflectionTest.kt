@@ -3,6 +3,9 @@ package com.alfred.wearbridge.hook.clock
 import com.alfred.wearbridge.core.clock.BridgeWorldClockCity
 import com.alfred.wearbridge.core.clock.ClockBridgeContract
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.alarm.DeskClockAlarmHook
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import com.alfred.wearbridge.hook.runtime.Reflect
 import org.junit.Assert.assertEquals
@@ -121,5 +124,20 @@ class ClockHookReflectionTest {
         for (install in entrypoints) {
             install(unrelatedTarget)
         }
+    }
+
+    @Test
+    fun deskClockHooks_bailOutWhenAdditionProviderIsAbsent() {
+        val cl = ClockHookReflectionTest::class.java.classLoader!!
+        assertFalse(HookCapabilities.isAdaptedXiaomiDeskClock(cl))
+
+        val aospDeskClockTarget = HookTarget(
+            packageName = PackageNames.DESKCLOCK,
+            processName = PackageNames.DESKCLOCK,
+            classLoader = cl,
+        )
+        // Must return immediately without touching AlarmProvider/AlarmService or libxposed.
+        DeskClockAlarmHook.installEarly(aospDeskClockTarget)
+        DeskClockTimerHook.installEarly(aospDeskClockTarget)
     }
 }

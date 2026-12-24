@@ -53,10 +53,13 @@ data class HealthActionResult(
  * if a provider method is not intercepted. All shell operations must run off the main thread.
  */
 class HealthBridgeRepository(
-    context: Context? = null,
+    private val context: Context? = null,
     private val shell: ShellExecutor = RootShell,
     private val configRepository: ConfigRepository? = null,
     private val eventLogStore: EventLogStore? = null,
+    private val miHealthInstalledCheck: () -> Boolean = {
+        context == null || isPackageInstalled(context, PackageNames.MI_HEALTH)
+    },
 ) {
     private val prefs: SharedPreferences? =
         context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -271,6 +274,15 @@ class HealthBridgeRepository(
      * and polls `result.json` until updated.
      */
     fun pushToMiHealth(): HealthActionResult {
+        if (!miHealthInstalledCheck()) {
+            val msg = "未安装小米运动健康，无法写入健康数据"
+            return HealthActionResult(
+                ok = false,
+                summary = msg,
+                detail = msg,
+                permanentFailure = true,
+            )
+        }
         val pubDir = HealthBridgeContract.SHEALTH_PUBLIC_DIR
         val queueSrc = "$pubDir/${HealthBridgeContract.QUEUE_FILE_NAME}"
         val miWorkDir = HealthBridgeContract.MI_WORK_DIR
@@ -415,6 +427,15 @@ class HealthBridgeRepository(
         expectedDumpedAt: String? = null,
         skipDump: Boolean = false,
     ): HealthActionResult {
+        if (!miHealthInstalledCheck()) {
+            val msg = "未安装小米运动健康，已跳过后台健康同步"
+            return HealthActionResult(
+                ok = false,
+                summary = msg,
+                detail = msg,
+                permanentFailure = true,
+            )
+        }
         if (!silentSyncRunning.compareAndSet(false, true)) {
             return HealthActionResult(ok = true, summary = "已有后台健康同步正在执行")
         }
@@ -596,6 +617,13 @@ class HealthBridgeRepository(
 
         private const val MI_HEALTH_NOT_READY_SUMMARY =
             "小米运动健康尚未登录或未初始化，请先打开小米运动健康完成登录"
+
+        private fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
+            context.applicationContext.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
 
         private data class ImportSummary(
             val ok: Boolean,

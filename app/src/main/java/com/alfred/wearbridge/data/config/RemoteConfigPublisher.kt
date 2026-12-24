@@ -28,6 +28,9 @@ object RemoteConfigPublisher {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var capabilitySnapshotProvider: (() -> Map<String, Any>)? = null
+
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "WearBridge-RemoteConfig").apply { isDaemon = true }
     }
@@ -36,7 +39,18 @@ object RemoteConfigPublisher {
     private val changeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> schedulePush() }
 
-    fun start(context: Context) {
+    /** Registers or replaces the provider supplying derived `cap_*` capability snapshot keys. */
+    fun setCapabilitySnapshotProvider(provider: () -> Map<String, Any>) {
+        capabilitySnapshotProvider = provider
+    }
+
+    fun start(
+        context: Context,
+        capabilitySnapshotProvider: (() -> Map<String, Any>)? = null,
+    ) {
+        if (capabilitySnapshotProvider != null) {
+            this.capabilitySnapshotProvider = capabilitySnapshotProvider
+        }
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext
         appContext = app
@@ -111,6 +125,15 @@ object RemoteConfigPublisher {
                 SyncConfig.KEY_SUPPRESS_UNTIL,
                 local.getLong(SyncConfig.KEY_SUPPRESS_UNTIL, 0L),
             )
+            capabilitySnapshotProvider?.invoke()?.forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> remote.putBoolean(key, value)
+                    is Int -> remote.putInt(key, value)
+                    is Long -> remote.putLong(key, value)
+                    is String -> remote.putString(key, value)
+                    is Float -> remote.putFloat(key, value)
+                }
+            }
             remote.apply()
             Log.i(TAG, "remote config pushed")
         } catch (t: Throwable) {

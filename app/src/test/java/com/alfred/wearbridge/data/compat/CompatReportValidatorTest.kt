@@ -9,12 +9,18 @@ import com.alfred.wearbridge.core.compat.HookSpecRegistry
 import com.alfred.wearbridge.core.compat.InstallSummaryPayload
 import com.alfred.wearbridge.core.compat.InstallSummaryUnit
 import com.alfred.wearbridge.core.compat.RuntimeFaultPayload
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationState
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.platform.RomFamily
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class CompatReportValidatorTest {
 
@@ -140,6 +146,25 @@ class CompatReportValidatorTest {
             resolveCurrentFastKey = { "fp_bt" },
         )
         assertTrue(validBt is ValidatedCompatReport.InstallSummary)
+
+        // 6. Legitimate UID 1002 com.google.android.bluetooth (Pixel/Mainline APEX) -> ACCEPTED.
+        val validGoogleBt = CompatReportValidator.validate(
+            incoming = IncomingCompatReport(
+                reportTypeRaw = CompatReportType.INSTALL_SUMMARY.name,
+                packageName = PackageNames.GOOGLE_BLUETOOTH,
+                processName = PackageNames.GOOGLE_BLUETOOTH,
+                fastKey = "fp_gbt",
+                versionCode = 35L,
+                timestampMs = 2001L,
+                payloadJson = btSummaryJson,
+                sentFromUid = btUid,
+                sentFromPackage = PackageNames.GOOGLE_BLUETOOTH,
+            ),
+            selfUid = selfUid,
+            resolvePackageUid = { if (it == PackageNames.GOOGLE_BLUETOOTH) btUid else null },
+            resolveCurrentFastKey = { "fp_gbt" },
+        )
+        assertTrue(validGoogleBt is ValidatedCompatReport.InstallSummary)
     }
 
     @Test
@@ -201,5 +226,75 @@ class CompatReportValidatorTest {
         val faults = repo.currentRecentFaults()
         assertEquals(CompatRepository.MAX_RECENT_FAULTS, faults.size)
         assertEquals("p60", faults.first().payload.pointId)
+    }
+
+    @Test
+    fun evaluateAdaptations_projectsGroupsAndHidesXiaomiItemsOnPixel() {
+        val baselineCandidates = listOf(
+            File("src/main/assets/compat/supported_apps_v1.json"),
+            File("app/src/main/assets/compat/supported_apps_v1.json"),
+        )
+        val raw = baselineCandidates.first { it.isFile }.readText(Charsets.UTF_8)
+        val catalogRepo = AdaptationCatalogRepository(
+            baselineJsonProvider = { raw },
+            moduleVersionCode = 12,
+        )
+        val store = CompatRemoteStore(tempFolder.newFolder("repo_adapt"), InMemoryKvStore())
+        val installed = mapOf(
+            PackageNames.WEARABLE to InstalledPackageSnapshot(
+                packageName = PackageNames.WEARABLE,
+                versionName = "2.2.60",
+                longVersionCode = 2260L,
+                lastUpdateTime = 100L,
+                sourceDir = "/data/app/wearable.apk",
+            ),
+            PackageNames.PLUGIN to InstalledPackageSnapshot(
+                packageName = PackageNames.PLUGIN,
+                versionName = "2.2.15",
+                longVersionCode = 2215L,
+                lastUpdateTime = 100L,
+                sourceDir = "/data/app/plugin.apk",
+            ),
+            PackageNames.GMS to InstalledPackageSnapshot(
+                packageName = PackageNames.GMS,
+                versionName = "24.48.0",
+                longVersionCode = 244800L,
+                lastUpdateTime = 100L,
+                sourceDir = "/data/app/gms.apk",
+            ),
+        )
+        val repo = CompatRepository(
+            remoteStore = store,
+            packageCatalog = object : TargetPackageCatalog {
+                override fun queryInstalled(packageName: String): InstalledPackageSnapshot? = installed[packageName]
+            },
+            adaptationCatalogRepository = catalogRepo,
+        )
+        repo.updateLspScope(setOf(PackageNames.PLUGIN))
+
+        val pixelCaps = DeviceCapabilities(
+            profile = DeviceProfile(
+                romFamily = RomFamily.PIXEL_AOSP,
+                manufacturer = "Google",
+                model = "Pixel 9",
+                sdkInt = 35,
+            ),
+            items = emptyMap(),
+        )
+        val ui = repo.evaluateAdaptations(
+            capabilities = pixelCaps,
+            watchPluginInstalledVersion = "0.5.0",
+            watchPluginConnected = false,
+            moduleActive = true,
+        )
+
+        assertTrue(ui.catalogVersion.isNotBlank())
+        assertEquals(5, ui.watchPluginGroup.size)
+        assertTrue(ui.systemAndOemGroup.none { it.appId == "xiaomi_deskclock" })
+        assertTrue(ui.systemAndOemGroup.none { it.appId == "mi_health" })
+        assertTrue(ui.systemAndOemGroup.none { it.appId == "milink_service" })
+        assertEquals(AppAdaptationState.COMPATIBLE_VERIFIED, ui.evaluationById("galaxy_wearable")?.state)
+        assertEquals(AppAdaptationState.WATCH_NOT_CONNECTED, ui.evaluationById("watchlink_wear")?.state)
+        assertFalse(ui.notes.isEmpty())
     }
 }

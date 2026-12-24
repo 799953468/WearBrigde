@@ -124,6 +124,33 @@ class VoiceRecorderBridgeTest {
         assertTrue(scanned.isEmpty())
     }
 
+    @Test
+    fun skipsMiRecorderArchiveOnNonXiaomiRomEvenWhenImportFlagIsTrue() {
+        val shellCalls = mutableListOf<String>()
+        val scanned = mutableListOf<Pair<String, String>>()
+        val bridge = VoiceRecorderBridge(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCalls.addAll(cmds)
+                ShellResult(0, "")
+            },
+            targetDir = "/sdcard/MIUI/sound_recorder",
+            allowedSourceRoots = listOf("/sdcard/Recordings/"),
+            executor = directExecutor,
+            mediaScanner = { path, mime -> scanned.add(path to mime) },
+            logger = {},
+            canExportToMiRecorder = { false },
+        )
+
+        bridge.handleReceivedRecording(
+            sourcePath = "/sdcard/Recordings/Sounds/Watch/Memo.m4a",
+            fileName = "Memo.m4a",
+            importToMi = true,
+        )
+        assertTrue(shellCalls.isEmpty())
+        assertTrue(scanned.isEmpty())
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {

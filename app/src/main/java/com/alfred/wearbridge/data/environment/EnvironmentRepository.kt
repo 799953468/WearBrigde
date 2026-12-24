@@ -19,7 +19,7 @@ enum class CheckItem(
     PLUGIN("Galaxy Wearable 手表插件", "需要安装 Galaxy Wearable 并连接过手表", true),
     DND_PLUGIN("手表插件 · 勿扰权限", "主链路：插件进程内直接切换勿扰，不受后台冻结影响", false, needsRoot = true),
     DND_APP("本应用 · 勿扰权限", "备用链路：插件没有权限时由本应用切换勿扰", false),
-    BATTERY_PLUGIN("手表插件 · 电池白名单", "防止 HyperOS/MIUI 冻结插件导致同步延迟", false, needsRoot = true),
+    BATTERY_PLUGIN("手表插件 · 电池白名单", "防止系统后台冻结插件导致同步延迟", false, needsRoot = true),
     BATTERY_APP("本应用 · 电池优化白名单", "让备用链路和事件记录及时送达", false),
 }
 

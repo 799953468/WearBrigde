@@ -25,37 +25,40 @@ fun ClockCalendarCard(
     config: SyncConfig,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    showClockSync: Boolean = true,
     hookCompat: HookCompatUiState = HookCompatUiState(),
     onInspectCompatPackage: ((String) -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
-        SectionHeader(title = "倒计时、世界时钟与日历")
+        SectionHeader(title = if (showClockSync) "倒计时、世界时钟与日历" else "日历日程增强")
         Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
         SurfaceCard {
-            CompatAwareSwitchPreference(
-                title = "倒计时双向同步",
-                summary = "联动手表倒计时并推送 Now Bar 实时读秒卡片",
-                checked = config.timerSyncEnabled,
-                hookCompat = hookCompat,
-                configSwitchKey = SyncConfig.KEY_TIMER_SYNC_ENABLED,
-                onInspectPackage = onInspectCompatPackage,
-                onCheckedChange = { checked ->
-                    onAction(AppUiAction.ToggleTimerSync(checked))
-                },
-            )
-            CardDivider()
-            CompatAwareSwitchPreference(
-                title = "世界时钟同步",
-                summary = "同步小米时钟城市列表至手表世界时钟",
-                checked = config.worldClockSyncEnabled,
-                hookCompat = hookCompat,
-                configSwitchKey = SyncConfig.KEY_WORLD_CLOCK_SYNC_ENABLED,
-                onInspectPackage = onInspectCompatPackage,
-                onCheckedChange = { checked ->
-                    onAction(AppUiAction.ToggleWorldClockSync(checked))
-                },
-            )
-            CardDivider()
+            if (showClockSync) {
+                CompatAwareSwitchPreference(
+                    title = "倒计时双向同步",
+                    summary = "联动手表倒计时并推送 Now Bar 实时读秒卡片",
+                    checked = config.timerSyncEnabled,
+                    hookCompat = hookCompat,
+                    configSwitchKey = SyncConfig.KEY_TIMER_SYNC_ENABLED,
+                    onInspectPackage = onInspectCompatPackage,
+                    onCheckedChange = { checked ->
+                        onAction(AppUiAction.ToggleTimerSync(checked))
+                    },
+                )
+                CardDivider()
+                CompatAwareSwitchPreference(
+                    title = "世界时钟同步",
+                    summary = "同步小米时钟城市列表至手表世界时钟",
+                    checked = config.worldClockSyncEnabled,
+                    hookCompat = hookCompat,
+                    configSwitchKey = SyncConfig.KEY_WORLD_CLOCK_SYNC_ENABLED,
+                    onInspectPackage = onInspectCompatPackage,
+                    onCheckedChange = { checked ->
+                        onAction(AppUiAction.ToggleWorldClockSync(checked))
+                    },
+                )
+                CardDivider()
+            }
             CompatAwareSwitchPreference(
                 title = "日历日程增强",
                 summary = "解锁中国节假日显示并支持手表端消除提醒",

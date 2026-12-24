@@ -29,10 +29,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationState
+import com.alfred.wearbridge.core.compat.adaptation.HostPlatform
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiEffect
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.ApkCompatDetailSheet
+import com.alfred.wearbridge.ui.compat.AppAdaptationDetailSheet
 import com.alfred.wearbridge.ui.components.BusyBanner
 import com.alfred.wearbridge.ui.components.FailureDialog
 import com.alfred.wearbridge.ui.components.NavDestination
@@ -109,6 +112,16 @@ fun WearBridgeAppRoot(
     var reviewingSetup by rememberSaveable { mutableStateOf(false) }
     var showReleaseNotes by remember { mutableStateOf(false) }
     var inspectedCompatPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingNavigateToWatchPlugin by rememberSaveable { mutableStateOf(false) }
+
+    val handleInspectCompatPackage: (String) -> Unit = { pkg ->
+        val matchedAppId = state.adaptationState?.evaluationByPackage(pkg)?.appId
+        if (matchedAppId != null) {
+            onAction(AppUiAction.InspectSupportedApp(matchedAppId))
+        } else {
+            inspectedCompatPackage = pkg
+        }
+    }
 
     // Refresh environment status automatically whenever returning from system settings or LSPosed
     LifecycleResumeEffect(Unit) {
@@ -174,7 +187,7 @@ fun WearBridgeAppRoot(
                     reviewing = reviewingSetup,
                     snackbarHostState = snackbarHostState,
                     onAction = onAction,
-                    onInspectCompatPackage = { inspectedCompatPackage = it },
+                    onInspectCompatPackage = handleInspectCompatPackage,
                     onComplete = {
                         if (!state.onboarded) {
                             onAction(AppUiAction.CompleteOnboarding)
@@ -189,7 +202,9 @@ fun WearBridgeAppRoot(
                     onAction = onAction,
                     onOpenSetup = { reviewingSetup = true },
                     onOpenReleaseNotes = { showReleaseNotes = true },
-                    onInspectCompatPackage = { inspectedCompatPackage = it },
+                    onInspectCompatPackage = handleInspectCompatPackage,
+                    pendingNavigateToWatchPlugin = pendingNavigateToWatchPlugin,
+                    onConsumedWatchPluginNavigation = { pendingNavigateToWatchPlugin = false },
                 )
             }
         }
@@ -219,11 +234,36 @@ fun WearBridgeAppRoot(
         onDismiss = { showReleaseNotes = false },
     )
 
+    val selectedEval = state.selectedAdaptationAppId?.let { appId ->
+        state.adaptationState?.evaluationById(appId)
+    }
+    val selectedPkgSummary = selectedEval?.spec
+        ?.takeIf { it.platform == HostPlatform.PHONE_ANDROID }
+        ?.let { state.hookCompat.packageSummary(it.packageName) }
+
+    AppAdaptationDetailSheet(
+        evaluation = selectedEval,
+        pkgSummary = selectedPkgSummary,
+        isModuleActive = state.isModuleActive,
+        canRunRoot = state.canRunRoot,
+        show = selectedEval != null,
+        onAction = onAction,
+        isXiaomiRom = state.isXiaomiRom,
+        onOpenWatchPlugin = {
+            if (!state.onboarded) {
+                onAction(AppUiAction.CompleteOnboarding)
+            }
+            reviewingSetup = false
+            pendingNavigateToWatchPlugin = true
+        },
+        onDismiss = { onAction(AppUiAction.DismissSupportedAppDetail) },
+    )
+
     ApkCompatDetailSheet(
         pkg = inspectedCompatPackage?.let { state.hookCompat.packageSummary(it) },
         isModuleActive = state.isModuleActive,
         canRunRoot = state.canRunRoot,
-        show = inspectedCompatPackage != null,
+        show = inspectedCompatPackage != null && selectedEval == null,
         onAction = onAction,
         onDismiss = { inspectedCompatPackage = null },
     )
@@ -237,6 +277,8 @@ private fun MainShell(
     onOpenSetup: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
     onInspectCompatPackage: (String) -> Unit,
+    pendingNavigateToWatchPlugin: Boolean,
+    onConsumedWatchPluginNavigation: () -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -245,6 +287,15 @@ private fun MainShell(
     var activeLinkModule by rememberSaveable { mutableStateOf<LinkModule?>(null) }
     var activeEcologyModule by rememberSaveable { mutableStateOf<EcologyModule?>(null) }
     var activeSystemModule by rememberSaveable { mutableStateOf<SystemModule?>(null) }
+
+    LaunchedEffect(pendingNavigateToWatchPlugin) {
+        if (pendingNavigateToWatchPlugin) {
+            selectedEcologySegment = if (state.showHealthBridge) 2 else 1
+            activeEcologyModule = null
+            selectedTab = MainTab.ECOLOGY.ordinal
+            onConsumedWatchPluginNavigation()
+        }
+    }
 
     val current = MainTab.entries[selectedTab]
     val inDetailPage = (current == MainTab.LINK && activeLinkModule != null) ||
@@ -274,8 +325,12 @@ private fun MainShell(
     }
 
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
-    val hasCompatFault = state.hookCompat.totalAutoDisabledUnits > 0 ||
-        state.hookCompat.totalRuntimeFailedUnits > 0
+    val hasCompatFault = state.adaptationState?.visibleEvaluations?.any {
+        it.state == AppAdaptationState.RUNTIME_CIRCUIT_OPEN ||
+            it.state == AppAdaptationState.INCOMPATIBLE_BYTECODE ||
+            it.state == AppAdaptationState.INCOMPATIBLE_VERSION ||
+            it.state == AppAdaptationState.NOT_INSTALLED_REQUIRED
+    } ?: (state.hookCompat.totalAutoDisabledUnits > 0 || state.hookCompat.totalRuntimeFailedUnits > 0)
     val shieldHasAlert = needsAttention || hasCompatFault
     val systemHasAlert = needsAttention ||
         state.update.available != null ||
@@ -388,7 +443,7 @@ private fun MainShell(
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenToolsPlugin = {
-                    selectedEcologySegment = 2
+                    selectedEcologySegment = if (state.showHealthBridge) 2 else 1
                     activeEcologyModule = null
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },

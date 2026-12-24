@@ -14,11 +14,20 @@ import com.alfred.wearbridge.core.compat.TrippedRecord
 import com.alfred.wearbridge.core.compat.UnitEvaluationInput
 import com.alfred.wearbridge.core.compat.UnitOverride
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
+import com.alfred.wearbridge.core.compat.adaptation.AdaptationCatalog
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationEvaluator
+import com.alfred.wearbridge.core.compat.adaptation.InstalledAppFact
+import com.alfred.wearbridge.core.compat.adaptation.RomApplicability
+import com.alfred.wearbridge.core.compat.adaptation.RuntimeTelemetryFact
+import com.alfred.wearbridge.core.compat.adaptation.StaticScanFact
+import com.alfred.wearbridge.core.compat.adaptation.WatchCompanionFact
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 
 /** Snapshot of installed target APK metadata resolved from [PackageManager] or test fakes. */
 data class InstalledPackageSnapshot(
@@ -29,6 +38,11 @@ data class InstalledPackageSnapshot(
     val sourceDir: String,
     val splitSourceDirs: List<String> = emptyList(),
     val splitNames: List<String> = emptyList(),
+    val providerClasses: Set<String> = emptySet(),
+    val providerAuthorities: Set<String> = emptySet(),
+    val metaData: Map<String, String> = emptyMap(),
+    val signingCertSha256s: Set<String> = emptySet(),
+    val providersInspected: Boolean = false,
 ) {
     fun toScannerInput(): InstalledPackageInput = InstalledPackageInput(
         packageName = packageName,
@@ -38,6 +52,16 @@ data class InstalledPackageSnapshot(
         sourceDir = sourceDir,
         splitSourceDirs = splitSourceDirs,
         splitNames = splitNames,
+    )
+
+    fun toInstalledAppFact(): InstalledAppFact = InstalledAppFact(
+        installed = true,
+        versionName = versionName,
+        longVersionCode = longVersionCode,
+        providerClasses = providerClasses,
+        providerAuthorities = providerAuthorities,
+        metaData = metaData,
+        signingCertSha256s = signingCertSha256s,
     )
 }
 
@@ -52,6 +76,14 @@ interface TargetPackageCatalog {
         }
         return result
     }
+
+    fun queryAllInspectedInstalled(): Map<String, InstalledPackageSnapshot> {
+        val result = LinkedHashMap<String, InstalledPackageSnapshot>()
+        for (pkg in PackageNames.ALL_INSPECTED_PACKAGES) {
+            queryInstalled(pkg)?.let { result[pkg] = it }
+        }
+        return result
+    }
 }
 
 /** Production [TargetPackageCatalog] backed by Android [PackageManager]. */
@@ -61,10 +93,53 @@ class AndroidTargetPackageCatalog(
     private val pm: PackageManager = context.applicationContext.packageManager
 
     override fun queryInstalled(packageName: String): InstalledPackageSnapshot? = try {
-        val info: PackageInfo = pm.getPackageInfo(packageName, 0)
+        val flags = (
+            PackageManager.GET_PROVIDERS or
+                PackageManager.GET_META_DATA or
+                PackageManager.GET_SIGNING_CERTIFICATES
+            ).toLong()
+        var inspectedProviders = false
+        val info: PackageInfo = try {
+            val detailed = pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags))
+            inspectedProviders = true
+            detailed
+        } catch (_: Throwable) {
+            pm.getPackageInfo(packageName, 0)
+        }
         val appInfo = info.applicationInfo ?: return null
         val sourceDir = appInfo.sourceDir ?: return null
         val rawSplitNames: Array<String>? = info.splitNames
+
+        val providerClasses = LinkedHashSet<String>()
+        val providerAuthorities = LinkedHashSet<String>()
+        info.providers?.forEach { provider ->
+            provider.name?.takeIf { it.isNotBlank() }?.let(providerClasses::add)
+            provider.authority?.split(';')?.forEach { auth ->
+                auth.trim().takeIf { it.isNotEmpty() }?.let(providerAuthorities::add)
+            }
+        }
+
+        val metaMap = LinkedHashMap<String, String>()
+        appInfo.metaData?.let { bundle ->
+            for (key in bundle.keySet()) {
+                @Suppress("DEPRECATION")
+                val value = bundle.get(key)?.toString() ?: continue
+                metaMap[key] = value
+            }
+        }
+
+        val certDigests = LinkedHashSet<String>()
+        info.signingInfo?.let { signInfo ->
+            val signers = if (signInfo.hasMultipleSigners()) {
+                signInfo.apkContentsSigners
+            } else {
+                signInfo.signingCertificateHistory
+            }
+            signers?.forEach { sig ->
+                sha256Hex(sig.toByteArray())?.let(certDigests::add)
+            }
+        }
+
         InstalledPackageSnapshot(
             packageName = packageName,
             versionName = info.versionName ?: "?",
@@ -73,16 +148,39 @@ class AndroidTargetPackageCatalog(
             sourceDir = sourceDir,
             splitSourceDirs = appInfo.splitSourceDirs?.toList().orEmpty(),
             splitNames = rawSplitNames?.toList().orEmpty(),
+            providerClasses = providerClasses,
+            providerAuthorities = providerAuthorities,
+            metaData = metaMap,
+            signingCertSha256s = certDigests,
+            providersInspected = inspectedProviders,
         )
     } catch (_: Throwable) {
         null
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String? = try {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        buildString(digest.size * 2) {
+            for (b in digest) {
+                val i = b.toInt() and 0xFF
+                append(HEX_CHARS[i ushr 4])
+                append(HEX_CHARS[i and 0x0F])
+            }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    companion object {
+        private const val HEX_CHARS = "0123456789abcdef"
     }
 }
 
 /**
  * Authoritative companion-side repository for per-APK compatibility manifests, multi-process
  * `INSTALL_SUMMARY` observations (keyed by `(packageName, unitId)`), bounded `recentFaults`
- * (cap 50), circuit-breaker trips/resets, developer overrides, and `XposedService` scope status.
+ * (cap 50), circuit-breaker trips/resets, developer overrides, `XposedService` scope status,
+ * and unified 3-layer [AppAdaptationUiState] evaluation.
  */
 class CompatRepository(
     val remoteStore: CompatRemoteStore,
@@ -90,6 +188,7 @@ class CompatRepository(
     private val registryProvider: () -> HookSpecRegistry = { WearBridgeHookCatalog.registry },
     private val configProvider: () -> SyncConfig = { SyncConfig() },
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val adaptationCatalogRepository: AdaptationCatalogRepository? = null,
 ) {
     private val lock = Any()
 
@@ -292,6 +391,126 @@ class CompatRepository(
     /** Returns a snapshot of runtime unit observations keyed by `(packageName, unitId)`. */
     fun currentRuntimeObservations(): Map<Pair<String, String>, RuntimeUnitObservation> = synchronized(lock) {
         LinkedHashMap(runtimeObservations)
+    }
+
+    /**
+     * Evaluates the full software adaptation catalog by fusing:
+     * - Layer 1: [DeviceCapabilities] + `PackageManager` installed/variant facts + [AdaptationCatalog]
+     * - Layer 2: Cached DexKit [PackageScanManifest] results
+     * - Layer 3: Live `XposedService` scope, [CircuitBreakerEngine] trips, runtime install summaries,
+     *   and WatchLink wear-companion handshake state.
+     */
+    fun evaluateAdaptations(
+        capabilities: DeviceCapabilities,
+        watchPluginInstalledVersion: String? = null,
+        watchPluginConnected: Boolean = false,
+        watchPluginLatestVersion: String? = null,
+        activeConfig: SyncConfig = configProvider(),
+        moduleActive: Boolean = false,
+        watchPluginProtocolVersion: Int = 2,
+        watchPluginCertVerified: Boolean = true,
+        watchPluginSecurityError: String? = null,
+        catalogOverride: AdaptationCatalog? = null,
+    ): AppAdaptationUiState {
+        // Touch activeConfig to keep signature future-proof for feature-level attribution.
+        val resolvedCatalog = catalogOverride
+            ?: adaptationCatalogRepository?.currentCatalog()
+            ?: AdaptationCatalog.EMPTY
+        val inspected = packageCatalog.queryAllInspectedInstalled()
+        val gmsAvailable = PackageNames.GMS in inspected
+        val installedFacts = inspected.mapValues { (_, snap) -> snap.toInstalledAppFact() }
+
+        val staticScanByPackage = LinkedHashMap<String, StaticScanFact>()
+        val runtimeByPackage = LinkedHashMap<String, RuntimeTelemetryFact>()
+
+        synchronized(lock) {
+            val scopeSnapshot = lspScope
+            val effectiveModuleActive = moduleActive || scopeSnapshot != null
+            for (pkg in PackageNames.ALL_HOOK_SCOPES) {
+                val manifest = manifests[pkg]
+                val isScanning = pkg in scanningPackages
+                val unitStatuses = manifest?.units?.mapValues { (_, u) -> u.status }.orEmpty()
+                val firstBadReason = manifest?.units?.values
+                    ?.firstOrNull { it.summaryReason != null }
+                    ?.summaryReason
+                staticScanByPackage[pkg] = StaticScanFact(
+                    scanned = manifest != null,
+                    isScanning = isScanning,
+                    scanMode = manifest?.scanMode,
+                    scanFallbackReason = manifest?.scanFallbackReason,
+                    unitStatuses = unitStatuses,
+                    summaryReason = firstBadReason,
+                )
+
+                val currentFastKey = manifest?.fingerprint?.fastKey.orEmpty()
+                val activeTrips = LinkedHashSet<String>()
+                var trippedReason: String? = null
+                for ((key, rec) in trippedRecords) {
+                    if (key.first != pkg) continue
+                    val resetGen = resetGens[key] ?: 0
+                    val matches = if (currentFastKey.isEmpty()) {
+                        rec.resetGen == resetGen
+                    } else {
+                        rec.matches(currentFastKey, resetGen)
+                    }
+                    if (matches) {
+                        activeTrips.add(key.second)
+                        if (trippedReason == null) trippedReason = rec.reasonCode
+                    }
+                }
+
+                val pkgObs = runtimeObservations.values.filter { it.packageName == pkg }
+                runtimeByPackage[pkg] = RuntimeTelemetryFact(
+                    moduleActive = effectiveModuleActive,
+                    inLspScope = scopeSnapshot?.let { pkg in it },
+                    trippedUnitIds = activeTrips,
+                    runtimeObservedUnits = pkgObs.size,
+                    runtimeInstalledHooks = pkgObs.sumOf { it.installedHooks },
+                    runtimeDegraded = pkgObs.any { it.state == HookAvailabilityState.DEGRADED },
+                    trippedReason = trippedReason,
+                )
+            }
+        }
+
+        val watchCompanionByAppId = mapOf(
+            "watchlink_wear" to WatchCompanionFact(
+                connected = watchPluginConnected,
+                appVersion = if (watchPluginConnected) watchPluginInstalledVersion else null,
+                protocolVersion = if (watchPluginConnected) watchPluginProtocolVersion else 0,
+                certVerified = watchPluginCertVerified,
+                securityError = watchPluginSecurityError,
+                lastKnownVersion = watchPluginInstalledVersion,
+            ),
+        )
+
+        val evaluations = AppAdaptationEvaluator.evaluateCatalog(
+            catalog = resolvedCatalog,
+            deviceProfile = capabilities.profile,
+            gmsAvailable = gmsAvailable,
+            installedByPackage = installedFacts,
+            watchCompanionByAppId = watchCompanionByAppId,
+            staticScanByPackage = staticScanByPackage,
+            runtimeByPackage = runtimeByPackage,
+        )
+
+        val visibleNotes = resolvedCatalog.notes.filter { note ->
+            note.romApplicability != RomApplicability.XIAOMI_HYPEROS_MIUI ||
+                capabilities.profile.isXiaomiRom
+        }
+
+        // Reserved parameters for future version-upgrade badges & per-switch feature attribution.
+        @Suppress("UNUSED_EXPRESSION")
+        watchPluginLatestVersion
+        @Suppress("UNUSED_EXPRESSION")
+        activeConfig
+
+        return AppAdaptationUiState(
+            catalogVersion = resolvedCatalog.catalogVersion,
+            romProfile = capabilities.profile,
+            evaluations = evaluations,
+            notes = visibleNotes,
+            lastEvaluatedAtMs = clockMs(),
+        )
     }
 
     private fun rebuildState(configOverride: SyncConfig? = null) {

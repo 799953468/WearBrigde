@@ -1,6 +1,5 @@
 package com.alfred.wearbridge.data.shell
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +8,8 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.data.platform.RomPowerAdapter
 import java.io.File
 
 /** Snapshot of all Root-dependent environment checks obtained from a single `su` invocation. */
@@ -26,24 +27,30 @@ data class BatchedRootChecks(
 class SystemGateway(
     private val appContext: Context,
     private val shell: ShellExecutor = RootShell,
+    private val profileProvider: (() -> DeviceProfile)? = null,
 ) {
     private val managedTargets: List<String>
-        get() = listOf(PackageNames.MODULE, activePluginPackage())
+        get() = listOf(PackageNames.MODULE) +
+            installedPluginPackages().ifEmpty { listOf(activePluginPackage()) }
 
     // ---------------------------------------------------------------- Checks
 
-    fun activePluginPackage(): String =
-        PackageNames.PLUGIN_PACKAGES.firstOrNull { pkg ->
+    /** Returns all installed Galaxy Watch plugin packages on this device (in priority order). */
+    fun installedPluginPackages(): List<String> =
+        PackageNames.PLUGIN_PACKAGES.filter { pkg ->
             try {
                 appContext.packageManager.getPackageInfo(pkg, 0)
                 true
             } catch (_: Throwable) {
                 false
             }
-        } ?: PackageNames.PLUGIN
+        }
+
+    fun activePluginPackage(): String =
+        installedPluginPackages().firstOrNull() ?: PackageNames.PLUGIN
 
     fun pluginVersion(): String? {
-        for (pkg in PackageNames.PLUGIN_PACKAGES) {
+        for (pkg in installedPluginPackages()) {
             try {
                 return appContext.packageManager.getPackageInfo(pkg, 0).versionName ?: "?"
             } catch (_: PackageManager.NameNotFoundException) {
@@ -60,8 +67,8 @@ class SystemGateway(
             ?.isIgnoringBatteryOptimizations(appContext.packageName) == true
 
     /**
-     * Evaluates Root access, plugin DND policy access, and plugin Doze allowlist membership in a
-     * single `su -M` process spawn instead of three separate calls.
+     * Evaluates Root access, plugin DND policy access, and plugin Doze allowlist membership across
+     * all installed watch plugins in a single `su -M` process spawn.
      */
     fun collectBatchedRootChecks(): BatchedRootChecks {
         val out = shell.exec(
@@ -75,7 +82,8 @@ class SystemGateway(
             timeoutSec = 30L,
         )
         if (!out.ok) return BatchedRootChecks()
-        return parseBatchedRootChecks(out.text, activePluginPackage())
+        val plugins = installedPluginPackages().ifEmpty { listOf(activePluginPackage()) }
+        return parseBatchedRootChecks(out.text, plugins)
     }
 
     // ---------------------------------------------------------------- Root operations
@@ -229,31 +237,19 @@ class SystemGateway(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
         )
 
-    /** MIUI/HyperOS per-app battery saver page; falls back to standard app details on other ROMs. */
+    /** Opens the ROM-appropriate per-app battery/background configuration page, falling back to app details. */
     fun openBatteryConfig(
         context: Context = appContext,
         packageName: String,
         label: String,
-    ): Boolean = launch(
-        context,
-        Intent().setComponent(
-            ComponentName(
-                "com.miui.powerkeeper",
-                "com.miui.powerkeeper.ui.HiddenAppsConfigActivity",
-            ),
-        ).putExtra("package_name", packageName).putExtra("package_label", label),
-    ) || openAppDetails(context, packageName)
+    ): Boolean = powerAdapter().openBatteryConfig(context, packageName, label)
 
-    /** MIUI/HyperOS autostart management; falls back to battery optimization list elsewhere. */
-    fun openAutostart(context: Context = appContext): Boolean = launch(
-        context,
-        Intent().setComponent(
-            ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.autostart.AutoStartManagementActivity",
-            ),
-        ),
-    ) || launch(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    /** Opens the ROM-appropriate autostart management page, falling back to battery optimization settings. */
+    fun openAutostart(context: Context = appContext): Boolean =
+        powerAdapter().openAutostart(context)
+
+    private fun powerAdapter(): RomPowerAdapter =
+        RomPowerAdapter.forProfile(profileProvider?.invoke() ?: DeviceProfile.unknown())
 
     fun openWearable(context: Context = appContext): Boolean =
         context.packageManager.getLaunchIntentForPackage(PackageNames.WEARABLE)
@@ -279,7 +275,14 @@ class SystemGateway(
         internal const val MARKER_DOZE = "__WB_DOZE__"
 
         /** Pure JVM-testable parser for the sectioned output of [collectBatchedRootChecks]. */
-        fun parseBatchedRootChecks(output: String, pluginPackage: String): BatchedRootChecks {
+        fun parseBatchedRootChecks(output: String, pluginPackage: String): BatchedRootChecks =
+            parseBatchedRootChecks(output, listOf(pluginPackage))
+
+        /** Multi-plugin overload verifying every installed watch plugin package has DND & Doze access. */
+        fun parseBatchedRootChecks(
+            output: String,
+            pluginPackages: List<String>,
+        ): BatchedRootChecks {
             val sections = mutableMapOf<String, MutableList<String>>()
             var current: MutableList<String>? = null
             for (rawLine in output.lines()) {
@@ -295,15 +298,27 @@ class SystemGateway(
             val rootGranted = sections[MARKER_UID]?.lastOrNull() == "0"
             if (!rootGranted) return BatchedRootChecks()
 
-            val pluginDnd = sections[MARKER_DND].orEmpty().any { line ->
-                if ("(user:" in line && "(user: 0" !in line) return@any false
-                line.substringBefore(" (")
-                    .split(':')
-                    .any { it.trim() == pluginPackage }
+            val targets = pluginPackages.filter { it.isNotBlank() }.distinct()
+            if (targets.isEmpty()) {
+                return BatchedRootChecks(rootGranted = true)
             }
 
-            val pluginDoze = sections[MARKER_DOZE].orEmpty().any { line ->
-                line.split(',').getOrNull(1)?.trim() == pluginPackage
+            val dndLines = sections[MARKER_DND].orEmpty()
+            val dozeLines = sections[MARKER_DOZE].orEmpty()
+
+            val pluginDnd = targets.all { pkg ->
+                dndLines.any { line ->
+                    if ("(user:" in line && "(user: 0" !in line) return@any false
+                    line.substringBefore(" (")
+                        .split(':')
+                        .any { it.trim() == pkg }
+                }
+            }
+
+            val pluginDoze = targets.all { pkg ->
+                dozeLines.any { line ->
+                    line.split(',').getOrNull(1)?.trim() == pkg
+                }
             }
 
             return BatchedRootChecks(

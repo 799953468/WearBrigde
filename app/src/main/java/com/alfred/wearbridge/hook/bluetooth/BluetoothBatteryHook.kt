@@ -5,10 +5,15 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
+import com.alfred.wearbridge.core.compat.HookAvailabilityState
+import com.alfred.wearbridge.core.compat.InstallSummaryUnit
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.telemetry.BluetoothBatteryPayload
 import com.alfred.wearbridge.core.telemetry.WatchSystemIntegrationPolicy
+import com.alfred.wearbridge.hook.compat.HookCompatReporter
+import com.alfred.wearbridge.hook.compat.HookOrchestrator
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -21,20 +26,22 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * System Bluetooth (`com.android.bluetooth`) battery announcer hook.
+ * System Bluetooth (`com.android.bluetooth` / `com.google.android.bluetooth`) battery announcer hook.
  *
  * Listens for [BridgeActions.BLUETOOTH_BATTERY_PUBLISH] broadcasts and feeds Galaxy Watch battery
  * level + charging state directly into Android's `RemoteDevices` and `AdapterService` metadata DB:
  * - Updates `RemoteDevices.updateBatteryLevel(device, level, fromBas = true)` so
  *   `BluetoothDevice.getBatteryLevel()` returns the real percentage and the system emits the
  *   genuine `android.bluetooth.device.action.BATTERY_LEVEL_CHANGED` broadcast (visible in
- *   Settings -> Bluetooth, Status Bar Bluetooth indicator, Battery Widget, and `com.xiaomi.bluetooth`).
+ *   Settings -> Bluetooth, Status Bar Bluetooth indicator, and Battery Widget).
  * - Updates `METADATA_MAIN_BATTERY` (18) and `METADATA_MAIN_CHARGING` (19) via
  *   `AdapterService.setMetadata(...)` for richer device detail cards and charging indicators.
  * - Resets battery level & metadata cleanly on watch disconnect or when toggled off.
  */
 internal object BluetoothBatteryHook {
     private const val ADAPTER_SERVICE_CLASS = "com.android.bluetooth.btservice.AdapterService"
+    internal const val COMPAT_UNIT_ID = WearBridgeHookCatalog.UNIT_BLUETOOTH_ANCHOR
+    internal const val COMPAT_PHASE_TAG = "BT_ADAPTER_EARLY"
 
     private val earlyInstalled = AtomicBoolean(false)
     private val receiverInstalled = AtomicBoolean(false)
@@ -49,14 +56,17 @@ internal object BluetoothBatteryHook {
     private var lastPayload: BluetoothBatteryPayload? = null
 
     fun installEarly(target: HookTarget) {
-        if (target.packageName != PackageNames.BLUETOOTH) return
-        if (!earlyInstalled.compareAndSet(false, true)) return
+        if (!PackageNames.isBluetoothPackage(target.packageName)) return
 
         val cls = Reflect.loadClassOrNull(ADAPTER_SERVICE_CLASS, target.classLoader) ?: run {
             HookLog.i("AdapterService not found in ${target.processName}, BT battery hook skipped")
             return
         }
+        if (!earlyInstalled.compareAndSet(false, true)) return
         adapterServiceClass = cls
+
+        val startMs = System.currentTimeMillis()
+        var installedHooks = 0
 
         for (method in Reflect.findMethods(cls, "setAdapterService")) {
             safely("hook AdapterService.setAdapterService") {
@@ -67,7 +77,11 @@ internal object BluetoothBatteryHook {
                         adapterServiceInstance = instance
                         HookLog.i("captured AdapterService instance")
                         (instance as? Context)?.let { serviceCtx ->
-                            ensureReceiverRegistered(serviceCtx.applicationContext ?: serviceCtx, target.processName)
+                            val appCtx = serviceCtx.applicationContext ?: serviceCtx
+                            ensureReceiverRegistered(appCtx, target.processName)
+                            safely("attach Bluetooth service context") {
+                                HookOrchestrator.shared.attachContext(appCtx)
+                            }
                         }
                         val cached = lastPayload
                         if (cached != null && cached.connected && HookConfig.current().watchBluetoothBatteryBroadcast) {
@@ -78,6 +92,7 @@ internal object BluetoothBatteryHook {
                     }
                     result
                 }
+                installedHooks++
             }
         }
         for (method in Reflect.findMethods(cls, "onCreate")) {
@@ -90,25 +105,67 @@ internal object BluetoothBatteryHook {
                             adapterServiceInstance = self
                         }
                         (self as? Context)?.let { serviceCtx ->
-                            ensureReceiverRegistered(serviceCtx.applicationContext ?: serviceCtx, target.processName)
+                            val appCtx = serviceCtx.applicationContext ?: serviceCtx
+                            ensureReceiverRegistered(appCtx, target.processName)
+                            safely("attach Bluetooth service context") {
+                                HookOrchestrator.shared.attachContext(appCtx)
+                            }
                         }
                     }
                     result
                 }
+                installedHooks++
             }
         }
-        HookLog.i("BT battery early hook installed in ${target.processName}")
+        if (installedHooks > 0) {
+            reportAdapterServiceInstalled(
+                target = target,
+                installedHooks = installedHooks,
+                elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+            )
+        }
+        HookLog.i(
+            "BT battery early hook installed in ${target.processName} " +
+                "(pkg=${target.packageName}, hooks=$installedHooks)",
+        )
     }
 
     fun install(target: HookTarget, app: Application) {
-        if (target.packageName != PackageNames.BLUETOOTH) return
-        if (earlyInstalled.compareAndSet(false, true)) {
-            installEarly(target)
-        }
+        if (!PackageNames.isBluetoothPackage(target.packageName)) return
+        installEarly(target)
         if (adapterServiceClass == null) {
             adapterServiceClass = Reflect.loadClassOrNull(ADAPTER_SERVICE_CLASS, target.classLoader)
         }
+        safely("attach Bluetooth application context") {
+            HookOrchestrator.shared.attachContext(app)
+        }
         ensureReceiverRegistered(app, target.processName)
+    }
+
+    internal fun reportAdapterServiceInstalled(
+        target: HookTarget,
+        installedHooks: Int,
+        elapsedMs: Long,
+        reporter: HookCompatReporter = HookOrchestrator.shared.reporter,
+    ) {
+        if (installedHooks <= 0) return
+        safely("report Bluetooth AdapterService install summary") {
+            reporter.reportInstallSummary(
+                packageName = target.packageName,
+                processName = target.processName,
+                fastKey = target.fastKey,
+                phaseTag = COMPAT_PHASE_TAG,
+                units = listOf(
+                    InstallSummaryUnit(
+                        unitId = COMPAT_UNIT_ID,
+                        state = HookAvailabilityState.AVAILABLE,
+                        installedHooks = installedHooks,
+                        elapsedMs = elapsedMs.coerceAtLeast(0L),
+                        fallbackUsed = true,
+                    ),
+                ),
+            )
+        }
     }
 
     private fun ensureReceiverRegistered(context: Context, processName: String) {

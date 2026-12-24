@@ -14,8 +14,8 @@ class WearBridgeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        RemoteConfigPublisher.start(this)
-        container.healthSyncScheduler.syncPeriodicSchedule(container.configRepository.syncConfig.value)
+        RemoteConfigPublisher.start(this) { container.effectiveConfig().toCapabilitySnapshot() }
+        container.healthSyncScheduler.syncPeriodicSchedule(container.effectiveConfig())
         container.keepAliveScheduler.syncSchedule(container.keepAliveRepository.currentConfig())
     }
 

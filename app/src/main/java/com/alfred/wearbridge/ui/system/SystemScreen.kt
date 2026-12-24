@@ -48,7 +48,7 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 
 /** Secondary console pages under the System & Guardian ("系统与守护") tab. */
 enum class SystemModule(val title: String) {
-    ENVIRONMENT("运行环境与兼容"),
+    ENVIRONMENT("环境与适配范围"),
     KEEP_ALIVE("进程保活与防冻结"),
     WATCH_TELEMETRY("手表遥测与系统集成"),
     WIFI_SYNC("Wi-Fi 密码同步"),
@@ -121,6 +121,7 @@ fun SystemScreen(
                 onOpenSetup = onOpenSetup,
                 onOpenReleaseNotes = onOpenReleaseNotes,
                 onInspectCompatPackage = onInspectCompatPackage,
+                onOpenModule = onOpenModule,
                 onOpenScopeSheet = { showScopeSheet = true },
             )
         }
@@ -129,6 +130,7 @@ fun SystemScreen(
     ScopeInfoSheet(
         show = showScopeSheet,
         hookCompat = state.hookCompat,
+        capabilities = state.deviceCapabilities,
         onCopyPackage = { label, pkg ->
             onAction(AppUiAction.CopyText(label, pkg))
         },
@@ -149,7 +151,8 @@ private fun SystemHomeFlow(
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
     val report = state.environment.report
-    val compatFaults = state.hookCompat.totalRuntimeFailedUnits + state.hookCompat.totalAutoDisabledUnits
+    val adaptation = state.adaptationState
+    val compatFaults = state.visibleCompatIssueCount
 
     val envHasFault = compatFaults > 0 || (state.isChecked && !report.requiredOk)
     val envAccent = when {
@@ -163,9 +166,11 @@ private fun SystemHomeFlow(
         else -> colors.primaryContainer
     }
     val envSubtitle = when {
-        compatFaults > 0 -> "$compatFaults 项 Hook 兼容异常"
+        compatFaults > 0 -> "$compatFaults 项适配或作用域待处理"
         !state.isChecked -> "正在检查运行环境…"
         !report.requiredOk -> "${report.readyCount}/${report.totalCount} 项通过，有必需项待修复"
+        adaptation != null && adaptation.totalCount > 0 ->
+            "已适配 ${adaptation.readyCount}/${adaptation.totalCount} · 环境 ${report.readyCount}/${report.totalCount}"
         else -> "${report.readyCount}/${report.totalCount} 项环境已就绪"
     }
 
@@ -221,7 +226,7 @@ private fun SystemHomeFlow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 QuickConsoleCard(
-                    title = "环境与兼容",
+                    title = "环境与适配",
                     subtitle = envSubtitle,
                     icon = WearBridgeIcons.HookShieldScan,
                     iconTint = envAccent,
@@ -255,9 +260,14 @@ private fun SystemHomeFlow(
                 SectionHeader(title = "手表连接与系统集成")
                 Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
                 SurfaceCard {
+                    val telemetrySummary = when {
+                        state.showDeviceCenterBridge -> "电量焦点通知、系统蓝牙电量与融合设备中心"
+                        state.deviceCapabilities.profile.supportsHyperOsFocus -> "电量焦点通知、满电提醒与系统蓝牙电量"
+                        else -> "充电实时通知、满电提醒与系统蓝牙电量"
+                    }
                     BridgeActionRow(
                         title = "手表遥测与系统集成",
-                        summary = "电量焦点通知、系统蓝牙电量与融合设备中心",
+                        summary = telemetrySummary,
                         summaryMaxLines = 1,
                         endActions = {
                             Text(
@@ -293,6 +303,7 @@ private fun SystemHomeFlow(
                 state = state,
                 onAction = onAction,
                 onOpenReleaseNotes = onOpenReleaseNotes,
+                onOpenEnvironment = { onOpenModule(SystemModule.ENVIRONMENT) },
                 onOpenScopeSheet = onOpenScopeSheet,
             )
         }
@@ -374,6 +385,7 @@ private fun SystemModuleDetailPage(
     onOpenSetup: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
     onInspectCompatPackage: (String) -> Unit,
+    onOpenModule: (SystemModule) -> Unit,
     onOpenScopeSheet: () -> Unit,
 ) {
     val isRefreshing = when (module) {
@@ -434,6 +446,7 @@ private fun SystemModuleDetailPage(
                     state = state,
                     onAction = onAction,
                     onOpenReleaseNotes = onOpenReleaseNotes,
+                    onOpenEnvironment = { onOpenModule(SystemModule.ENVIRONMENT) },
                     onOpenScopeSheet = onOpenScopeSheet,
                 )
             }

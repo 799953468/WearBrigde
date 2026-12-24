@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.presentation.AppUiState
@@ -62,16 +63,17 @@ fun BridgeHeroCard(
     val report = state.environment.report
     val status = state.syncStatus
     val config = state.config
+    val effective = state.effectiveConfig
     val ka = state.keepAlive
     val telemetry = state.watchTelemetry
 
     val dndPillarActive = (config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch || config.theaterModeSync)) ||
         config.wearingAutoMutePhone
-    val alarmPillarActive = config.alarmSync ||
-        config.timerSyncEnabled ||
-        config.worldClockSyncEnabled ||
+    val alarmPillarActive = effective.alarmSync ||
+        effective.timerSyncEnabled ||
+        effective.worldClockSyncEnabled ||
         config.calendarEnhanceEnabled
-    val healthPillarActive = config.miHealthSync
+    val healthPillarActive = effective.miHealthSync
     val unlockPillarActive = state.enabledUnlockCount > 0 ||
         config.voiceRecorderEnhanceEnabled ||
         config.cameraControllerEnabled
@@ -170,23 +172,40 @@ fun BridgeHeroCard(
         null
     }
 
-    val enabledAutoDisabledCount = state.hookCompat.features.values.count { feat ->
-        val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
-        enabled && (
-            feat.summary.state == HookAvailabilityState.INCOMPATIBLE_STATIC ||
-                feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
-            )
-    }
-    val enabledRuntimeFailedCount = state.hookCompat.features.values.count { feat ->
-        val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
-        enabled && feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
-    }
-    val compatAlertLabel = when {
-        enabledRuntimeFailedCount > 0 -> "$enabledRuntimeFailedCount 项 Hook 异常熔断，点按排查"
-        enabledAutoDisabledCount > 0 -> "$enabledAutoDisabledCount 项已启用功能因版本变更自动禁用"
-        state.hookCompat.totalRuntimeFailedUnits > 0 -> "${state.hookCompat.totalRuntimeFailedUnits} 项 Hook 异常熔断，点按排查"
-        state.hookCompat.totalAutoDisabledUnits > 0 -> "${state.hookCompat.totalAutoDisabledUnits} 项 Hook 已自动禁用，点按查看"
-        else -> null
+    val adaptation = state.adaptationState
+    val compatAlertLabel = if (adaptation != null) {
+        val visible = adaptation.visibleEvaluations
+        val circuitCount = visible.count { it.state == AppAdaptationState.RUNTIME_CIRCUIT_OPEN }
+        val incompCount = visible.count {
+            it.state == AppAdaptationState.INCOMPATIBLE_BYTECODE ||
+                it.state == AppAdaptationState.INCOMPATIBLE_VERSION
+        }
+        val missingReqCount = visible.count { it.state == AppAdaptationState.NOT_INSTALLED_REQUIRED }
+        when {
+            circuitCount > 0 -> "$circuitCount 项 Hook 异常熔断，点按排查"
+            incompCount > 0 -> "$incompCount 项软件版本或字节码不兼容，点按查看"
+            missingReqCount > 0 -> "缺少 $missingReqCount 项必需软件，点按查看适配范围"
+            else -> null
+        }
+    } else {
+        val enabledAutoDisabledCount = state.hookCompat.features.values.count { feat ->
+            val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
+            enabled && (
+                feat.summary.state == HookAvailabilityState.INCOMPATIBLE_STATIC ||
+                    feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
+                )
+        }
+        val enabledRuntimeFailedCount = state.hookCompat.features.values.count { feat ->
+            val enabled = WearBridgeHookCatalog.isSwitchEnabled(feat.configSwitchKey, config)
+            enabled && feat.summary.state == HookAvailabilityState.RUNTIME_FAILED
+        }
+        when {
+            enabledRuntimeFailedCount > 0 -> "$enabledRuntimeFailedCount 项 Hook 异常熔断，点按排查"
+            enabledAutoDisabledCount > 0 -> "$enabledAutoDisabledCount 项已启用功能因版本变更自动禁用"
+            state.hookCompat.totalRuntimeFailedUnits > 0 -> "${state.hookCompat.totalRuntimeFailedUnits} 项 Hook 异常熔断，点按排查"
+            state.hookCompat.totalAutoDisabledUnits > 0 -> "${state.hookCompat.totalAutoDisabledUnits} 项 Hook 已自动禁用，点按查看"
+            else -> null
+        }
     }
 
     val needsFix = state.isChecked && !report.requiredOk

@@ -26,11 +26,11 @@ class HealthSyncJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val container = WearBridgeApp.from(this)
-        val config = container.configRepository.currentSyncConfig()
+        val effective = container.effectiveConfig()
 
         return when (params.jobId) {
             HealthSyncScheduler.JOB_ID_HANDOFF -> {
-                if (!config.miHealthSync || !config.healthAutoSync) {
+                if (!effective.healthAutoSync) {
                     false
                 } else {
                     val dumpedAt = params.extras.getString(HealthSyncScheduler.EXTRA_DUMPED_AT)
@@ -46,8 +46,8 @@ class HealthSyncJobService : JobService() {
             }
 
             HealthSyncScheduler.JOB_ID_PERIODIC -> {
-                if (!config.miHealthSync || !config.healthAutoSync || config.healthSyncIntervalMin <= 0) {
-                    container.healthSyncScheduler.syncPeriodicSchedule(config)
+                if (!effective.healthAutoSync || effective.raw.healthSyncIntervalMin <= 0) {
+                    container.healthSyncScheduler.syncPeriodicSchedule(effective)
                     false
                 } else {
                     launchJob(params) {

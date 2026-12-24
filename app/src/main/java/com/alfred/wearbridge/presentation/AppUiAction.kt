@@ -36,6 +36,7 @@ sealed interface AppUiAction {
     data object OpenAutostart : AppUiAction
     data object OpenWearable : AppUiAction
     data class OpenStore(val packageName: String) : AppUiAction
+    data class OpenAppInfo(val packageName: String) : AppUiAction
     data class OpenUrl(val url: String) : AppUiAction
 
     // Watch telemetry, modes & auto-mute actions
@@ -82,7 +83,10 @@ sealed interface AppUiAction {
     data object RequestHealthDump : AppUiAction
     data object PushToMiHealth : AppUiAction
 
-    // Hook compatibility scanner, circuit-breaker recovery & diagnostic export actions
+    // Hook compatibility scanner, software adaptation detail, circuit-breaker recovery & diagnostic export actions
+    data object RefreshAllCompatAndEnvironment : AppUiAction
+    data class InspectSupportedApp(val appId: String) : AppUiAction
+    data object DismissSupportedAppDetail : AppUiAction
     data class ScanAllCompat(val force: Boolean = true) : AppUiAction
     data class ScanPackageCompat(val packageName: String, val force: Boolean = true) : AppUiAction
     data class ResetUnitCircuitBreaker(val packageName: String, val unitId: String) : AppUiAction

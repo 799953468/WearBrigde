@@ -1,0 +1,663 @@
+{
+  "catalogSchemaVersion": 1,
+  "catalogVersion": "2026.12.1",
+  "minModuleVersionCode": 12,
+  "apps": [
+    {
+      "appId": "watch_unite_plugin",
+      "packageName": "com.samsung.wearable.watchuniteplugin",
+      "displayName": "Galaxy Watch 插件 (Watch8 / Ultra)",
+      "familyId": "galaxy_watch_plugin",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED_FAMILY_ANY",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Galaxy Watch8 / Ultra 及通用 Wear OS 插件主宿主，承载双向勿扰睡眠、影院模式、电量遥测、Wi-Fi 同步、时钟日历、录音增强、遥控相机与穿戴解锁。",
+      "dependsOnAppIds": ["galaxy_wearable"],
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "camera_controller",
+        "sleep_dnd_sync",
+        "watch_telemetry",
+        "wifi_sync",
+        "calendar_enhance",
+        "voice_recorder_enhance"
+      ],
+      "linkedHookUnitIds": [
+        "plugin.wearable.guard_support_api",
+        "plugin.camera.controller"
+      ],
+      "legacyHookNames": [
+        "SleepSignalHook",
+        "ReverseDndHook",
+        "WatchTelemetryHook",
+        "WearableDeviceHook",
+        "WearableRegionHook",
+        "WatchVendorSpoofHook",
+        "WatchAlarmHook",
+        "WatchTimerHook",
+        "WatchWorldClockHook",
+        "WatchCalendarHook",
+        "WatchVoiceRecorderHook",
+        "WatchWifiSyncHook",
+        "WatchApkInstallHook"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.0", "inclusive": true },
+        "testedMin": { "versionName": "2.2.15", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.x"
+      }
+    },
+    {
+      "appId": "watch7_plugin",
+      "packageName": "com.samsung.wearable.watch7plugin",
+      "displayName": "Galaxy Watch7 插件",
+      "familyId": "galaxy_watch_plugin",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED_FAMILY_ANY",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Galaxy Watch7 专用插件主宿主，与通用手表插件共享完整同步与生态解锁能力。",
+      "dependsOnAppIds": ["galaxy_wearable"],
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "camera_controller",
+        "sleep_dnd_sync",
+        "watch_telemetry",
+        "wifi_sync",
+        "calendar_enhance",
+        "voice_recorder_enhance"
+      ],
+      "linkedHookUnitIds": [
+        "plugin.wearable.guard_support_api",
+        "plugin.camera.controller"
+      ],
+      "legacyHookNames": [
+        "SleepSignalHook",
+        "ReverseDndHook",
+        "WatchTelemetryHook",
+        "WearableDeviceHook",
+        "WearableRegionHook",
+        "WatchVendorSpoofHook",
+        "WatchAlarmHook",
+        "WatchTimerHook",
+        "WatchWorldClockHook",
+        "WatchCalendarHook",
+        "WatchVoiceRecorderHook",
+        "WatchWifiSyncHook",
+        "WatchApkInstallHook"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.0", "inclusive": true },
+        "testedMin": { "versionName": "2.2.15", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.15+"
+      }
+    },
+    {
+      "appId": "watch6_plugin",
+      "packageName": "com.samsung.wearable.watch6plugin",
+      "displayName": "Galaxy Watch6 插件",
+      "familyId": "galaxy_watch_plugin",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED_FAMILY_ANY",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Galaxy Watch6 / Watch6 Classic 专用插件主宿主。",
+      "dependsOnAppIds": ["galaxy_wearable"],
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "camera_controller",
+        "sleep_dnd_sync",
+        "watch_telemetry",
+        "wifi_sync",
+        "calendar_enhance",
+        "voice_recorder_enhance"
+      ],
+      "linkedHookUnitIds": [
+        "plugin.wearable.guard_support_api",
+        "plugin.camera.controller"
+      ],
+      "legacyHookNames": [
+        "SleepSignalHook",
+        "ReverseDndHook",
+        "WatchTelemetryHook",
+        "WearableDeviceHook",
+        "WearableRegionHook",
+        "WatchVendorSpoofHook",
+        "WatchAlarmHook",
+        "WatchTimerHook",
+        "WatchWorldClockHook",
+        "WatchCalendarHook",
+        "WatchVoiceRecorderHook",
+        "WatchWifiSyncHook",
+        "WatchApkInstallHook"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.0", "inclusive": true },
+        "testedMin": { "versionName": "2.2.13", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.x"
+      }
+    },
+    {
+      "appId": "watch5_heart_plugin",
+      "packageName": "com.samsung.android.heartplugin",
+      "displayName": "Galaxy Watch5 / 5 Pro 插件",
+      "familyId": "galaxy_watch_plugin",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED_FAMILY_ANY",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Galaxy Watch5 / Watch5 Pro 专用插件主宿主。",
+      "dependsOnAppIds": ["galaxy_wearable"],
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "camera_controller",
+        "sleep_dnd_sync",
+        "watch_telemetry",
+        "wifi_sync",
+        "calendar_enhance",
+        "voice_recorder_enhance"
+      ],
+      "linkedHookUnitIds": [
+        "plugin.wearable.guard_support_api",
+        "plugin.camera.controller"
+      ],
+      "legacyHookNames": [
+        "SleepSignalHook",
+        "ReverseDndHook",
+        "WatchTelemetryHook",
+        "WearableDeviceHook",
+        "WearableRegionHook",
+        "WatchVendorSpoofHook",
+        "WatchAlarmHook",
+        "WatchTimerHook",
+        "WatchWorldClockHook",
+        "WatchCalendarHook",
+        "WatchVoiceRecorderHook",
+        "WatchWifiSyncHook",
+        "WatchApkInstallHook"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.0", "inclusive": true },
+        "testedMin": { "versionName": "2.2.12", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.x"
+      }
+    },
+    {
+      "appId": "watch4_water_plugin",
+      "packageName": "com.samsung.android.waterplugin",
+      "displayName": "Galaxy Watch4 / FE 插件",
+      "familyId": "galaxy_watch_plugin",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED_FAMILY_ANY",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Galaxy Watch4 / Watch4 Classic / Watch FE 专用插件主宿主。",
+      "dependsOnAppIds": ["galaxy_wearable"],
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "camera_controller",
+        "sleep_dnd_sync",
+        "watch_telemetry",
+        "wifi_sync",
+        "calendar_enhance",
+        "voice_recorder_enhance"
+      ],
+      "linkedHookUnitIds": [
+        "plugin.wearable.guard_support_api",
+        "plugin.camera.controller"
+      ],
+      "legacyHookNames": [
+        "SleepSignalHook",
+        "ReverseDndHook",
+        "WatchTelemetryHook",
+        "WearableDeviceHook",
+        "WearableRegionHook",
+        "WatchVendorSpoofHook",
+        "WatchAlarmHook",
+        "WatchTimerHook",
+        "WatchWorldClockHook",
+        "WatchCalendarHook",
+        "WatchVoiceRecorderHook",
+        "WatchWifiSyncHook",
+        "WatchApkInstallHook"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.0", "inclusive": true },
+        "testedMin": { "versionName": "2.2.11", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.x"
+      }
+    },
+    {
+      "appId": "galaxy_wearable",
+      "packageName": "com.samsung.android.app.watchmanager",
+      "displayName": "Galaxy Wearable",
+      "category": "SAMSUNG_CORE",
+      "tier": "REQUIRED",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "三星穿戴设备配对与插件管理容器，无需勾选 LSPosed 作用域，需保持安装并加入进程保活。",
+      "versionRange": {
+        "minSupported": { "versionName": "2.2.55", "inclusive": true },
+        "testedMin": { "versionName": "2.2.58", "inclusive": true },
+        "testedMax": { "versionName": "2.2.99", "inclusive": true },
+        "recommendedPattern": "2.2.58+"
+      }
+    },
+    {
+      "appId": "samsung_accessory",
+      "packageName": "com.samsung.accessory",
+      "displayName": "Samsung Accessory Service",
+      "category": "SAMSUNG_CORE",
+      "tier": "INFO_REFERENCE",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "部分旧款手表传输与保活辅助服务，现代 Wear OS 手表非强制安装。",
+      "versionRange": {}
+    },
+    {
+      "appId": "samsung_health",
+      "packageName": "com.sec.android.app.shealth",
+      "displayName": "三星健康 (Samsung Health)",
+      "category": "SAMSUNG_ECOSYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "承载地区解锁、进阶功能解锁（冥想/睡眠指导+/心脏健康评分/PHR/Health Connect）及 21 类健康数据无头导出。",
+      "affectedFeatureIds": [
+        "shealth_region_unlock",
+        "shealth_advanced_unlock",
+        "health_bridge"
+      ],
+      "linkedConfigSwitchKeys": [
+        "shealth_region_unlock",
+        "unlock_shealth_advanced",
+        "mi_health_sync"
+      ],
+      "linkedHookUnitIds": [
+        "shealth.region.china_account",
+        "shealth.region.gms_transport",
+        "shealth.region.flavor_util",
+        "shealth.region.csc_repo",
+        "shealth.region.health_connect"
+      ],
+      "legacyHookNames": ["SHealthDumpHook"],
+      "versionRange": {
+        "minSupported": { "versionName": "6.26.0", "inclusive": true },
+        "testedMin": { "versionName": "7.1.0.038", "inclusive": true },
+        "testedMax": { "versionName": "7.1.4.003", "inclusive": true },
+        "recommendedPattern": "7.1.0 ~ 7.1.4",
+        "behaviorNotes": [
+          {
+            "minBound": { "versionName": "7.1.0.038", "inclusive": true },
+            "maxBound": { "versionName": "7.1.4.003", "inclusive": true },
+            "note": "已通过 R8 静态映射与 DexKit 双重验证，支持国行账号在国际版 APK 正常云同步"
+          },
+          {
+            "maxBound": { "versionName": "7.1.0.0", "inclusive": false },
+            "note": "7.1.0 以下旧版支持基础健康数据导出，部分进阶解锁项将由 DexKit 动态探测"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "variantId": "cn",
+          "displayLabel": "国行版 (CN)",
+          "supported": true,
+          "probes": [
+            {
+              "type": "DEX_CLASS_OR_STRING",
+              "stringLiteral": "com.sec.android.app.shealth.china"
+            }
+          ],
+          "variantHint": "国行版 APK：进阶解锁自动保护云同步与策略校验调用方"
+        },
+        {
+          "variantId": "global",
+          "displayLabel": "国际版 (Global)",
+          "supported": true,
+          "probes": [],
+          "variantHint": "国际版 APK：支持国行三星账号通过云端路由桥接开启云同步"
+        }
+      ]
+    },
+    {
+      "appId": "shm",
+      "packageName": "com.samsung.android.shealthmonitor",
+      "displayName": "三星健康监测器 (SHM)",
+      "category": "SAMSUNG_ECOSYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "FULL_DEXKIT",
+      "roleSummary": "绕过非三星机型、Root 与地区限制，解锁血压、ECG2 + IHRN、睡眠呼吸暂停监测及可选 22 岁年龄限制。",
+      "affectedFeatureIds": [
+        "shm_region_unlock",
+        "shm_age_gate_unlock"
+      ],
+      "linkedConfigSwitchKeys": [
+        "shm_region_unlock",
+        "unlock_shm_age_gate"
+      ],
+      "linkedHookUnitIds": [
+        "shm.region.core",
+        "shm.region.age_gate",
+        "shm.region.sync_retry"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "1.3.0", "inclusive": true },
+        "testedMin": { "versionName": "1.3.0", "inclusive": true },
+        "testedMax": { "versionName": "1.5.4.004", "inclusive": true },
+        "recommendedPattern": "1.5.4+",
+        "behaviorNotes": [
+          {
+            "minBound": { "versionName": "1.5.4", "inclusive": true },
+            "note": "1.5.4+ 采用 HK 地区策略，同时支持血压、ECG2 + IHRN 与睡眠呼吸暂停 2.0"
+          },
+          {
+            "maxBound": { "versionName": "1.5.4", "inclusive": false },
+            "note": "1.5.4 以下版本仅支持睡眠呼吸暂停 1.0，建议升级至 1.5.4+"
+          }
+        ]
+      }
+    },
+    {
+      "appId": "samsung_pay_gear",
+      "packageName": "com.samsung.android.samsungpay.gear",
+      "displayName": "三星智能卡 (Samsung Pay Gear)",
+      "category": "SAMSUNG_ECOSYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "FULL_DEXKIT",
+      "roleSummary": "解锁手表端三星智能卡非三星设备校验、跳过强制更新检测并修复国行账号登录与令牌刷新。",
+      "affectedFeatureIds": [
+        "wearable_device_unlock",
+        "spay_update_bypass",
+        "spay_account_fix"
+      ],
+      "linkedConfigSwitchKeys": [
+        "wearable_device_unlock",
+        "spay_update_check_disabled",
+        "spay_skip_account_check"
+      ],
+      "linkedHookUnitIds": [
+        "spay.device_unlock",
+        "spay.update_bypass",
+        "spay.account_fix"
+      ],
+      "versionRange": {
+        "minSupported": { "versionName": "5.0.0", "inclusive": true },
+        "testedMin": { "versionName": "5.1.46.25106", "inclusive": true },
+        "testedMax": { "versionName": "8.0.99", "inclusive": true },
+        "recommendedPattern": "5.1.x",
+        "denylist": [
+          {
+            "id": "spay_8x_account_fix_limited",
+            "matchPrefix": "8.",
+            "severity": "DEGRADED_WARNING",
+            "reason": "8.x 版本仅完整验证设备解锁与去更新检测；国行非三星账号修复推荐使用 5.1.x（从 8.x 降级 5.x 后请执行数据库一键修复）",
+            "remediationAction": "REPAIR_SPAY_DB",
+            "affectedFeatureIds": ["spay_account_fix"]
+          }
+        ],
+        "behaviorNotes": [
+          {
+            "minBound": { "versionName": "5.0.0", "inclusive": true },
+            "maxBound": { "versionName": "6.0.0", "inclusive": false },
+            "note": "5.1.x 为推荐全功能版本；若由 8.x 覆盖降级后闪退，可使用内置 5.x 数据库一键修复"
+          }
+        ]
+      }
+    },
+    {
+      "appId": "watchlink_wear",
+      "packageName": "cn.com.nameidi.wearbridge",
+      "displayName": "WatchLink 手表伴侣插件",
+      "category": "WATCH_COMPANION",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "WEAR_OS",
+      "romApplicability": "REQUIRES_GMS",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "安装在 Galaxy Watch（Wear OS）上的同签名伴侣插件，通过 GMS Data Layer 提供 12 项手表特权工具与免点击静默安装 APK。",
+      "dependsOnAppIds": ["google_play_services"],
+      "affectedFeatureIds": ["watchlink_toolkit", "watch_silent_apk_install"],
+      "versionRange": {
+        "minSupported": { "versionName": "0.1.0", "inclusive": true },
+        "recommendedPattern": "同签名 v2 协议"
+      }
+    },
+    {
+      "appId": "aosp_bluetooth",
+      "packageName": "com.android.bluetooth",
+      "displayName": "系统蓝牙 (AOSP / OEM)",
+      "familyId": "system_bluetooth",
+      "category": "PLATFORM_SYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "向 Android 系统蓝牙服务公告手表实时电量与充电状态（供蓝牙设置、状态栏与电量小部件展示）。",
+      "affectedFeatureIds": ["watch_bt_battery_broadcast"],
+      "linkedConfigSwitchKeys": ["watch_bt_battery_broadcast"],
+      "linkedHookUnitIds": ["bluetooth.probe.adapter_service"],
+      "legacyHookNames": ["BluetoothBatteryHook"],
+      "versionRange": {
+        "behaviorNotes": [
+          {
+            "note": "系统预编译 APEX 包常自动采用运行期反射探测（Android 14+ 通用）"
+          }
+        ]
+      }
+    },
+    {
+      "appId": "google_bluetooth",
+      "packageName": "com.google.android.bluetooth",
+      "displayName": "系统蓝牙 (Google Mainline)",
+      "familyId": "system_bluetooth",
+      "category": "PLATFORM_SYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "Pixel / GMS Mainline 机型的系统蓝牙服务包，用于向系统蓝牙公告手表实时电量与充电状态。",
+      "affectedFeatureIds": ["watch_bt_battery_broadcast"],
+      "linkedConfigSwitchKeys": ["watch_bt_battery_broadcast"],
+      "linkedHookUnitIds": ["bluetooth.probe.adapter_service"],
+      "legacyHookNames": ["BluetoothBatteryHook"],
+      "versionRange": {
+        "behaviorNotes": [
+          {
+            "note": "Google Mainline Bluetooth APEX，支持 Android 14+ 运行期反射探测"
+          }
+        ]
+      }
+    },
+    {
+      "appId": "google_play_services",
+      "packageName": "com.google.android.gms",
+      "displayName": "Google Play 服务 (GMS)",
+      "category": "PLATFORM_SYSTEM",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "WatchLink 手表伴侣插件 Data Layer 传输与三星健康 Wear OS 通道前提，无需勾选 LSPosed 作用域。",
+      "affectedFeatureIds": ["watchlink_toolkit", "shealth_region_unlock"],
+      "versionRange": {}
+    },
+    {
+      "appId": "mi_health",
+      "packageName": "com.mi.health",
+      "displayName": "小米运动健康",
+      "category": "OEM_INTEGRATION",
+      "tier": "FEATURE_OPTIONAL",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "ANY_ANDROID_14_PLUS",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": true,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "跨机型可选：接收来自三星健康的 21 类健康数据静默写入；在小米 HyperOS 上同时代理融合设备中心手表卡片。",
+      "affectedFeatureIds": ["health_bridge", "watch_device_center_bridge"],
+      "linkedConfigSwitchKeys": ["mi_health_sync", "watch_device_center_bridge"],
+      "linkedHookUnitIds": ["mi_health.probe.anchor"],
+      "legacyHookNames": ["MiHealthSinkHook", "MiLinkDeviceCenterHook"],
+      "versionRange": {
+        "minSupported": { "versionName": "3.0.0", "inclusive": true },
+        "testedMin": { "versionName": "3.20.0", "inclusive": true },
+        "testedMax": { "versionName": "4.9.99", "inclusive": true },
+        "recommendedPattern": "3.20+ / 4.x"
+      }
+    },
+    {
+      "appId": "xiaomi_deskclock",
+      "packageName": "com.android.deskclock",
+      "displayName": "小米时钟",
+      "category": "OEM_INTEGRATION",
+      "tier": "ROM_ENHANCEMENT",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "XIAOMI_HYPEROS_MIUI",
+      "requiresLsposedScope": true,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "HYBRID_WITH_PROBES",
+      "roleSummary": "小米 HyperOS / MIUI 时钟宿主，提供闹钟双向同步、倒计时 Now Bar 同步与世界时钟城市列表同步。",
+      "affectedFeatureIds": ["alarm_sync", "timer_sync", "world_clock_sync"],
+      "linkedConfigSwitchKeys": ["alarm_sync", "timer_sync_enabled", "world_clock_sync_enabled"],
+      "linkedHookUnitIds": ["deskclock.probe.addition_provider"],
+      "legacyHookNames": ["DeskClockAlarmHook", "DeskClockTimerHook"],
+      "versionRange": {},
+      "variants": [
+        {
+          "variantId": "xiaomi_miui",
+          "displayLabel": "小米时钟 (MIUI / HyperOS)",
+          "supported": true,
+          "probes": [
+            {
+              "type": "HAS_PROVIDER_CLASS",
+              "className": "com.android.deskclock.addition.AdditionProvider"
+            }
+          ]
+        },
+        {
+          "variantId": "non_xiaomi_deskclock",
+          "displayLabel": "非小米时钟 (AOSP / OEM)",
+          "supported": false,
+          "probes": [],
+          "variantHint": "检测到非小米版 com.android.deskclock（缺少 AdditionProvider），已自动跳过；如已在 LSPosed 勾选请取消勾选"
+        }
+      ]
+    },
+    {
+      "appId": "xiaomi_soundrecorder",
+      "packageName": "com.android.soundrecorder",
+      "displayName": "小米录音机",
+      "category": "OEM_INTEGRATION",
+      "tier": "ROM_ENHANCEMENT",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "XIAOMI_HYPEROS_MIUI",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "小米 HyperOS / MIUI 录音自动归档目标（导入 /sdcard/MIUI/sound_recorder 以触发 AI 转写索引），无需勾选 LSPosed 作用域。",
+      "affectedFeatureIds": ["voice_recorder_mi_import"],
+      "linkedConfigSwitchKeys": ["voice_recorder_mi_import"],
+      "versionRange": {}
+    },
+    {
+      "appId": "milink_service",
+      "packageName": "com.milink.service",
+      "displayName": "HyperOS 互联互通服务 (MiLink)",
+      "category": "OEM_INTEGRATION",
+      "tier": "ROM_ENHANCEMENT",
+      "platform": "PHONE_ANDROID",
+      "romApplicability": "XIAOMI_HYPEROS_MIUI",
+      "requiresLsposedScope": false,
+      "requiresRootForFullFeature": false,
+      "minAndroidSdk": 34,
+      "verificationDepth": "RUNTIME_OR_VERSION_ONLY",
+      "roleSummary": "HyperOS 融合设备控制中心服务前提，配合小米运动健康将 Galaxy Watch 卡片接入控制中心，无需勾选 LSPosed 作用域。",
+      "dependsOnAppIds": ["mi_health"],
+      "affectedFeatureIds": ["watch_device_center_bridge"],
+      "linkedConfigSwitchKeys": ["watch_device_center_bridge"],
+      "versionRange": {}
+    }
+  ],
+  "notes": [
+    {
+      "id": "calendar_aosp_note",
+      "title": "日历增强无需三星日历",
+      "summary": "手表日历增强在手表插件内运行并直接对接标准 Android 日历（CalendarContract），无需额外安装 com.samsung.android.calendar。",
+      "romApplicability": "ANY_ANDROID_14_PLUS"
+    },
+    {
+      "id": "voicenote_not_required_note",
+      "title": "手表录音增强无需三星 VoiceNote",
+      "summary": "手表录音机 Wi-Fi Direct 提速与更新弹窗抑制在手表插件内完成，手机端无需安装 com.sec.android.app.voicenote。",
+      "romApplicability": "ANY_ANDROID_14_PLUS"
+    },
+    {
+      "id": "camera_generic_note",
+      "title": "手表遥控相机支持系统默认相机",
+      "summary": "遥控相机通过标准相机 Intent 与系统媒体库适配任意 Android 14+ 默认相机；在小米机型上额外支持小米相机扩展能力。",
+      "romApplicability": "ANY_ANDROID_14_PLUS"
+    }
+  ]
+}

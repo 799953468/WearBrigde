@@ -330,6 +330,7 @@ internal class HookOrchestrator(
             addAll(SHealthRegionHook.managedModules)
             addAll(ShmRegionHook.managedModules)
             addAll(SamsungPayGearHook.managedModules)
+            addAll(ProbeOnlyManagedModules.all())
         }
 
         val shared: HookOrchestrator by lazy {

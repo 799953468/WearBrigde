@@ -6,12 +6,14 @@ import android.util.Log
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** Result of attempting to import a watch recording into Xiaomi Sound Recorder. */
+/** Result of attempting to archive a watch recording into the phone's recorder directory. */
 data class RecordingImportResult(
     val imported: Boolean,
     val destinationPath: String? = null,
@@ -23,10 +25,10 @@ data class RecordingImportResult(
  * Phone-side bridge for Galaxy Watch Voice Recorder recordings.
  *
  * Receives [MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED] notifications from
- * `WatchVoiceRecorderHook`, validates paths against traversal/injection, copies the recording into
+ * `WatchVoiceRecorderHook`, validates paths against traversal/injection, and—only when MIUI/HyperOS
+ * recorder export capability is available and enabled—copies the recording into
  * `/sdcard/MIUI/sound_recorder/` (trying standard Java File I/O first, then falling back to a
- * strictly single-quoted Root `cp`), and triggers `MediaScannerConnection.scanFile` so Xiaomi
- * Sound Recorder (including AI transcription) indexes the recording immediately.
+ * strictly single-quoted Root `cp`) and triggers `MediaScannerConnection.scanFile`.
  */
 class VoiceRecorderBridge internal constructor(
     private val context: Context?,
@@ -36,9 +38,14 @@ class VoiceRecorderBridge internal constructor(
     private val executor: Executor,
     private val mediaScanner: (path: String, mimeType: String) -> Unit,
     private val logger: (String) -> Unit,
+    private val canExportToMiRecorder: () -> Boolean = { true },
 ) {
     /** Production constructor used by `AppContainer` and `BridgeReceiver`. */
-    constructor(context: Context, shell: ShellExecutor) : this(
+    constructor(
+        context: Context,
+        shell: ShellExecutor,
+        capabilitiesProvider: (() -> DeviceCapabilities)? = null,
+    ) : this(
         context = context.applicationContext,
         shell = shell,
         targetDir = MediaBridgeContract.DEFAULT_MI_SOUND_RECORDER_DIR,
@@ -57,26 +64,30 @@ class VoiceRecorderBridge internal constructor(
             }
         },
         logger = { msg -> Log.i(PackageNames.LOG_TAG, "VoiceRecorderBridge: $msg") },
+        canExportToMiRecorder = {
+            capabilitiesProvider?.invoke()?.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ?: false
+        },
     )
 
     /**
-     * Asynchronously imports a received watch recording into Xiaomi Sound Recorder when
-     * [importToMi] is enabled.
+     * Asynchronously archives a received watch recording when [importToMi] is enabled and the
+     * current host ROM supports MIUI/HyperOS recorder export. Non-Xiaomi devices never create
+     * `/sdcard/MIUI/sound_recorder`.
      */
     fun handleReceivedRecording(sourcePath: String, fileName: String, importToMi: Boolean) {
-        if (!importToMi) {
-            logger("auto-import disabled, skipping $fileName")
+        if (!importToMi || !canExportToMiRecorder()) {
+            logger("recorder archive skipped (disabled or unsupported on current ROM): $fileName")
             return
         }
         executor.execute {
             val result = importRecordingSync(sourcePath, fileName)
             if (result.imported) {
                 logger(
-                    "imported ${result.destinationPath} " +
+                    "archived ${result.destinationPath} " +
                         "(rootFallback=${result.usedRootFallback})",
                 )
             } else {
-                logger("import skipped/failed: ${result.skippedReason}")
+                logger("archive skipped/failed: ${result.skippedReason}")
             }
         }
     }

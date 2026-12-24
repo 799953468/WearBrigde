@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.data.update
 
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.version.FlexibleVersionComparator
 
 /** Metadata about an available GitHub release update. */
 data class UpdateInfo(
@@ -48,17 +49,6 @@ object VersionComparator {
     private val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
     private val linkRegex = Regex("""href="([^"]*/releases/tag/[^"]+)"""")
     private val updatedRegex = Regex("<updated>([^<]+)</updated>")
-    private val prereleaseTokenRegex = Regex("[A-Za-z]+|[0-9]+")
-
-    private data class ParsedVersion(
-        val core: List<Long>,
-        val prerelease: List<PrereleaseToken>,
-    )
-
-    private sealed interface PrereleaseToken {
-        data class Numeric(val raw: String) : PrereleaseToken
-        data class Text(val value: String) : PrereleaseToken
-    }
 
     /**
      * SemVer-compatible comparison with pre-release precedence and build metadata ignored:
@@ -67,40 +57,20 @@ object VersionComparator {
      * - Strips leading `v`/`V` and ignores `+build` metadata
      * - Normalizes missing trailing numeric segments (`"1.0" == "1.0.0"`)
      */
-    fun compare(a: String, b: String): Int {
-        val left = parseVersion(a)
-        val right = parseVersion(b)
+    fun compare(a: String, b: String): Int = FlexibleVersionComparator.compare(a, b)
 
-        val coreCount = maxOf(left.core.size, right.core.size)
-        for (i in 0 until coreCount) {
-            val x = left.core.getOrElse(i) { 0L }
-            val y = right.core.getOrElse(i) { 0L }
-            if (x != y) return x.compareTo(y)
-        }
+    fun isNewer(candidate: String, current: String): Boolean =
+        FlexibleVersionComparator.isNewer(candidate, current)
 
-        val leftHasPre = left.prerelease.isNotEmpty()
-        val rightHasPre = right.prerelease.isNotEmpty()
-        if (!leftHasPre && !rightHasPre) return 0
-        if (!leftHasPre) return 1
-        if (!rightHasPre) return -1
-
-        val preCount = minOf(left.prerelease.size, right.prerelease.size)
-        for (i in 0 until preCount) {
-            val cmp = compareToken(left.prerelease[i], right.prerelease[i])
-            if (cmp != 0) return cmp
-        }
-        return left.prerelease.size.compareTo(right.prerelease.size)
-    }
-
-    fun isNewer(candidate: String, current: String): Boolean = compare(candidate, current) > 0
-
-    fun normalizeVersion(tag: String): String = tag.trim().removePrefix("v").removePrefix("V")
+    fun normalizeVersion(tag: String): String =
+        FlexibleVersionComparator.normalizeVersion(tag)
 
     /**
      * Returns `true` when [version] carries a non-empty SemVer pre-release segment (after `-` and
      * before any `+` build metadata), e.g. `0.9.0-beta.1`, `v0.9.0-rc.1+sha`.
      */
-    fun isPrerelease(version: String): Boolean = parseVersion(version).prerelease.isNotEmpty()
+    fun isPrerelease(version: String): Boolean =
+        FlexibleVersionComparator.isPrerelease(version)
 
     fun parseReleaseFields(
         tag: String,
@@ -181,62 +151,5 @@ object VersionComparator {
         } else {
             UpdateCheckResult.UpToDate
         }
-    }
-
-    private fun parseVersion(value: String): ParsedVersion {
-        val withoutBuild = normalizeVersion(value).substringBefore('+').trim()
-        if (withoutBuild.isEmpty()) return ParsedVersion(emptyList(), emptyList())
-
-        val dashIndex = withoutBuild.indexOf('-')
-        val coreRaw = if (dashIndex >= 0) withoutBuild.substring(0, dashIndex) else withoutBuild
-        val prereleaseRaw = if (dashIndex >= 0) withoutBuild.substring(dashIndex + 1).trim() else ""
-
-        val core = coreRaw
-            .split('.', '_')
-            .mapNotNull { it.trim().toLongOrNull() }
-
-        val prerelease = if (prereleaseRaw.isEmpty()) {
-            emptyList()
-        } else {
-            prereleaseRaw
-                .split('.', '-', '_')
-                .asSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .flatMap { segment ->
-                    val matches = prereleaseTokenRegex.findAll(segment).map { it.value }.toList()
-                    if (matches.isEmpty()) sequenceOf(segment) else matches.asSequence()
-                }
-                .map { token ->
-                    if (token.all { it.isDigit() }) {
-                        PrereleaseToken.Numeric(token)
-                    } else {
-                        PrereleaseToken.Text(token.lowercase())
-                    }
-                }
-                .toList()
-        }
-
-        return ParsedVersion(core = core, prerelease = prerelease)
-    }
-
-    private fun compareToken(left: PrereleaseToken, right: PrereleaseToken): Int = when {
-        left is PrereleaseToken.Numeric && right is PrereleaseToken.Numeric ->
-            compareUnsignedDecimal(left.raw, right.raw)
-
-        // SemVer 2.0.0 §11.4.3: Numeric identifiers always have lower precedence than non-numeric.
-        left is PrereleaseToken.Numeric && right is PrereleaseToken.Text -> -1
-        left is PrereleaseToken.Text && right is PrereleaseToken.Numeric -> 1
-        left is PrereleaseToken.Text && right is PrereleaseToken.Text ->
-            left.value.compareTo(right.value)
-
-        else -> 0
-    }
-
-    private fun compareUnsignedDecimal(a: String, b: String): Int {
-        val left = a.trimStart('0').ifEmpty { "0" }
-        val right = b.trimStart('0').ifEmpty { "0" }
-        if (left.length != right.length) return left.length.compareTo(right.length)
-        return left.compareTo(right)
     }
 }

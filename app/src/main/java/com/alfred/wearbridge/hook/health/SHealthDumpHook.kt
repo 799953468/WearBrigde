@@ -10,6 +10,7 @@ import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.HealthQueueCodec
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -386,7 +387,9 @@ internal object SHealthDumpHook {
 
     private fun onTrackedDataChanged(dataType: String?) {
         val config = HookConfig.current()
-        if (!config.miHealthSync || !config.healthAutoSync) return
+        if (!shouldRunAutoDump(config.miHealthSync, config.healthAutoSync, HookCapabilities.isHealthSinkReady(app))) {
+            return
+        }
         if (autoDumpScheduler.onDataChanged(dataType)) {
             HookLog.i("tracked SHealth change ($dataType) -> auto-dump scheduled")
         }
@@ -397,6 +400,10 @@ internal object SHealthDumpHook {
         val config = HookConfig.current()
         if (!config.miHealthSync || !config.healthAutoSync) {
             HookLog.i("auto-dump skipped (config disabled)")
+            return
+        }
+        if (!HookCapabilities.isHealthSinkReady(context)) {
+            HookLog.i("auto-dump skipped (health sink not ready)")
             return
         }
         HookLog.i("debounced auto-dump firing (mode=${HealthBridgeContract.DUMP_MODE_QUEUE})")
@@ -421,10 +428,21 @@ internal object SHealthDumpHook {
         if (!path.endsWith(HealthBridgeContract.SHEALTH_SECURE_DB)) return
         HookLog.i("secure database opened: $path")
         val config = HookConfig.current()
-        if (config.miHealthSync && config.healthAutoSync) {
+        if (shouldRunAutoDump(config.miHealthSync, config.healthAutoSync, HookCapabilities.isHealthSinkReady(app))) {
             autoDumpScheduler.scheduleRawTrigger()
         }
     }
+
+    internal fun shouldRunAutoDump(
+        miHealthSync: Boolean,
+        healthAutoSync: Boolean,
+        healthSinkReady: Boolean,
+    ): Boolean = miHealthSync && healthAutoSync && healthSinkReady
+
+    internal fun shouldProceedWithDump(
+        auto: Boolean,
+        healthSinkReady: Boolean,
+    ): Boolean = !auto || healthSinkReady
 
     private fun extractManifestDataType(manifest: Any?): String? {
         if (manifest == null) return null
@@ -451,6 +469,10 @@ internal object SHealthDumpHook {
         mode: String,
         auto: Boolean,
     ): Future<DumpOutcome>? {
+        if (auto && !shouldProceedWithDump(auto = true, healthSinkReady = HookCapabilities.isHealthSinkReady(context))) {
+            HookLog.i("auto-dump skipped before execution (health sink not ready)")
+            return null
+        }
         if (!dumping.compareAndSet(false, true)) {
             HookLog.i("dump already running")
             return null

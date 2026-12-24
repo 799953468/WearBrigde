@@ -4,7 +4,9 @@ import com.alfred.wearbridge.core.compat.CompatIndexKeys
 import com.alfred.wearbridge.core.compat.HookAvailabilityState
 import com.alfred.wearbridge.core.compat.PackageScanManifest
 import com.alfred.wearbridge.core.compat.PointResolveStatus
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationEvaluation
 import com.alfred.wearbridge.core.health.PureJson
+import com.alfred.wearbridge.core.platform.DeviceProfile
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -19,6 +21,7 @@ data class CompatDiagnosticEnv(
     val androidSdkInt: Int,
     val deviceModel: String,
     val specRevision: String,
+    val romProfile: DeviceProfile? = null,
 )
 
 /** Exported diagnostic bundle (both structured JSON and concise Markdown summary). */
@@ -56,15 +59,23 @@ object DiagnosticDumpBuilder {
         manifests: Map<String, PackageScanManifest>,
         filterPackageName: String? = null,
         generatedAtMs: Long = System.currentTimeMillis(),
+        adaptationState: AppAdaptationUiState? = null,
     ): CompatDiagnosticBundle {
         val packagesToInclude = if (filterPackageName != null) {
             listOfNotNull(state.packages[filterPackageName])
         } else {
             state.packages.values.toList()
         }
+        val adaptationsToInclude = if (adaptationState == null) {
+            emptyList()
+        } else if (filterPackageName != null) {
+            adaptationState.evaluations.filter { it.spec.packageName == filterPackageName }
+        } else {
+            adaptationState.evaluations
+        }
 
-        val json = buildJson(env, packagesToInclude, manifests, generatedAtMs)
-        val md = buildMarkdown(env, packagesToInclude, manifests, generatedAtMs)
+        val json = buildJson(env, packagesToInclude, manifests, adaptationState, adaptationsToInclude, generatedAtMs)
+        val md = buildMarkdown(env, packagesToInclude, manifests, adaptationState, adaptationsToInclude, generatedAtMs)
         val ts = FILE_TS_FORMATTER.format(Instant.ofEpochMilli(generatedAtMs))
         val suffix = filterPackageName?.replace('.', '_')?.let { "_$it" }.orEmpty()
         val fileName = "wearbridge_compat_diag_${ts}${suffix}.json"
@@ -98,11 +109,17 @@ object DiagnosticDumpBuilder {
         env: CompatDiagnosticEnv,
         packages: List<PackageCompatUiSummary>,
         manifests: Map<String, PackageScanManifest>,
+        adaptationState: AppAdaptationUiState?,
+        adaptations: List<AppAdaptationEvaluation>,
         generatedAtMs: Long,
     ): String = buildString(4096) {
+        val effectiveRom = env.romProfile ?: adaptationState?.romProfile
         append('{')
         PureJson.appendKey(this, "schemaVersion", first = true); append(CompatIndexKeys.SCHEMA_VERSION)
         PureJson.appendKey(this, "generatedAtMs"); append(generatedAtMs)
+        if (adaptationState != null && adaptationState.catalogVersion.isNotBlank()) {
+            PureJson.appendKey(this, "catalogVersion"); PureJson.appendString(this, adaptationState.catalogVersion)
+        }
         PureJson.appendKey(this, "environment")
         append('{')
         PureJson.appendKey(this, "moduleVersionName", first = true); PureJson.appendString(this, env.moduleVersionName)
@@ -111,6 +128,10 @@ object DiagnosticDumpBuilder {
         PureJson.appendKey(this, "androidSdkInt"); append(env.androidSdkInt)
         PureJson.appendKey(this, "deviceModel"); PureJson.appendString(this, scrubText(env.deviceModel, 128))
         PureJson.appendKey(this, "specRevision"); PureJson.appendString(this, env.specRevision)
+        effectiveRom?.let { rom ->
+            PureJson.appendKey(this, "romFamily"); PureJson.appendString(this, rom.romFamily.name)
+            PureJson.appendKey(this, "romProfile"); PureJson.appendString(this, scrubText(rom.displayLabel, 128))
+        }
         append('}')
 
         PureJson.appendKey(this, "packages")
@@ -120,7 +141,32 @@ object DiagnosticDumpBuilder {
             appendPackageJson(this, pkg, manifests[pkg.packageName])
         }
         append(']')
+
+        if (adaptationState != null) {
+            PureJson.appendKey(this, "adaptations")
+            append('[')
+            adaptations.forEachIndexed { idx, item ->
+                if (idx > 0) append(',')
+                appendAdaptationJson(this, item)
+            }
+            append(']')
+        }
         append('}')
+    }
+
+    private fun appendAdaptationJson(sb: StringBuilder, item: AppAdaptationEvaluation) {
+        sb.append('{')
+        PureJson.appendKey(sb, "appId", first = true); PureJson.appendString(sb, item.appId)
+        PureJson.appendKey(sb, "packageName"); PureJson.appendString(sb, item.spec.packageName)
+        PureJson.appendKey(sb, "installed"); sb.append(item.installed)
+        item.installedVersionName?.let { PureJson.appendKey(sb, "versionName"); PureJson.appendString(sb, it) }
+        item.installedVersionCode?.let { PureJson.appendKey(sb, "longVersionCode"); sb.append(it) }
+        item.detectedVariantId?.let { PureJson.appendKey(sb, "detectedVariant"); PureJson.appendString(sb, it) }
+        PureJson.appendKey(sb, "versionMatchStatus"); PureJson.appendString(sb, item.versionMatchStatus.name)
+        PureJson.appendKey(sb, "adaptationState"); PureJson.appendString(sb, item.state.name)
+        PureJson.appendKey(sb, "hiddenOnCurrentDevice"); sb.append(item.hiddenOnCurrentDevice)
+        item.reason?.let { PureJson.appendKey(sb, "reason"); PureJson.appendString(sb, scrubText(it, 256)) }
+        sb.append('}')
     }
 
     private fun appendPackageJson(
@@ -206,13 +252,31 @@ object DiagnosticDumpBuilder {
         env: CompatDiagnosticEnv,
         packages: List<PackageCompatUiSummary>,
         manifests: Map<String, PackageScanManifest>,
+        adaptationState: AppAdaptationUiState?,
+        adaptations: List<AppAdaptationEvaluation>,
         generatedAtMs: Long,
     ): String = buildString(1024) {
+        val effectiveRom = env.romProfile ?: adaptationState?.romProfile
         appendLine("# WearBridge Compatibility Diagnostic Report")
-        appendLine("- Module: ${env.moduleVersionName} (${env.moduleVersionCode}) · spec=${env.specRevision}")
-        appendLine("- Environment: Android SDK ${env.androidSdkInt} · libxposed API ${env.xposedApiVersion} · ${scrubText(env.deviceModel, 128)}")
+        val catPart = adaptationState?.catalogVersion?.takeIf { it.isNotBlank() }?.let { " · catalog=$it" }.orEmpty()
+        appendLine("- Module: ${env.moduleVersionName} (${env.moduleVersionCode}) · spec=${env.specRevision}$catPart")
+        val romPart = effectiveRom?.let { " · ${scrubText(it.displayLabel, 96)}" }.orEmpty()
+        appendLine("- Environment: Android SDK ${env.androidSdkInt} · libxposed API ${env.xposedApiVersion} · ${scrubText(env.deviceModel, 128)}$romPart")
         appendLine("- Generated: ${Instant.ofEpochMilli(generatedAtMs)}")
         appendLine()
+        if (adaptations.isNotEmpty()) {
+            appendLine("## Software Adaptation Summary")
+            for (item in adaptations) {
+                if (item.hiddenOnCurrentDevice) continue
+                val ver = item.installedVersionName?.let { "v$it" } ?: "not_installed"
+                val variant = item.detectedVariantId?.let { " [$it]" }.orEmpty()
+                appendLine(
+                    "- `${item.appId}` (${item.spec.packageName}): $ver$variant · " +
+                        "${item.state.name} (${item.versionMatchStatus.name})",
+                )
+            }
+            appendLine()
+        }
         for (pkg in packages) {
             if (!pkg.installed && pkg.recentFaults.isEmpty()) continue
             val ver = if (pkg.installed) "${pkg.versionName ?: "?"} (${pkg.longVersionCode ?: -1L})" else "NOT_INSTALLED"

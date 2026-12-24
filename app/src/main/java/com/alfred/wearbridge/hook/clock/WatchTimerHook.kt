@@ -22,6 +22,8 @@ import com.alfred.wearbridge.core.clock.WatchTimerCommand
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.hook.runtime.ClockBridgeTarget
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -120,8 +122,15 @@ internal object WatchTimerHook {
         Thread(runnable, "WearBridge-WatchTimerTick").apply { isDaemon = true }
     }
 
-    private val isEnabled: Boolean
-        get() = ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_TIMER_SYNC_ENABLED, true)
+    private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
+        if (!ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_TIMER_SYNC_ENABLED, true)) {
+            return null
+        }
+        return HookCapabilities.resolveClockBridge(context)
+    }
+
+    private fun isBridgeActive(context: Context? = null): Boolean =
+        activeClockTarget(context) != null
 
     /**
      * Installs `TimerNotificationSettings` and `TimerSyncService` hooks in the main plugin process
@@ -151,6 +160,7 @@ internal object WatchTimerHook {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
         if (target.processName != target.packageName) return
 
+        HookCapabilities.primeClockFallback(app)
         installEarly(target)
         registerBridgeReceiver(app, target.classLoader)
     }
@@ -165,7 +175,7 @@ internal object WatchTimerHook {
                 HookRuntime.hook(method).intercept { chain ->
                     val orig = chain.proceed()
                     val nodeId = chain.args.firstOrNull() as? String
-                    val effective = if (isEnabled) true else orig
+                    val effective = if (isBridgeActive()) true else orig
                     HookLog.i(
                         "TimerNotificationSettings.getTimerAppEnable node=$nodeId orig=$orig -> $effective",
                     )
@@ -195,8 +205,8 @@ internal object WatchTimerHook {
         for (method in Reflect.findMethods(serviceCls, "onMessageReceived")) {
             safely("hook TimerSyncService.onMessageReceived") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (!isEnabled) return@intercept chain.proceed()
                     val service = chain.thisObject as? Context ?: return@intercept chain.proceed()
+                    if (!isBridgeActive(service)) return@intercept chain.proceed()
                     val event = chain.args.firstOrNull() ?: return@intercept chain.proceed()
                     val path = runOrNull { Reflect.callMethod(event, "getPath") as? String }
                         ?: return@intercept chain.proceed()
@@ -215,6 +225,7 @@ internal object WatchTimerHook {
     private fun handleWatchTimerMessage(service: Context, path: String): Boolean {
         val command = TimerProtocolCodec.parseWatchPath(path) ?: return false
         val appContext = service.applicationContext ?: service
+        val clockTarget = activeClockTarget(appContext) ?: return false
 
         return when (command) {
             WatchTimerCommand.DISMISS -> {
@@ -229,7 +240,7 @@ internal object WatchTimerHook {
                             // Best-effort broadcast fallback if DeskClock hook was not reached via IPC.
                             safely("fallback broadcast DeskClock timer dismiss") {
                                 appContext.sendBroadcast(
-                                    Intent(ACTION_DESKCLOCK_TIMER_DISMISS).setPackage(PackageNames.DESKCLOCK),
+                                    Intent(ACTION_DESKCLOCK_TIMER_DISMISS).setPackage(clockTarget.packageName),
                                 )
                                 ok = true
                             }
@@ -291,7 +302,7 @@ internal object WatchTimerHook {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 val ctx = context?.applicationContext ?: app
-                if (!isEnabled) {
+                if (!isBridgeActive(ctx)) {
                     if (action == ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ||
                         action == ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED
                     ) {
@@ -412,6 +423,7 @@ internal object WatchTimerHook {
                 }
             }
 
+            val clockTarget = activeClockTarget(context) ?: return@dispatchBroadcastAsync
             val response = ClockHookSupport.callDeskClockBridge(
                 context = context,
                 method = ipcMethod,
@@ -420,7 +432,7 @@ internal object WatchTimerHook {
             if (!ok) {
                 safely("fallback broadcast DeskClock timer control $cmd") {
                     context.sendBroadcast(
-                        Intent(fallbackAction).setPackage(PackageNames.DESKCLOCK),
+                        Intent(fallbackAction).setPackage(clockTarget.packageName),
                     )
                     ok = true
                 }
@@ -522,7 +534,7 @@ internal object WatchTimerHook {
         val future = shortTickerExecutor.scheduleAtFixedRate(
             {
                 safely("short timer countdown tick") {
-                    if (!isEnabled || !liveCardActive.get()) {
+                    if (!isBridgeActive(appContext) || !liveCardActive.get()) {
                         stopShortCountdownTicker()
                         return@safely
                     }
@@ -605,7 +617,7 @@ internal object WatchTimerHook {
                 "WearBridge 实时倒计时同步",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "小米时钟启动倒计时后同步到手表显示实时倒计时卡片与快捷控制"
+                description = "手机时钟启动倒计时后同步到手表显示实时倒计时卡片与快捷控制"
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -825,7 +837,7 @@ internal object WatchTimerHook {
                             promoteTimerLiveNotification(sbn)
                             return@intercept false
                         }
-                        if (isEnabled && isRawDeskClockTimerNotification(sbn)) {
+                        if (isBridgeActive() && isRawDeskClockTimerNotification(sbn)) {
                             return@intercept true
                         }
                         chain.proceed()
@@ -836,7 +848,7 @@ internal object WatchTimerHook {
                 safely("hook NotificationChecker.isPluginNotification for timer card") {
                     HookRuntime.hook(method).intercept { chain ->
                         val pkg = chain.args.firstOrNull() as? String
-                        if (isEnabled && pkg != null && PackageNames.isWatchPlugin(pkg)) {
+                        if (isBridgeActive() && pkg != null && PackageNames.isWatchPlugin(pkg)) {
                             return@intercept true
                         }
                         chain.proceed()
@@ -888,7 +900,7 @@ internal object WatchTimerHook {
                     HookRuntime.hook(ctor).intercept { chain ->
                         val uri = chain.args.getOrNull(0) as? Uri
                         val path = uri?.path
-                        if (isEnabled &&
+                        if (isBridgeActive() &&
                             path != null &&
                             path.startsWith(LIVE_UPDATE_STREAM_PREFIX) &&
                             path.contains(":${ClockBridgeContract.TIMER_NOTIFICATION_TAG}:")
@@ -988,7 +1000,7 @@ internal object WatchTimerHook {
                     HookRuntime.hook(method).intercept { chain ->
                         val event = chain.args.firstOrNull()
                         val result = chain.proceed()
-                        if (isEnabled && event != null) {
+                        if (isBridgeActive() && event != null) {
                             safely("inspect watch NowBar package list for timer iconText") {
                                 onWatchNowBarListReceived(event)
                             }
@@ -1104,7 +1116,7 @@ internal object WatchTimerHook {
     }
 
     private fun isAllowedTimerLiveNotification(sbn: StatusBarNotification?): Boolean {
-        if (!isEnabled || sbn == null) return false
+        if (!isBridgeActive() || sbn == null) return false
         val extras = sbn.notification?.extras ?: return false
         return extras.getBoolean(ClockBridgeContract.EXTRA_WEARBRIDGE_TIMER_LIVE, false)
     }
@@ -1120,7 +1132,8 @@ internal object WatchTimerHook {
 
     private fun isRawDeskClockTimerNotification(sbn: StatusBarNotification?): Boolean {
         if (sbn == null) return false
-        if (sbn.packageName != PackageNames.DESKCLOCK) return false
+        val clockPkg = activeClockTarget()?.packageName ?: return false
+        if (sbn.packageName != clockPkg) return false
         return sbn.id == DESKCLOCK_TIMER_RUNNING_ID || sbn.id == DESKCLOCK_TIMER_ALERT_ID
     }
 }

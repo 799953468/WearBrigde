@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.data.keepalive
 
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.data.platform.RomPowerAdapter
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,8 +65,9 @@ class KeepAliveCommandBuilderTest {
         assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} RUN_ANY_IN_BACKGROUND allow"))
         assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} WAKE_LOCK allow"))
         assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} START_FOREGROUND allow"))
-        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} 10008 allow"))
-        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} 10021 allow"))
+        // Default (non-Xiaomi) script must NEVER emit MIUI private numeric AppOps.
+        assertFalse(script.contains("cmd appops set ${PackageNames.PLUGIN} 10008 allow"))
+        assertFalse(script.contains("cmd appops set ${PackageNames.PLUGIN} 10021 allow"))
 
         // Headless ContentProvider ping uses wide ps, matches exact main process (not :subprocess),
         // and only emits REVIVED| when wake command actually succeeds.
@@ -119,17 +121,38 @@ class KeepAliveCommandBuilderTest {
     }
 
     @Test
+    fun buildApplyScriptEmitsValidatedExtraAppOpsOnlyWhenProvided() {
+        val script = KeepAliveCommandBuilder.buildApplyScript(
+            packages = listOf(PackageNames.PLUGIN),
+            protectOom = false,
+            extraAppOps = RomPowerAdapter.MIUI_EXTRA_APPOPS + listOf("10008;rm -rf /", "bad op"),
+        ).joinToString("\n")
+
+        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} 10008 allow"))
+        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} 10021 allow"))
+        assertFalse(script.contains("rm -rf"))
+        assertFalse(script.contains("bad op"))
+    }
+
+    @Test
     fun buildRestoreDefaultsScriptRevertsPoliciesCleanlyWithoutKillingOrResettingAllAppOps() {
-        val script = KeepAliveCommandBuilder.buildRestoreDefaultsScript(
+        val defaultScript = KeepAliveCommandBuilder.buildRestoreDefaultsScript(
             listOf(PackageNames.MODULE, PackageNames.PLUGIN),
         ).joinToString("\n")
 
-        assertTrue(script.contains("dumpsys deviceidle whitelist -${PackageNames.MODULE}"))
-        assertTrue(script.contains("dumpsys deviceidle whitelist -${PackageNames.PLUGIN}"))
-        assertTrue(script.contains("am set-standby-bucket ${PackageNames.PLUGIN} working_set"))
-        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} RUN_ANY_IN_BACKGROUND default"))
-        assertTrue(script.contains("cmd appops set ${PackageNames.PLUGIN} 10008 default"))
-        assertFalse(script.contains("force-stop"))
-        assertFalse(script.contains("appops reset"))
+        assertTrue(defaultScript.contains("dumpsys deviceidle whitelist -${PackageNames.MODULE}"))
+        assertTrue(defaultScript.contains("dumpsys deviceidle whitelist -${PackageNames.PLUGIN}"))
+        assertTrue(defaultScript.contains("am set-standby-bucket ${PackageNames.PLUGIN} working_set"))
+        assertTrue(defaultScript.contains("cmd appops set ${PackageNames.PLUGIN} RUN_ANY_IN_BACKGROUND default"))
+        assertFalse(defaultScript.contains("cmd appops set ${PackageNames.PLUGIN} 10008 default"))
+        assertFalse(defaultScript.contains("force-stop"))
+        assertFalse(defaultScript.contains("appops reset"))
+
+        val xiaomiScript = KeepAliveCommandBuilder.buildRestoreDefaultsScript(
+            packages = listOf(PackageNames.PLUGIN),
+            extraAppOps = RomPowerAdapter.MIUI_EXTRA_APPOPS,
+        ).joinToString("\n")
+        assertTrue(xiaomiScript.contains("cmd appops set ${PackageNames.PLUGIN} 10008 default"))
+        assertTrue(xiaomiScript.contains("cmd appops set ${PackageNames.PLUGIN} 10021 default"))
     }
 }

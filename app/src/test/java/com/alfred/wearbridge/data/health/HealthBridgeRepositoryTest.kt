@@ -210,4 +210,28 @@ class HealthBridgeRepositoryTest {
         assertTrue(result.permanentFailure)
         assertTrue(result.summary.contains("小米运动健康尚未登录或未初始化"))
     }
+
+    @Test
+    fun pushAndSilentSyncReturnPermanentFailureImmediatelyWhenMiHealthNotInstalled() {
+        var shellCalls = 0
+        val fakeShell = object : ShellExecutor {
+            override fun exec(vararg commands: String, timeoutSec: Long): ShellResult {
+                shellCalls++
+                return ShellResult(0, "")
+            }
+        }
+
+        val repo = HealthBridgeRepository(
+            shell = fakeShell,
+            miHealthInstalledCheck = { false },
+        )
+        val push = repo.pushToMiHealth()
+        val silent = repo.runSilentSync(trigger = "periodic", skipDump = false)
+
+        assertFalse(push.ok)
+        assertTrue(push.permanentFailure)
+        assertFalse(silent.ok)
+        assertTrue(silent.permanentFailure)
+        assertEquals(0, shellCalls)
+    }
 }

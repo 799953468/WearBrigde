@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -67,12 +68,8 @@ internal object WatchVoiceRecorderHook {
         )
     } ?: MediaBridgeContract.DEFAULT_VOICE_RECORDER_ENHANCE_ENABLED
 
-    private fun isMiImportEnabled(): Boolean = runOrNull {
-        HookRuntime.remotePreferences().getBoolean(
-            MediaBridgeContract.KEY_VOICE_RECORDER_MI_IMPORT,
-            MediaBridgeContract.DEFAULT_VOICE_RECORDER_MI_IMPORT,
-        )
-    } ?: MediaBridgeContract.DEFAULT_VOICE_RECORDER_MI_IMPORT
+    private fun isMiImportEnabled(): Boolean =
+        HookCapabilities.shouldTriggerVoiceRecorderMiImport()
 
     fun install(target: HookTarget) {
         if (!PackageNames.isWatchPlugin(target.packageName)) return

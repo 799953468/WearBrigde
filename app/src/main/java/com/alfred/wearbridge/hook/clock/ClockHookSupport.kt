@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import com.alfred.wearbridge.core.clock.ClockBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.Reflect
@@ -65,16 +65,23 @@ internal object ClockHookSupport {
         method: String,
         arg: String? = null,
         extras: Bundle? = null,
-    ): Bundle? = try {
-        context.contentResolver.call(
-            Uri.parse(ClockBridgeContract.DESKCLOCK_BRIDGE_URI),
-            method,
-            arg,
-            extras,
-        )
-    } catch (t: Throwable) {
-        HookLog.e("DeskClock clock IPC call failed ($method): ensure com.android.deskclock is in LSPosed scope", t)
-        null
+    ): Bundle? {
+        val target = HookCapabilities.resolveClockBridge(context) ?: return null
+        return try {
+            context.contentResolver.call(
+                Uri.parse(target.bridgeUri),
+                method,
+                arg,
+                extras,
+            )
+        } catch (t: Throwable) {
+            HookLog.e(
+                "clock bridge IPC call failed ($method, authority=${target.authority}): " +
+                    "ensure ${target.packageName} is in LSPosed scope",
+                t,
+            )
+            null
+        }
     }
 
     fun sendToPlugins(

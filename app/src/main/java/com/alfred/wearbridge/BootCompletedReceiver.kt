@@ -17,8 +17,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         }
 
         val container = WearBridgeApp.from(context)
-        val syncConfig = container.configRepository.currentSyncConfig()
-        container.healthSyncScheduler.syncPeriodicSchedule(syncConfig)
+        container.deviceCapabilityProbe.refresh()
+        container.healthSyncScheduler.syncPeriodicSchedule(container.effectiveConfig())
 
         val keepAliveConfig = container.keepAliveRepository.currentConfig()
         container.keepAliveScheduler.syncSchedule(keepAliveConfig)

@@ -38,6 +38,7 @@ object PackageNames {
     )
     fun isWatchPlugin(packageName: String): Boolean = packageName in PLUGIN_PACKAGES
     const val WEARABLE = "com.samsung.android.app.watchmanager"
+    const val WATCH_MANAGER = WEARABLE
     const val SAMSUNG_ACCESSORY = "com.samsung.accessory"
     const val SHM = "com.samsung.android.shealthmonitor"
     const val SHEALTH = "com.sec.android.app.shealth"
@@ -45,7 +46,20 @@ object PackageNames {
     const val MI_HEALTH = "com.mi.health"
     const val DESKCLOCK = "com.android.deskclock"
     const val BLUETOOTH = "com.android.bluetooth"
+    const val GOOGLE_BLUETOOTH = "com.google.android.bluetooth"
+    const val CAMERA = "com.android.camera"
+    const val SOUND_RECORDER = "com.android.soundrecorder"
+    const val CALENDAR = "com.android.calendar"
+    const val GMS = "com.google.android.gms"
+    const val VOICENOTE = "com.sec.android.app.voicenote"
     const val MILINK_SERVICE = "com.milink.service"
+
+    val BLUETOOTH_PACKAGES: List<String> = listOf(
+        BLUETOOTH,
+        GOOGLE_BLUETOOTH,
+    )
+
+    fun isBluetoothPackage(packageName: String): Boolean = packageName in BLUETOOTH_PACKAGES
 
     const val LOG_TAG = "WearBridge"
 
@@ -60,7 +74,7 @@ object PackageNames {
         "https://api.github.com/repos/799953468/WearDirtyFrag-Release/releases?per_page=20"
     const val WATCH_PLUGIN_RELEASES_ATOM_URL = "$WATCH_PLUGIN_REPO_URL/releases.atom"
 
-    /** All packages declared in META-INF/xposed/scope.list. */
+    /** All 12 packages declared in META-INF/xposed/scope.list. */
     val ALL_HOOK_SCOPES: List<String> = listOf(
         PLUGIN,
         PLUGIN_WATCH7,
@@ -73,5 +87,20 @@ object PackageNames {
         MI_HEALTH,
         DESKCLOCK,
         BLUETOOTH,
+        GOOGLE_BLUETOOTH,
+    )
+
+    /**
+     * All phone-side packages inspected for installation, version range, or platform capability
+     * detection (the 12 LSPosed hook scope packages plus non-hooked companion/system packages).
+     */
+    val ALL_INSPECTED_PACKAGES: List<String> = ALL_HOOK_SCOPES + listOf(
+        WEARABLE,
+        SAMSUNG_ACCESSORY,
+        GMS,
+        CAMERA,
+        SOUND_RECORDER,
+        CALENDAR,
+        MILINK_SERVICE,
     )
 }

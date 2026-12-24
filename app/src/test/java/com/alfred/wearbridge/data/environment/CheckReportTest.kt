@@ -152,4 +152,41 @@ class CheckReportTest {
         assertTrue(PackageNames.isWatchPlugin(PackageNames.PLUGIN_WATCH7))
         assertFalse(PackageNames.isWatchPlugin(PackageNames.SHM))
     }
+
+    @Test
+    fun multiPluginRootChecksRequireEveryInstalledPluginToBeWhitelisted() {
+        val partialOutput = """
+            ${SystemGateway.MARKER_UID}
+            0
+            ${SystemGateway.MARKER_DND}
+            ${PackageNames.PLUGIN}
+            ${SystemGateway.MARKER_DOZE}
+            user,${PackageNames.PLUGIN},10250
+        """.trimIndent()
+
+        val partial = SystemGateway.parseBatchedRootChecks(
+            partialOutput,
+            listOf(PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7),
+        )
+        assertTrue(partial.rootGranted)
+        assertFalse(partial.pluginHasDndAccess)
+        assertFalse(partial.pluginInDozeWhitelist)
+
+        val fullOutput = """
+            ${SystemGateway.MARKER_UID}
+            0
+            ${SystemGateway.MARKER_DND}
+            ${PackageNames.PLUGIN}:${PackageNames.PLUGIN_WATCH7}
+            ${SystemGateway.MARKER_DOZE}
+            user,${PackageNames.PLUGIN},10250
+            user,${PackageNames.PLUGIN_WATCH7},10251
+        """.trimIndent()
+        val full = SystemGateway.parseBatchedRootChecks(
+            fullOutput,
+            listOf(PackageNames.PLUGIN, PackageNames.PLUGIN_WATCH7),
+        )
+        assertTrue(full.rootGranted)
+        assertTrue(full.pluginHasDndAccess)
+        assertTrue(full.pluginInDozeWhitelist)
+    }
 }

@@ -322,9 +322,14 @@ fun KeepAliveCard(
                     },
                 )
                 CardDivider()
+                val extendedAppNames = buildList {
+                    add("三星健康")
+                    if (state.showHealthBridge) add("小米运动健康")
+                    if (state.hasAdaptedClock) add("小米时钟")
+                }.joinToString("、")
                 BridgeSwitchRow(
                     title = "同时保活扩展关联应用",
-                    summary = "同步保护三星健康、小米运动健康与小米时钟",
+                    summary = "同步保护$extendedAppNames",
                     summaryMaxLines = 1,
                     checked = config.includeExtendedApps,
                     enabled = config.enabled,
@@ -347,10 +352,10 @@ fun KeepAliveCard(
             }
         }
 
-        // System battery & autostart 4-entry shortcut card
+        // System battery & optional vendor autostart shortcut card
         Column {
             SectionHeader(
-                title = "系统省电与自启动",
+                title = if (state.showAutostartEntry) "系统省电与自启动" else "系统省电与后台策略",
                 badgeText = if (batteryOkCount == 2) "已优化" else null,
                 badgeContentColor = colors.onSuccessContainer,
                 badgeContainerColor = colors.successContainer,
@@ -366,7 +371,7 @@ fun KeepAliveCard(
                 )
                 CardDivider()
                 BridgeActionRow(
-                    title = "本应用省电策略",
+                    title = "本应用电池与后台设置",
                     summary = null,
                     onClick = {
                         onAction(AppUiAction.OpenBatteryConfig(PackageNames.MODULE, "WearBridge"))
@@ -374,7 +379,7 @@ fun KeepAliveCard(
                 )
                 CardDivider()
                 BridgeActionRow(
-                    title = "手表插件省电策略",
+                    title = "手表插件电池与后台设置",
                     summary = null,
                     onClick = {
                         onAction(
@@ -385,12 +390,14 @@ fun KeepAliveCard(
                         )
                     },
                 )
-                CardDivider()
-                BridgeActionRow(
-                    title = "自启动管理",
-                    summary = null,
-                    onClick = { onAction(AppUiAction.OpenAutostart) },
-                )
+                if (state.showAutostartEntry) {
+                    CardDivider()
+                    BridgeActionRow(
+                        title = "自启动管理",
+                        summary = null,
+                        onClick = { onAction(AppUiAction.OpenAutostart) },
+                    )
+                }
             }
         }
     }

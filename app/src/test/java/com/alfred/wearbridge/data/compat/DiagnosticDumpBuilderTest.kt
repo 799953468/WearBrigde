@@ -9,8 +9,16 @@ import com.alfred.wearbridge.core.compat.ResolvedPointRecord
 import com.alfred.wearbridge.core.compat.RuntimeFaultPayload
 import com.alfred.wearbridge.core.compat.ScanMode
 import com.alfred.wearbridge.core.compat.StaticUnitStatus
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationEvaluation
+import com.alfred.wearbridge.core.compat.adaptation.AppAdaptationState
+import com.alfred.wearbridge.core.compat.adaptation.AppCategory
+import com.alfred.wearbridge.core.compat.adaptation.RequirementTier
+import com.alfred.wearbridge.core.compat.adaptation.SupportedAppSpec
+import com.alfred.wearbridge.core.compat.adaptation.VersionRangeMatchStatus
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.PureJson
+import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.platform.RomFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -156,5 +164,68 @@ class DiagnosticDumpBuilderTest {
 
         val stored = File(cacheDir, "diagnostics").listFiles()?.toList().orEmpty()
         assertEquals(5, stored.size)
+    }
+
+    @Test
+    fun includesRomProfileCatalogVersionAndAdaptationSummaryWhenProvided() {
+        val pixel = DeviceProfile(
+            romFamily = RomFamily.PIXEL_AOSP,
+            manufacturer = "Google",
+            model = "Pixel 9",
+            sdkInt = 35,
+        )
+        val spec = SupportedAppSpec(
+            appId = "samsung_health",
+            packageName = PackageNames.SHEALTH,
+            displayName = "三星健康",
+            category = AppCategory.SAMSUNG_ECOSYSTEM,
+            tier = RequirementTier.FEATURE_OPTIONAL,
+            requiresLsposedScope = true,
+        )
+        val adaptState = AppAdaptationUiState(
+            catalogVersion = "2026.12.1",
+            romProfile = pixel,
+            evaluations = listOf(
+                AppAdaptationEvaluation(
+                    appId = spec.appId,
+                    spec = spec,
+                    installed = true,
+                    installedVersionName = "7.1.4.003",
+                    installedVersionCode = 70104003L,
+                    detectedVariantId = "global",
+                    detectedVariantLabel = "国际版 (Global)",
+                    versionMatchStatus = VersionRangeMatchStatus.IN_TESTED_RANGE,
+                    state = AppAdaptationState.COMPATIBLE_VERIFIED,
+                    layer1Summary = "v7.1.4.003 · 国际版",
+                    layer2Summary = "DexKit 全部通过",
+                    layer3Summary = "作用域已勾选",
+                ),
+            ),
+        )
+        val bundle = DiagnosticDumpBuilder.build(
+            env = CompatDiagnosticEnv(
+                moduleVersionName = "0.10.0",
+                moduleVersionCode = 12,
+                xposedApiVersion = 102,
+                androidSdkInt = 35,
+                deviceModel = "Pixel 9",
+                specRevision = "abcd1234",
+                romProfile = pixel,
+            ),
+            state = HookCompatUiState(),
+            manifests = emptyMap(),
+            adaptationState = adaptState,
+            generatedAtMs = 1_735_000_000_000L,
+        )
+
+        val parsed = PureJson.parse(bundle.json)
+        assertTrue(parsed is Map<*, *>)
+        assertTrue(bundle.json.contains("\"catalogVersion\":\"2026.12.1\""))
+        assertTrue(bundle.json.contains("\"romFamily\":\"PIXEL_AOSP\""))
+        assertTrue(bundle.json.contains("\"appId\":\"samsung_health\""))
+        assertTrue(bundle.json.contains("\"detectedVariant\":\"global\""))
+        assertTrue(bundle.json.contains("\"adaptationState\":\"COMPATIBLE_VERIFIED\""))
+        assertTrue(bundle.markdownSummary.contains("catalog=2026.12.1"))
+        assertTrue(bundle.markdownSummary.contains("samsung_health"))
     }
 }

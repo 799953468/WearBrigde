@@ -15,6 +15,8 @@ import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.hook.runtime.ClockBridgeTarget
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -84,8 +86,13 @@ internal object WatchAlarmHook {
         Thread(runnable, "WearBridge-WatchAlarm").apply { isDaemon = true }
     }
 
-    private val isEnabled: Boolean
-        get() = HookConfig.current().alarmSync
+    private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
+        if (!HookConfig.current().alarmSync) return null
+        return HookCapabilities.resolveClockBridge(context)
+    }
+
+    private fun isBridgeActive(context: Context? = null): Boolean =
+        activeClockTarget(context) != null
 
     /**
      * Installs AlarmCompanion hooks during `onPackageReady` (before `Application.onCreate()`
@@ -108,6 +115,7 @@ internal object WatchAlarmHook {
         if (!PackageNames.isWatchPlugin(target.packageName)) return
         if (target.processName != target.packageName) return
 
+        HookCapabilities.primeClockFallback(app)
         installEarly(target)
         registerBridgeReceiver(app, target.classLoader)
     }
@@ -124,7 +132,8 @@ internal object WatchAlarmHook {
         safely("hook ClockPackageInfo.initInfo") {
             HookRuntime.hook(initInfo).intercept { chain ->
                 val result = chain.proceed()
-                if (isEnabled) {
+                val ctx = chain.args.firstOrNull() as? Context
+                if (isBridgeActive(ctx)) {
                     safely("spoof ClockPackageInfo") {
                         val companion = chain.thisObject ?: return@safely
                         val info = Reflect.callMethod(companion, "getINSTANCE") ?: return@safely
@@ -152,7 +161,7 @@ internal object WatchAlarmHook {
         val cls = Reflect.loadClassOrNull(NOTI_SETTINGS_CLASS, cl) ?: return
         for (method in Reflect.findMethods(cls, "getAlarmAppEnable")) {
             safely("hook AlarmNotificationSettings.getAlarmAppEnable") {
-                HookDsl.hookForceTrueWhen(method) { isEnabled }
+                HookDsl.hookForceTrueWhen(method) { isBridgeActive() }
             }
         }
     }
@@ -165,7 +174,8 @@ internal object WatchAlarmHook {
         for (method in Reflect.findMethods(companionCls, "registerObserver")) {
             safely("hook AlarmDataUtil.registerObserver") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (isEnabled) {
+                    val ctx = chain.args.firstOrNull() as? Context
+                    if (isBridgeActive(ctx)) {
                         HookLog.i("AlarmDataUtil.registerObserver bypassed (using DeskClock bridge)")
                         Unit
                     } else {
@@ -179,9 +189,9 @@ internal object WatchAlarmHook {
         for (method in Reflect.findMethods(companionCls, "getAllAlarmsData")) {
             safely("hook AlarmDataUtil.getAllAlarmsData") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (!isEnabled) return@intercept chain.proceed()
                     val context = chain.args.firstOrNull() as? Context
-                        ?: return@intercept ArrayList<Any>()
+                    if (!isBridgeActive(context)) return@intercept chain.proceed()
+                    if (context == null) return@intercept ArrayList<Any>()
                     val alarms = queryDeskClockAlarms(context) ?: latestSnapshot.get().orEmpty()
                     val nowMs = System.currentTimeMillis()
                     val models = ArrayList<Any>(alarms.size)
@@ -199,8 +209,9 @@ internal object WatchAlarmHook {
         for (method in Reflect.findMethods(companionCls, "getAlarmData")) {
             safely("hook AlarmDataUtil.getAlarmData") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (!isEnabled) return@intercept chain.proceed()
-                    val context = chain.args.getOrNull(0) as? Context ?: return@intercept null
+                    val context = chain.args.getOrNull(0) as? Context
+                    if (!isBridgeActive(context)) return@intercept chain.proceed()
+                    if (context == null) return@intercept null
                     val alarmId = chain.args.getOrNull(1) as? Int ?: return@intercept null
                     val alarm = queryDeskClockAlarm(context, alarmId) ?: return@intercept null
                     buildSamsungAlarmItem(
@@ -217,8 +228,8 @@ internal object WatchAlarmHook {
         for (method in Reflect.findMethods(serviceCls, "onMessageReceived")) {
             safely("hook AlarmSyncService.onMessageReceived") {
                 HookRuntime.hook(method).intercept { chain ->
-                    if (!isEnabled) return@intercept chain.proceed()
                     val service = chain.thisObject as? Context ?: return@intercept chain.proceed()
+                    if (!isBridgeActive(service)) return@intercept chain.proceed()
                     val event = chain.args.firstOrNull() ?: return@intercept chain.proceed()
                     val path = runOrNull { Reflect.callMethod(event, "getPath") as? String }
                         ?: return@intercept chain.proceed()
@@ -378,7 +389,7 @@ internal object WatchAlarmHook {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 val ctx = context?.applicationContext ?: app
-                if (!isEnabled) return
+                if (!isBridgeActive(ctx)) return
                 when (action) {
                     AlarmBridgeContract.ACTION_ALARM_LIST_CHANGED ->
                         onDeskClockListChanged(ctx, cl, intent, goAsync())
@@ -666,27 +677,35 @@ internal object WatchAlarmHook {
         method: String,
         arg: String? = null,
         extras: Bundle? = null,
-    ): Bundle? = try {
-        context.contentResolver.call(
-            Uri.parse(AlarmBridgeContract.DESKCLOCK_BRIDGE_URI),
-            method,
-            arg,
-            extras,
-        )
-    } catch (t: Throwable) {
-        HookLog.e("DeskClock IPC call failed ($method): ensure com.android.deskclock is in LSPosed scope", t)
-        null
+    ): Bundle? {
+        val target = activeClockTarget(context) ?: return null
+        return try {
+            context.contentResolver.call(
+                Uri.parse(target.bridgeUri),
+                method,
+                arg,
+                extras,
+            )
+        } catch (t: Throwable) {
+            HookLog.e(
+                "DeskClock IPC call failed ($method, authority=${target.authority}): " +
+                    "ensure ${target.packageName} is in LSPosed scope",
+                t,
+            )
+            null
+        }
     }
 
     private fun openDeskClock(context: Context, createNew: Boolean) = safely("open DeskClock") {
+        val clockPkg = activeClockTarget(context)?.packageName ?: return@safely
         val intent = if (createNew) {
             Intent(ACTION_DESKCLOCK_NEW_ALARM).apply {
-                setPackage(PackageNames.DESKCLOCK)
+                setPackage(clockPkg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }.takeIf { it.resolveActivity(context.packageManager) != null }
         } else {
             null
-        } ?: context.packageManager.getLaunchIntentForPackage(PackageNames.DESKCLOCK)?.apply {
+        } ?: context.packageManager.getLaunchIntentForPackage(clockPkg)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } ?: return@safely
         context.startActivity(intent)

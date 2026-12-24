@@ -7,13 +7,19 @@ import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.health.HealthCategory
+import com.alfred.wearbridge.core.platform.CapabilityAvailability
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.EffectiveConfig
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.data.compat.AppAdaptationUiState
 import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.environment.CheckItem
 import com.alfred.wearbridge.data.environment.CheckReport
 import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.keepalive.KeepAliveState
+import com.alfred.wearbridge.data.platform.RomPowerAdapter
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.EventRecord
 import com.alfred.wearbridge.data.telemetry.SyncStatus
@@ -208,10 +214,47 @@ data class AppUiState(
     val wifiSync: WifiSyncUiState = WifiSyncUiState(),
     val watchApkInstall: WatchApkInstallUiState = WatchApkInstallUiState(),
     val hookCompat: HookCompatUiState = HookCompatUiState(),
+    val deviceCapabilities: DeviceCapabilities = DeviceCapabilities.unknown(),
+    val adaptationState: AppAdaptationUiState? = null,
+    val selectedAdaptationAppId: String? = null,
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,
 ) {
+    val effectiveConfig: EffectiveConfig
+        get() = EffectiveConfig(raw = config, capabilities = deviceCapabilities)
+
+    val isXiaomiRom: Boolean
+        get() = deviceCapabilities.profile.isXiaomiRom
+
+    /** Show Health Bridge on Xiaomi ROMs or when the user installed `com.mi.health` on any ROM. */
+    val showHealthBridge: Boolean
+        get() = isXiaomiRom || deviceCapabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+
+    /** True when the host device provides an adapted clock bridge (e.g. Xiaomi DeskClock). */
+    val hasAdaptedClock: Boolean
+        get() = deviceCapabilities.isAvailable(CapabilityId.CLOCK_ALARM_BRIDGE) ||
+            deviceCapabilities.isAvailable(CapabilityId.CLOCK_TIMER_BRIDGE) ||
+            deviceCapabilities.isAvailable(CapabilityId.CLOCK_WORLDCLOCK_BRIDGE)
+
+    /** Show HyperOS Converged Device Center switch strictly on Xiaomi HyperOS devices. */
+    val showDeviceCenterBridge: Boolean
+        get() = isXiaomiRom &&
+            deviceCapabilities.availabilityOf(CapabilityId.HYPEROS_DEVICE_CENTER) !=
+            CapabilityAvailability.UNSUPPORTED_ROM
+
+    /** Show Xiaomi Sound Recorder auto-import strictly on Xiaomi ROMs. */
+    val showVoiceRecorderMiImport: Boolean
+        get() = isXiaomiRom
+
+    /** Show dedicated vendor autostart shortcut only on ROMs that provide one. */
+    val showAutostartEntry: Boolean
+        get() = RomPowerAdapter.forProfile(deviceCapabilities.profile).hasAutostartPage
+
+    val visibleCompatIssueCount: Int
+        get() = adaptationState?.issueCount
+            ?: (hookCompat.totalAutoDisabledUnits + hookCompat.totalRuntimeFailedUnits)
+
     val isChecked: Boolean
         get() = environment.report.isChecked
 

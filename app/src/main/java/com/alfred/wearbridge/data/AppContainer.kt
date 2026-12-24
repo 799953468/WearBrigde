@@ -10,8 +10,12 @@ import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.dnd.WearingMuteController
+import com.alfred.wearbridge.core.platform.CapabilityId
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.EffectiveConfig
 import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
+import com.alfred.wearbridge.data.compat.AdaptationCatalogRepository
 import com.alfred.wearbridge.data.compat.AndroidTargetPackageCatalog
 import com.alfred.wearbridge.data.compat.ApkScannerEngine
 import com.alfred.wearbridge.data.compat.CompatRemoteStore
@@ -28,6 +32,7 @@ import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.keepalive.KeepAliveRepository
 import com.alfred.wearbridge.data.keepalive.KeepAliveScheduler
+import com.alfred.wearbridge.data.platform.DeviceCapabilityProbe
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
@@ -46,6 +51,9 @@ import com.alfred.wearbridge.data.watchlink.WatchPluginRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
@@ -59,13 +67,42 @@ class AppContainer(
 ) {
     private val appContext = context.applicationContext
 
-    val systemGateway: SystemGateway = SystemGateway(appContext, shell)
-    val configRepository: ConfigRepository = ConfigRepository(appContext)
+    // Probe host ROM & capabilities FIRST so ConfigRepository fresh-install defaults and
+    // RemoteConfigPublisher snapshots always observe accurate host state.
+    val deviceCapabilityProbe: DeviceCapabilityProbe = DeviceCapabilityProbe(appContext)
+    val deviceCapabilities: StateFlow<DeviceCapabilities>
+        get() = deviceCapabilityProbe.capabilities
+
+    private val _packageMutationTick = MutableStateFlow(0L)
+    val packageMutationTick: StateFlow<Long> = _packageMutationTick.asStateFlow()
+
+    val systemGateway: SystemGateway = SystemGateway(
+        appContext = appContext,
+        shell = shell,
+        profileProvider = { deviceCapabilityProbe.current().profile },
+    )
+    val configRepository: ConfigRepository = ConfigRepository(
+        context = appContext,
+        initialCapabilities = deviceCapabilityProbe.current(),
+    )
+
+    fun effectiveConfig(): EffectiveConfig = EffectiveConfig(
+        raw = configRepository.currentSyncConfig(),
+        capabilities = deviceCapabilityProbe.current(),
+    )
+
     val eventLogStore: EventLogStore = EventLogStore(appContext)
     val syncStatusStore: SyncStatusStore = SyncStatusStore(appContext)
     val watchTelemetryStore: WatchTelemetryStore = WatchTelemetryStore(appContext)
-    val watchTelemetryNotifier: WatchTelemetryNotifier = WatchTelemetryNotifier(appContext)
-    val watchExternalPublishers: WatchExternalPublishers = WatchExternalPublishers(appContext, shell)
+    val watchTelemetryNotifier: WatchTelemetryNotifier = WatchTelemetryNotifier(
+        context = appContext,
+        profileProvider = { deviceCapabilityProbe.current().profile },
+    )
+    val watchExternalPublishers: WatchExternalPublishers = WatchExternalPublishers(
+        context = appContext,
+        shell = shell,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
+    )
     val wearingMuteController: WearingMuteController = WearingMuteController(appContext)
     val wifiSyncRepository: WifiSyncRepository = WifiSyncRepository(
         context = appContext,
@@ -76,16 +113,29 @@ class AppContainer(
         context = appContext,
         eventLogStore = eventLogStore,
     )
-    val cameraBridgeController: CameraBridgeController = CameraBridgeController(appContext, shell)
-    val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(appContext, shell)
-    val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(appContext)
+    val cameraBridgeController: CameraBridgeController = CameraBridgeController(
+        context = appContext,
+        shell = shell,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
+    )
+    val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(
+        context = appContext,
+        shell = shell,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
+    )
+    val healthSyncScheduler: HealthSyncScheduler = HealthSyncScheduler(
+        context = appContext,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
+    )
     val targetPackageCatalog: AndroidTargetPackageCatalog = AndroidTargetPackageCatalog(appContext)
+    val adaptationCatalogRepository: AdaptationCatalogRepository = AdaptationCatalogRepository.create(appContext)
     val compatRemoteStore: CompatRemoteStore = CompatRemoteStore.create(appContext)
     val compatRepository: CompatRepository = CompatRepository(
         remoteStore = compatRemoteStore,
         packageCatalog = targetPackageCatalog,
         registryProvider = { WearBridgeHookCatalog.registry },
         configProvider = { configRepository.currentSyncConfig() },
+        adaptationCatalogRepository = adaptationCatalogRepository,
     )
     private val compatApkAccessProvider: DefaultApkAccessProvider = DefaultApkAccessProvider(
         stagingRootDir = File(appContext.cacheDir, "compat_scan"),
@@ -125,6 +175,7 @@ class AppContainer(
         compatRepository = compatRepository,
         compatScanOrchestrator = compatScanOrchestrator,
         compatScanScheduler = compatScanScheduler,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
     )
     val environmentRepository: EnvironmentRepository = EnvironmentRepository(
         context = appContext,
@@ -135,11 +186,15 @@ class AppContainer(
         shell = shell,
         configRepository = configRepository,
         eventLogStore = eventLogStore,
+        miHealthInstalledCheck = {
+            deviceCapabilityProbe.current().isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+        },
     )
     val keepAliveRepository: KeepAliveRepository = KeepAliveRepository(
         context = appContext,
         shell = shell,
         eventLogStore = eventLogStore,
+        capabilitiesProvider = { deviceCapabilityProbe.current() },
     )
     val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
     val watchPluginRepository: WatchPluginRepository = WatchPluginRepository(
@@ -177,9 +232,22 @@ class AppContainer(
         }
 
     private val packageChangeReceiver = PackageChangeReceiver(
-        onScanPackage = { pkg -> compatScanOrchestrator.launchScanPackage(pkg, force = false) },
-        onRemovePackage = { pkg -> compatRepository.recordPackageRemoved(pkg) },
+        onScanPackage = { pkg ->
+            compatScanOrchestrator.launchScanPackage(pkg, force = false)
+        },
+        onRemovePackage = { pkg ->
+            compatRepository.recordPackageRemoved(pkg)
+        },
     )
+
+    /** Re-probes host ROM capabilities, pushes updated `cap_*` keys to hooks, and reconciles schedulers. */
+    fun refreshDeviceCapabilities(): DeviceCapabilities {
+        val next = deviceCapabilityProbe.refresh()
+        RemoteConfigPublisher.pushNow()
+        healthSyncScheduler.syncPeriodicSchedule(EffectiveConfig(configRepository.currentSyncConfig(), next))
+        _packageMutationTick.value = _packageMutationTick.value + 1L
+        return next
+    }
 
     private val compatServiceObserver = object : XposedServiceHelper.OnServiceListener {
         override fun onServiceBind(service: XposedService) {
@@ -200,6 +268,9 @@ class AppContainer(
             appContext.registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } catch (_: Throwable) {
         }
+        packageChangeReceiver.onInspectedPackageChanged = { _ ->
+            refreshDeviceCapabilities()
+        }
         try {
             appContext.registerReceiver(
                 packageChangeReceiver,
@@ -213,6 +284,7 @@ class AppContainer(
                 .registerOnSharedPreferenceChangeListener(wearingMuteConfigListener)
         } catch (_: Throwable) {
         }
+        RemoteConfigPublisher.setCapabilitySnapshotProvider { effectiveConfig().toCapabilitySnapshot() }
         RemoteConfigPublisher.addServiceObserver(compatServiceObserver)
         compatScanScheduler.ensurePeriodicSweep()
         compatScanOrchestrator.launchStaleSweep(force = false)

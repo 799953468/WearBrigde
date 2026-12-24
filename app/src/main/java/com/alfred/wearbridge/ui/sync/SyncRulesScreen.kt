@@ -28,12 +28,11 @@ enum class LinkModule(val title: String) {
     CLOCK_CALENDAR("倒计时、世界时钟与日历"),
 }
 
-private val SyncSegmentTitles = listOf("勿扰与模式", "时钟与日历")
-
 /**
  * Device Linkage ("设备联动") segmented settings screen:
  * - Segment 0 (`勿扰与模式`): clean master toggle, Watch -> Phone, Phone -> Watch, Theater & Wearing auto-mute.
- * - Segment 1 (`时钟与日历`): Xiaomi DeskClock alarm sync + Timer / World Clock / Calendar enhancements.
+ * - Segment 1 (`时钟与日历` on adapted clock hosts / `日历增强` on other Android ROMs):
+ *   Xiaomi DeskClock alarm/timer/world-clock sync (hidden when unavailable) + universal Calendar enhancement.
  */
 @Composable
 fun SyncRulesScreen(
@@ -49,14 +48,21 @@ fun SyncRulesScreen(
     @Suppress("UNUSED_PARAMETER") onOpenModule: (LinkModule) -> Unit = {},
 ) {
     val config = state.config
+    val hasAdaptedClock = state.hasAdaptedClock
+    val segmentTitles = listOf("勿扰与模式", if (hasAdaptedClock) "时钟与日历" else "日历增强")
     val resolvedSegment = when {
         activeModule == LinkModule.ALARM_SYNC || activeModule == LinkModule.CLOCK_CALENDAR -> 1
         activeModule == LinkModule.DND_SLEEP || activeModule == LinkModule.MODES_AUTO_MUTE -> 0
-        else -> selectedSegment.coerceIn(0, SyncSegmentTitles.lastIndex)
+        else -> selectedSegment.coerceIn(0, segmentTitles.lastIndex)
     }
 
-    val deskClockCompat = state.hookCompat.packageSummary(PackageNames.DESKCLOCK)
-    val deskClockMissingScope = deskClockCompat != null &&
+    val deskClockCompat = if (hasAdaptedClock) {
+        state.hookCompat.packageSummary(PackageNames.DESKCLOCK)
+    } else {
+        null
+    }
+    val deskClockMissingScope = hasAdaptedClock &&
+        deskClockCompat != null &&
         deskClockCompat.installed &&
         deskClockCompat.inLspScope == false
 
@@ -66,7 +72,7 @@ fun SyncRulesScreen(
     ) {
         item(key = "sync_segment_bar") {
             SegmentedTabBar(
-                tabs = SyncSegmentTitles,
+                tabs = segmentTitles,
                 selectedIndex = resolvedSegment,
                 onSelect = onSelectSegment,
             )
@@ -141,20 +147,23 @@ fun SyncRulesScreen(
                 }
             }
 
-            item(key = "alarm_sync_card") {
-                AlarmSyncCard(
-                    config = config,
-                    canRunRoot = state.canRunRoot,
-                    rootGranted = state.isRootGranted,
-                    hookCompat = state.hookCompat,
-                    onAction = onAction,
-                    onInspectCompatPackage = onInspectCompatPackage,
-                )
+            if (hasAdaptedClock) {
+                item(key = "alarm_sync_card") {
+                    AlarmSyncCard(
+                        config = config,
+                        canRunRoot = state.canRunRoot,
+                        rootGranted = state.isRootGranted,
+                        hookCompat = state.hookCompat,
+                        onAction = onAction,
+                        onInspectCompatPackage = onInspectCompatPackage,
+                    )
+                }
             }
 
             item(key = "clock_calendar_card") {
                 ClockCalendarCard(
                     config = config,
+                    showClockSync = hasAdaptedClock,
                     hookCompat = state.hookCompat,
                     onAction = onAction,
                     onInspectCompatPackage = onInspectCompatPackage,

@@ -17,6 +17,10 @@ import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.LiteMirroringProtocol
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.data.platform.CameraAdapterRegistry
+import com.alfred.wearbridge.data.platform.CameraLaunchAdapter
+import com.alfred.wearbridge.data.platform.DefaultSystemCameraAdapter
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
@@ -45,11 +49,12 @@ data class CapturedThumbnail(
  * Phone-side Tier A controller for Galaxy Watch Camera Controller.
  *
  * Receives [MediaBridgeContract.ACTION_CAMERA_COMMAND] intents from `WatchCameraControllerHook`,
- * controls Xiaomi Camera (`com.android.camera`) via standard camera intents + Root keyevent
- * fallbacks (`KEYCODE_CAMERA = 27` / `KEYCODE_VOLUME_DOWN = 25`), supports 0s/3s/5s/10s timer
- * countdowns, fetches the newest `DCIM/Camera` photo from MediaStore, scales it to `<= 320px`
- * JPEG, and broadcasts [MediaBridgeContract.ACTION_CAMERA_THUMBNAIL] and
- * [MediaBridgeContract.ACTION_CAMERA_STATE_PUSH] back to the watch plugin.
+ * launches the active phone camera via [CameraAdapterRegistry] (standard implicit camera intents
+ * on generic Android 14+ ROMs or Xiaomi Camera adapter on MIUI/HyperOS) + Root keyevent shutter
+ * fallbacks (`KEYCODE_CAMERA = 27` / `KEYCODE_VOLUME_DOWN = 25`), supports timer countdowns,
+ * fetches the newest `DCIM/` photo from MediaStore, scales it to `<= 320px` JPEG, and broadcasts
+ * [MediaBridgeContract.ACTION_CAMERA_THUMBNAIL] and [MediaBridgeContract.ACTION_CAMERA_STATE_PUSH]
+ * back to the watch plugin.
  */
 class CameraBridgeController internal constructor(
     private val context: Context?,
@@ -68,22 +73,38 @@ class CameraBridgeController internal constructor(
     private val resolveDisplaySize: () -> Pair<Int, Int> = {
         DEFAULT_DISPLAY_WIDTH to DEFAULT_DISPLAY_HEIGHT
     },
+    private val cameraAdapterProvider: () -> CameraLaunchAdapter = { DefaultSystemCameraAdapter() },
 ) {
     /** Production constructor used by `AppContainer` and `BridgeReceiver`. */
-    constructor(context: Context, shell: ShellExecutor) : this(
+    constructor(
+        context: Context,
+        shell: ShellExecutor,
+        capabilitiesProvider: (() -> DeviceCapabilities)? = null,
+    ) : this(
         context = context.applicationContext,
         shell = shell,
         executor = defaultExecutor,
         launchCameraIntent = { mode, frontLens ->
-            launchXiaomiCameraViaIntent(
-                context = context.applicationContext,
+            val appCtx = context.applicationContext
+            val adapter = CameraAdapterRegistry.resolve(
+                capabilities = capabilitiesProvider?.invoke() ?: DeviceCapabilities.unknown(),
+                context = appCtx,
+            )
+            launchCameraViaAdapterIntents(
+                context = appCtx,
+                adapter = adapter,
                 mode = mode,
                 frontLens = frontLens,
-                secureLockscreen = isDeviceKeyguardLocked(context.applicationContext),
+                secureLockscreen = isDeviceKeyguardLocked(appCtx),
             )
         },
         fetchLatestThumbnail = { sinceMs ->
-            loadLatestCameraThumbnail(context.applicationContext, sinceMs)
+            val appCtx = context.applicationContext
+            val adapter = CameraAdapterRegistry.resolve(
+                capabilities = capabilitiesProvider?.invoke() ?: DeviceCapabilities.unknown(),
+                context = appCtx,
+            )
+            loadLatestCameraThumbnail(appCtx, sinceMs, adapter.mediaStorePathPrefix)
         },
         broadcastThumbnail = { pluginPkg, thumb ->
             sendThumbnailBroadcast(context.applicationContext, pluginPkg, thumb)
@@ -98,6 +119,12 @@ class CameraBridgeController internal constructor(
         isScreenInteractive = { isDeviceInteractive(context.applicationContext) },
         isKeyguardLocked = { isDeviceKeyguardLocked(context.applicationContext) },
         resolveDisplaySize = { queryActiveDisplaySize(context.applicationContext) },
+        cameraAdapterProvider = {
+            CameraAdapterRegistry.resolve(
+                capabilities = capabilitiesProvider?.invoke() ?: DeviceCapabilities.unknown(),
+                context = context.applicationContext,
+            )
+        },
     )
 
     private val stateLock = Any()
@@ -309,6 +336,7 @@ class CameraBridgeController internal constructor(
                 val coords = CameraProtocolCodec.parseTouchFocusCoordinates(value)
                 if (coords != null) {
                     val (dispW, dispH) = resolveDisplaySize()
+                    val adapter = cameraAdapterProvider()
                     val point = LiteMirroringProtocol.ViewfinderCropPolicy.mapWatchTouchToDisplayPx(
                         touchX = coords.first,
                         touchY = coords.second,
@@ -316,6 +344,7 @@ class CameraBridgeController internal constructor(
                         previewHeight = CameraProtocolCodec.DEFAULT_PREVIEW_HEIGHT,
                         displayWidth = dispW,
                         displayHeight = dispH,
+                        portraitCenterFromTop = adapter.portraitCropCenterY,
                     )
                     shell.exec("input tap ${point.xPx} ${point.yPx}", timeoutSec = 3L)
                 }
@@ -376,14 +405,15 @@ class CameraBridgeController internal constructor(
         if (launchCameraIntent(mode, frontLens)) {
             return
         }
-        val cmd = buildRootCameraLaunchCommand(
+        val adapter = cameraAdapterProvider()
+        val commands = adapter.buildRootLaunchCommands(
             mode = mode,
             frontLens = frontLens,
             secureLockscreen = isKeyguardLocked(),
         )
-        val result = shell.exec(cmd, timeoutSec = 10L)
-        if (!result.ok) {
-            shell.exec(CMD_LAUNCH_XIAOMI_CAMERA_COMPONENT, timeoutSec = 10L)
+        for (cmd in commands) {
+            val result = shell.exec(cmd, timeoutSec = 10L)
+            if (result.ok) return
         }
     }
 
@@ -472,54 +502,28 @@ class CameraBridgeController internal constructor(
         }
 
         /**
-         * Builds a constant, injection-free Root `am start` command for Xiaomi Camera.
+         * Builds a constant, injection-free Root `am start` command using the given [adapter].
          */
         internal fun buildRootCameraLaunchCommand(
             mode: String,
             frontLens: Boolean,
             secureLockscreen: Boolean = false,
-        ): String {
-            val action = when {
-                mode.equals("Video", ignoreCase = true) -> MediaStore.INTENT_ACTION_VIDEO_CAMERA
-                secureLockscreen -> MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
-                else -> MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
-            }
-            val facing = if (frontLens) 1 else 0
-            val useFront = if (frontLens) "true" else "false"
-            return "am start -a $action -p ${MediaBridgeContract.XIAOMI_CAMERA_PACKAGE} " +
-                "--ei android.intent.extras.CAMERA_FACING $facing " +
-                "--ez android.intent.extra.USE_FRONT_CAMERA $useFront"
-        }
+            adapter: CameraLaunchAdapter = DefaultSystemCameraAdapter(),
+        ): String = adapter.buildRootLaunchCommands(
+            mode = mode,
+            frontLens = frontLens,
+            secureLockscreen = secureLockscreen,
+        ).first()
 
-        private fun launchXiaomiCameraViaIntent(
+        private fun launchCameraViaAdapterIntents(
             context: Context,
+            adapter: CameraLaunchAdapter,
             mode: String,
             frontLens: Boolean,
             secureLockscreen: Boolean = false,
         ): Boolean {
-            val isVideo = mode.equals("Video", ignoreCase = true)
-            val actions = if (!isVideo && secureLockscreen) {
-                listOf(
-                    MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE,
-                    MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA,
-                )
-            } else {
-                listOf(
-                    if (isVideo) {
-                        MediaStore.INTENT_ACTION_VIDEO_CAMERA
-                    } else {
-                        MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
-                    },
-                )
-            }
-            for (action in actions) {
+            for (intent in adapter.buildLaunchIntents(mode, frontLens, secureLockscreen)) {
                 val started = try {
-                    val intent = Intent(action).apply {
-                        setPackage(MediaBridgeContract.XIAOMI_CAMERA_PACKAGE)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
-                        putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
-                    }
                     context.startActivity(intent)
                     true
                 } catch (_: Throwable) {
@@ -565,6 +569,7 @@ class CameraBridgeController internal constructor(
         private fun loadLatestCameraThumbnail(
             context: Context,
             sinceEpochMs: Long,
+            relativePathLike: String = "DCIM/%",
         ): CapturedThumbnail? = try {
             val minDateAddedSec = ((sinceEpochMs - 2_000L) / 1000L).coerceAtLeast(0L)
             val projection = arrayOf(
@@ -575,7 +580,7 @@ class CameraBridgeController internal constructor(
             )
             val selection = "${MediaStore.Images.Media.DATE_ADDED} >= ? AND " +
                 "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
-            val selectionArgs = arrayOf(minDateAddedSec.toString(), "DCIM/Camera%")
+            val selectionArgs = arrayOf(minDateAddedSec.toString(), relativePathLike)
             val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
 
             var matchedUri: Uri? = null

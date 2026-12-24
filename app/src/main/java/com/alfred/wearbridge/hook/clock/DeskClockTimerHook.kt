@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.clock.ClockBridgeContract
 import com.alfred.wearbridge.core.clock.TimerProtocolCodec
 import com.alfred.wearbridge.core.clock.WorldClockCodec
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -89,6 +90,10 @@ internal object DeskClockTimerHook {
     fun installEarly(target: HookTarget) {
         if (target.packageName != PackageNames.DESKCLOCK) return
         if (target.processName != PackageNames.DESKCLOCK) return
+        if (!HookCapabilities.isAdaptedXiaomiDeskClock(target.classLoader)) {
+            HookLog.i("DeskClock AdditionProvider not found in ${target.processName}, timer/worldclock hook skipped")
+            return
+        }
         if (!earlyInstalled.compareAndSet(false, true)) return
 
         val cl = target.classLoader
@@ -102,6 +107,7 @@ internal object DeskClockTimerHook {
     fun install(target: HookTarget, app: Application) {
         if (target.packageName != PackageNames.DESKCLOCK) return
         if (target.processName != PackageNames.DESKCLOCK) return
+        if (!HookCapabilities.isAdaptedXiaomiDeskClock(target.classLoader)) return
         hostApp = app
         installEarly(target)
     }

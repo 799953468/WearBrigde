@@ -16,8 +16,9 @@ class WearBridgeHookCatalogTest {
     @Test
     fun catalogRegistry_isValidDagWithCompleteManagedModuleBindings() {
         val registry = WearBridgeHookCatalog.registry
-        assertEquals(13, registry.units.size)
+        assertEquals(16, registry.units.size)
         assertEquals(8, registry.features.size)
+        assertEquals("手表遥控相机", registry.featureById(WearBridgeHookCatalog.FEATURE_CAMERA_CONTROLLER)!!.displayName)
         assertEquals(8, WearBridgeHookCatalog.specRevision.length)
         assertNotEquals(HookSpecRegistry.EMPTY.specRevision, WearBridgeHookCatalog.specRevision)
 
@@ -37,14 +38,23 @@ class WearBridgeHookCatalogTest {
         val moduleUnitIds = HookOrchestrator.defaultManagedModules().map { it.unitId }.toSet()
         assertEquals(catalogUnitIds, moduleUnitIds)
 
-        // All 5 watch plugins (including Watch6 & Watch5 heartplugin) are covered by plugin units & display labels.
+        // All 5 watch plugins + 2 system Bluetooth packages + all 12 scoped & 19 inspected packages are covered.
         assertEquals(5, PackageNames.PLUGIN_PACKAGES.size)
-        assertEquals(11, PackageNames.ALL_HOOK_SCOPES.size)
+        assertEquals(12, PackageNames.ALL_HOOK_SCOPES.size)
         assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_GUARD_SUPPORT_API)!!.targetPackages)
         assertTrue(PackageNames.PLUGIN_WATCH6 in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)!!.targetPackages)
         assertTrue(PackageNames.HEART_PLUGIN in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_GUARD_SUPPORT_API)!!.targetPackages)
         assertTrue(PackageNames.HEART_PLUGIN in registry.unitById(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)!!.targetPackages)
-        for (pkg in PackageNames.ALL_HOOK_SCOPES) {
+
+        val btAnchor = registry.unitById(WearBridgeHookCatalog.UNIT_BLUETOOTH_ANCHOR)!!
+        assertTrue(PackageNames.BLUETOOTH in btAnchor.targetPackages)
+        assertTrue(PackageNames.GOOGLE_BLUETOOTH in btAnchor.targetPackages)
+        assertTrue(btAnchor.allRequiredAllowInProcessFallback())
+
+        assertTrue(PackageNames.MI_HEALTH in registry.unitById(WearBridgeHookCatalog.UNIT_MI_HEALTH_ANCHOR)!!.targetPackages)
+        assertTrue(PackageNames.DESKCLOCK in registry.unitById(WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR)!!.targetPackages)
+
+        for (pkg in PackageNames.ALL_INSPECTED_PACKAGES) {
             assertNotEquals("Missing TargetPackageLabels entry for $pkg", pkg, TargetPackageLabels.displayName(pkg))
         }
     }

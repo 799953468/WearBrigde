@@ -23,10 +23,12 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.apk.WatchApkStageResult
+import com.alfred.wearbridge.data.compat.AppAdaptationUiState
 import com.alfred.wearbridge.data.compat.CompatDiagnosticEnv
 import com.alfred.wearbridge.data.compat.DiagnosticDumpBuilder
 import com.alfred.wearbridge.data.compat.HookCompatUiState
@@ -130,6 +132,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
     private val _busyTask = MutableStateFlow<String?>(null)
     private val _failureDialog = MutableStateFlow<TaskFailure?>(null)
+    private val _adaptationState = MutableStateFlow<AppAdaptationUiState?>(null)
+    private val _selectedAdaptationAppId = MutableStateFlow<String?>(null)
+    private var adaptationEvalJob: Job? = null
     private var keepAliveRefreshJob: Job? = null
     private var watchApkTimeoutJob: Job? = null
     private var watchPluginCheckJob: Job? = null
@@ -173,6 +178,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hookCompat: HookCompatUiState,
         val watchPlugin: WatchPluginUiState,
         val watchPluginUpdate: WatchPluginUpdateState,
+        val deviceCapabilities: DeviceCapabilities,
+        val adaptationState: AppAdaptationUiState?,
+        val selectedAdaptationAppId: String?,
     )
 
     private val persistedFlow = combine(
@@ -222,10 +230,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         wifiStatus.toUiState(isSyncing = wifiSyncing)
     }
 
+    private val platformAdaptationFlow = combine(
+        container.deviceCapabilities,
+        _adaptationState,
+        _selectedAdaptationAppId,
+    ) { capabilities, adaptationState, selectedAppId ->
+        Triple(capabilities, adaptationState, selectedAppId)
+    }
+
     private val watchPluginCombinedFlow = combine(
         watchPluginRepository.state,
         _watchPluginUpdate,
-    ) { plugin, pluginUpdate -> plugin to pluginUpdate }
+        platformAdaptationFlow,
+    ) { plugin, pluginUpdate, platformTriple ->
+        Triple(plugin, pluginUpdate, platformTriple)
+    }
 
     private val companionFlow = combine(
         watchTelemetryStore.state,
@@ -233,7 +252,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         watchApkFlow,
         compatRepository.state,
         watchPluginCombinedFlow,
-    ) { watchTelemetry, wifiSync, watchApkInstall, hookCompat, (watchPlugin, watchPluginUpdate) ->
+    ) { watchTelemetry, wifiSync, watchApkInstall, hookCompat, (watchPlugin, watchPluginUpdate, platformTriple) ->
+        val (deviceCapabilities, adaptationState, selectedAppId) = platformTriple
         CompanionSnapshot(
             watchTelemetry = watchTelemetry,
             wifiSync = wifiSync,
@@ -241,6 +261,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             hookCompat = hookCompat,
             watchPlugin = watchPlugin,
             watchPluginUpdate = watchPluginUpdate,
+            deviceCapabilities = deviceCapabilities,
+            adaptationState = adaptationState,
+            selectedAdaptationAppId = selectedAppId,
         )
     }
 
@@ -267,6 +290,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             wifiSync = companion.wifiSync,
             watchApkInstall = companion.watchApkInstall,
             hookCompat = companion.hookCompat,
+            deviceCapabilities = companion.deviceCapabilities,
+            adaptationState = companion.adaptationState,
+            selectedAdaptationAppId = companion.selectedAdaptationAppId,
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
@@ -293,6 +319,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 isStaging = false,
             ),
             hookCompat = compatRepository.state.value,
+            deviceCapabilities = container.deviceCapabilities.value,
+            adaptationState = _adaptationState.value,
+            selectedAdaptationAppId = _selectedAdaptationAppId.value,
             update = _update.value,
         ),
     )
@@ -301,6 +330,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         maybeAutoCheckUpdate()
         observeWatchPluginVersion()
         observeWatchPluginPushStatus()
+        observeAdaptationTriggers()
+        refreshAdaptationState()
         val cachedTelemetry = watchTelemetryStore.current()
         if (cachedTelemetry.hasBatteryLevel || cachedTelemetry.updatedAtMs > 0L) {
             watchExternalPublishers.publish(
@@ -368,7 +399,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemGateway.openBatteryConfig(ctx, action.packageName, action.label)
             }
 
-            AppUiAction.OpenAutostart -> emitIntent("无法打开自启动管理") { ctx ->
+            AppUiAction.OpenAutostart -> emitIntent("无法打开后台与自启动设置") { ctx ->
                 systemGateway.openAutostart(ctx)
             }
 
@@ -378,6 +409,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             is AppUiAction.OpenStore -> emitIntent("无法打开应用商店") { ctx ->
                 systemGateway.openStore(ctx, action.packageName)
+            }
+
+            is AppUiAction.OpenAppInfo -> emitIntent("无法打开应用详情") { ctx ->
+                systemGateway.openAppDetails(ctx, action.packageName)
             }
 
             is AppUiAction.OpenUrl -> emitIntent("没有可用的浏览器") { ctx ->
@@ -508,6 +543,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RequestHealthDump -> runHealthDump()
             AppUiAction.PushToMiHealth -> runHealthPush()
 
+            AppUiAction.RefreshAllCompatAndEnvironment -> refreshAllCompatAndEnvironment()
+            is AppUiAction.InspectSupportedApp -> {
+                _selectedAdaptationAppId.value = action.appId
+            }
+            AppUiAction.DismissSupportedAppDetail -> {
+                _selectedAdaptationAppId.value = null
+            }
             is AppUiAction.ScanAllCompat -> runCompatScanAll(force = action.force)
             is AppUiAction.ScanPackageCompat -> runCompatScanPackage(action.packageName, force = action.force)
             is AppUiAction.ResetUnitCircuitBreaker -> resetUnitCircuitBreaker(action.packageName, action.unitId)
@@ -615,7 +657,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateSyncConfig(transform: (SyncConfig) -> SyncConfig) {
         configRepository.updateConfig(transform)
         RemoteConfigPublisher.pushNow()
-        healthSyncScheduler.syncPeriodicSchedule(configRepository.syncConfig.value)
+        healthSyncScheduler.syncPeriodicSchedule(container.effectiveConfig())
     }
 
     private fun notifyWatchCameraOobeSync() {
@@ -766,10 +808,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_environment.value.isChecking) return
         _environment.update { it.copy(isChecking = true) }
         viewModelScope.launch {
-            val report = withContext(Dispatchers.IO) { environmentRepository.collect() }
+            val report = withContext(Dispatchers.IO) {
+                container.refreshDeviceCapabilities()
+                environmentRepository.collect()
+            }
             _environment.value = EnvironmentState(report = report, isChecking = false)
             compatScanOrchestrator.refreshLspScope()
             compatScanOrchestrator.launchStaleSweep(force = false)
+            refreshAdaptationState()
             if (report[CheckItem.ROOT] == true) {
                 refreshKeepAliveStatus()
             } else {
@@ -777,6 +823,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 keepAliveRefreshJob = null
                 _keepAlive.update { it.copy(isLoading = false, hasChecked = true, targets = emptyList()) }
             }
+        }
+    }
+
+    private fun refreshAllCompatAndEnvironment() {
+        refreshEnvironment()
+        runCompatScanAll(force = true)
+    }
+
+    private fun observeAdaptationTriggers() {
+        viewModelScope.launch {
+            combine(
+                container.deviceCapabilities,
+                container.packageMutationTick,
+                compatRepository.state,
+                configRepository.syncConfig,
+                watchPluginRepository.state,
+            ) { _, _, _, _, _ -> Unit }.collect {
+                refreshAdaptationState()
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                _watchPluginUpdate,
+                _environment,
+            ) { _, _ -> Unit }.collect {
+                refreshAdaptationState()
+            }
+        }
+    }
+
+    private fun refreshAdaptationState() {
+        adaptationEvalJob?.cancel()
+        adaptationEvalJob = viewModelScope.launch {
+            val evaluated = withContext(Dispatchers.IO) {
+                val caps = container.deviceCapabilities.value
+                val watchPlugin = watchPluginRepository.state.value
+                val watchUpdate = _watchPluginUpdate.value
+                val watchVersion = watchPlugin.appVersion.takeIf { it.isNotBlank() }
+                    ?: watchUpdate.installedVersion
+                val moduleActive = _environment.value.report[CheckItem.MODULE] == true ||
+                    ModuleStatus.isActive()
+                compatRepository.evaluateAdaptations(
+                    capabilities = caps,
+                    watchPluginInstalledVersion = watchVersion,
+                    watchPluginConnected = watchPlugin.connected,
+                    watchPluginLatestVersion = watchUpdate.latestRelease?.version,
+                    activeConfig = configRepository.currentSyncConfig(),
+                    moduleActive = moduleActive,
+                    watchPluginProtocolVersion = if (watchPlugin.connected) 2 else 0,
+                    watchPluginCertVerified = watchPlugin.securityError == null,
+                    watchPluginSecurityError = watchPlugin.securityError,
+                )
+            }
+            _adaptationState.value = evaluated
         }
     }
 
@@ -1357,6 +1457,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         androidSdkInt = Build.VERSION.SDK_INT,
         deviceModel = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
         specRevision = WearBridgeHookCatalog.specRevision,
+        romProfile = container.deviceCapabilities.value.profile,
     )
 
     private fun exportCompatDiagnostics(packageName: String?) {
@@ -1368,6 +1469,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         state = compatRepository.state.value,
                         manifests = compatRepository.allManifests(),
                         filterPackageName = packageName,
+                        adaptationState = _adaptationState.value,
                     )
                     val file = DiagnosticDumpBuilder.writeToCache(appContext.cacheDir, bundle)
                     val uri = FileProvider.getUriForFile(
@@ -1400,6 +1502,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     state = compatRepository.state.value,
                     manifests = compatRepository.allManifests(),
                     filterPackageName = packageName,
+                    adaptationState = _adaptationState.value,
                 )
             }
             val label = packageName?.let { "${TargetPackageLabels.displayName(it)} 诊断摘要" } ?: "兼容性诊断摘要"

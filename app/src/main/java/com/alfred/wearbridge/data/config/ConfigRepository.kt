@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.config.ThemeMode
+import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,14 +14,23 @@ import kotlinx.coroutines.flow.asStateFlow
  * and last update check timestamp).
  *
  * Uses the exact legacy SharedPreferences names (`"config"` and `"app"`) and keys so user settings
- * survive upgrades seamlessly.
+ * survive upgrades seamlessly. On fresh installations (empty `config` prefs AND `onboarded == false`),
+ * seeds capability-aware defaults via [SyncConfig.defaultsFor] so non-Xiaomi devices start with
+ * Xiaomi-only bridges disabled while upgrading Xiaomi users never lose their saved switches.
  */
-class ConfigRepository(context: Context) {
+class ConfigRepository(
+    context: Context,
+    initialCapabilities: DeviceCapabilities? = null,
+) {
 
     private val appContext = context.applicationContext
     private val configPrefs: SharedPreferences = SyncConfig.sharedPrefs(appContext)
     private val uiPrefs: SharedPreferences =
         appContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        initializeDefaultsIfFreshInstall(initialCapabilities)
+    }
 
     private val _syncConfig = MutableStateFlow(SyncConfig.from(configPrefs))
     val syncConfig: StateFlow<SyncConfig> = _syncConfig.asStateFlow()
@@ -48,6 +58,27 @@ class ConfigRepository(context: Context) {
     init {
         configPrefs.registerOnSharedPreferenceChangeListener(configListener)
         uiPrefs.registerOnSharedPreferenceChangeListener(uiListener)
+    }
+
+    private fun initializeDefaultsIfFreshInstall(capabilities: DeviceCapabilities?) {
+        val currentSchema = configPrefs.getInt(SyncConfig.KEY_CONFIG_SCHEMA_VERSION, 0)
+        if (currentSchema >= SyncConfig.CURRENT_CONFIG_SCHEMA_VERSION) return
+
+        val isFreshInstall = configPrefs.all.isEmpty() && !uiPrefs.getBoolean(KEY_ONBOARDED, false)
+        if (isFreshInstall) {
+            if (capabilities != null) {
+                val seeded = SyncConfig.defaultsFor(capabilities)
+                seeded.writeTo(configPrefs.edit())
+                    .putInt(SyncConfig.KEY_CONFIG_SCHEMA_VERSION, SyncConfig.CURRENT_CONFIG_SCHEMA_VERSION)
+                    .apply()
+            }
+        } else {
+            // Upgrading user (either existing config keys or already completed onboarding):
+            // NEVER overwrite saved or implicit legacy booleans; only record schema version.
+            configPrefs.edit()
+                .putInt(SyncConfig.KEY_CONFIG_SCHEMA_VERSION, SyncConfig.CURRENT_CONFIG_SCHEMA_VERSION)
+                .apply()
+        }
     }
 
     fun currentSyncConfig(): SyncConfig = SyncConfig.from(configPrefs)

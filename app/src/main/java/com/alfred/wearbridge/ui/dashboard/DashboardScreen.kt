@@ -302,6 +302,10 @@ fun DashboardScreen(
         }
 
         item(key = "capability_section") {
+            val effective = state.effectiveConfig
+            val showHealthBridge = state.showHealthBridge
+            val hasAdaptedClock = state.hasAdaptedClock
+
             val dndActive = (config.syncEnabled && (config.anyWatchToPhone || config.phoneDndToWatch || config.theaterModeSync)) ||
                 config.wearingAutoMutePhone
             val dndValue = when {
@@ -314,16 +318,26 @@ fun DashboardScreen(
                 else -> "待选择同步方向"
             }
 
-            val clockEnabledCount = listOf(
-                config.alarmSync,
-                config.timerSyncEnabled,
-                config.worldClockSyncEnabled,
-                config.calendarEnhanceEnabled,
-            ).count { it }
-            val clockValue = when (clockEnabledCount) {
-                4 -> "闹钟、倒计时与日历"
-                0 -> "未开启同步"
-                else -> "已启用 $clockEnabledCount 项联动"
+            val clockEnabledCount = if (hasAdaptedClock) {
+                listOf(
+                    effective.alarmSync,
+                    effective.timerSyncEnabled,
+                    effective.worldClockSyncEnabled,
+                    config.calendarEnhanceEnabled,
+                ).count { it }
+            } else {
+                if (config.calendarEnhanceEnabled) 1 else 0
+            }
+            val clockTileTitle = if (hasAdaptedClock) "时钟与日历" else "日历增强"
+            val clockTileIcon = if (hasAdaptedClock) MiuixIcons.Alarm else WearBridgeIcons.TimerCalendar
+            val clockValue = if (hasAdaptedClock) {
+                when (clockEnabledCount) {
+                    4 -> "闹钟、倒计时与日历"
+                    0 -> "未开启同步"
+                    else -> "已启用 $clockEnabledCount 项联动"
+                }
+            } else {
+                if (config.calendarEnhanceEnabled) "节假日显示与提醒消除" else "未开启日历增强"
             }
 
             val dndCompatWarning = hasPillarCompatWarning(
@@ -346,13 +360,13 @@ fun DashboardScreen(
             val clockCompatWarning = hasPillarCompatWarning(
                 compat = state.hookCompat,
                 enabledSwitchKeys = buildList {
-                    if (config.alarmSync) {
+                    if (hasAdaptedClock && effective.alarmSync) {
                         add(SyncConfig.KEY_ALARM_SYNC)
                     }
-                    if (config.timerSyncEnabled) {
+                    if (hasAdaptedClock && effective.timerSyncEnabled) {
                         add(SyncConfig.KEY_TIMER_SYNC_ENABLED)
                     }
-                    if (config.worldClockSyncEnabled) {
+                    if (hasAdaptedClock && effective.worldClockSyncEnabled) {
                         add(SyncConfig.KEY_WORLD_CLOCK_SYNC_ENABLED)
                     }
                     if (config.calendarEnhanceEnabled) {
@@ -362,23 +376,23 @@ fun DashboardScreen(
             )
 
             val healthCategoryCount = state.totalHealthCategoryCount
-            val healthCompatWarning = config.miHealthSync && hasPillarCompatWarning(
+            val healthCompatWarning = showHealthBridge && effective.miHealthSync && hasPillarCompatWarning(
                 compat = state.hookCompat,
                 enabledSwitchKeys = listOf(SyncConfig.KEY_MI_HEALTH_SYNC),
             )
-            val healthError = (config.miHealthSync &&
-                (health.lastImportOk == false || health.lastAutoSyncOk == false)) || healthCompatWarning
+            val healthError = showHealthBridge && ((effective.miHealthSync &&
+                (health.lastImportOk == false || health.lastAutoSyncOk == false)) || healthCompatWarning)
             val healthStatusText = when {
                 healthCompatWarning -> "异常"
                 healthError -> "异常"
-                config.miHealthSync -> "${healthCategoryCount}类"
+                effective.miHealthSync -> "${healthCategoryCount}类"
                 else -> "已关"
             }
             val healthValue = when {
-                !config.miHealthSync -> "未开启桥接"
+                !effective.miHealthSync -> "未开启桥接"
                 healthError -> "最近同步异常"
                 health.totalQueueRecords > 0 -> "${health.totalQueueRecords} 条记录待写入"
-                config.healthAutoSync -> "后台自动静默同步"
+                effective.healthAutoSync -> "后台自动静默同步"
                 else -> "手动同步模式"
             }
 
@@ -396,7 +410,7 @@ fun DashboardScreen(
                 unlockCount > 0 -> "已开启 $unlockCount 项功能解锁"
                 else -> "已开启 $companionToolsCount 项手表工具"
             }
-            val ecoCompatWarning = hasPillarCompatWarning(
+            val unlockOnlyCompatWarning = hasPillarCompatWarning(
                 compat = state.hookCompat,
                 enabledSwitchKeys = buildList {
                     if (config.shmRegionUnlock) add(SyncConfig.KEY_SHM_REGION_UNLOCK)
@@ -408,10 +422,16 @@ fun DashboardScreen(
                     if (config.wearableRegionUnlock) add(SyncConfig.KEY_WEARABLE_REGION_UNLOCK)
                     if (config.spayUpdateCheckDisabled) add(SyncConfig.KEY_SPAY_UPDATE_CHECK_DISABLED)
                     if (config.spaySkipAccountCheck) add(SyncConfig.KEY_SPAY_SKIP_ACCOUNT_CHECK)
+                },
+            )
+            val toolsOnlyCompatWarning = hasPillarCompatWarning(
+                compat = state.hookCompat,
+                enabledSwitchKeys = buildList {
                     if (config.voiceRecorderEnhanceEnabled) add(SyncConfig.KEY_VOICE_RECORDER_ENHANCE_ENABLED)
                     if (config.cameraControllerEnabled) add(SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED)
                 },
             )
+            val ecoCompatWarning = unlockOnlyCompatWarning || toolsOnlyCompatWarning
 
             val kaActive = state.isRootGranted && ka.config.enabled
             val kaHasWarning = !state.isRootGranted || ka.frozenCount > 0
@@ -459,13 +479,18 @@ fun DashboardScreen(
                             .fillMaxHeight(),
                     )
                     CapabilityTile(
-                        title = "时钟与日历",
+                        title = clockTileTitle,
                         value = clockValue,
                         detail = "",
-                        icon = MiuixIcons.Alarm,
+                        icon = clockTileIcon,
                         accentColor = colors.primary,
                         accentContainer = colors.primaryContainer,
-                        statusText = if (clockCompatWarning) "异常" else "$clockEnabledCount/4",
+                        statusText = when {
+                            clockCompatWarning -> "异常"
+                            hasAdaptedClock -> "$clockEnabledCount/4"
+                            config.calendarEnhanceEnabled -> "已开"
+                            else -> "已关"
+                        },
                         statusActive = clockEnabledCount > 0 && !clockCompatWarning,
                         statusWarning = clockCompatWarning,
                         onClick = onOpenAlarmSync,
@@ -481,42 +506,87 @@ fun DashboardScreen(
                         .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CapabilityTile(
-                        title = "健康桥接",
-                        value = healthValue,
-                        detail = "",
-                        icon = WearBridgeIcons.HeartPulse,
-                        accentColor = colors.primary,
-                        accentContainer = colors.primaryContainer,
-                        statusText = healthStatusText,
-                        statusActive = config.miHealthSync && !healthError,
-                        statusWarning = healthError,
-                        onClick = onOpenHealthBridge,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                    CapabilityTile(
-                        title = "生态与工具",
-                        value = unlockValue,
-                        detail = "",
-                        icon = MiuixIcons.Unlock,
-                        accentColor = colors.primary,
-                        accentContainer = colors.primaryContainer,
-                        statusText = if (ecoCompatWarning) "异常" else "$ecoEnabledCount/$ecoTotalCount",
-                        statusActive = ecoEnabledCount > 0 && !ecoCompatWarning,
-                        statusWarning = ecoCompatWarning,
-                        onClick = {
-                            if (unlockCount == 0 && companionToolsCount > 0) {
-                                onOpenToolsPlugin()
-                            } else {
-                                onOpenUnlocks()
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
+                    if (showHealthBridge) {
+                        CapabilityTile(
+                            title = "健康桥接",
+                            value = healthValue,
+                            detail = "",
+                            icon = WearBridgeIcons.HeartPulse,
+                            accentColor = colors.primary,
+                            accentContainer = colors.primaryContainer,
+                            statusText = healthStatusText,
+                            statusActive = effective.miHealthSync && !healthError,
+                            statusWarning = healthError,
+                            onClick = onOpenHealthBridge,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        CapabilityTile(
+                            title = "生态与工具",
+                            value = unlockValue,
+                            detail = "",
+                            icon = MiuixIcons.Unlock,
+                            accentColor = colors.primary,
+                            accentContainer = colors.primaryContainer,
+                            statusText = if (ecoCompatWarning) "异常" else "$ecoEnabledCount/$ecoTotalCount",
+                            statusActive = ecoEnabledCount > 0 && !ecoCompatWarning,
+                            statusWarning = ecoCompatWarning,
+                            onClick = {
+                                if (unlockCount == 0 && companionToolsCount > 0) {
+                                    onOpenToolsPlugin()
+                                } else {
+                                    onOpenUnlocks()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    } else {
+                        // Balanced 2x2 grid when Health Bridge is hidden on non-Xiaomi devices
+                        CapabilityTile(
+                            title = "生态解锁",
+                            value = if (unlockCount > 0) "已开启 $unlockCount 项功能解锁" else "未开启解锁",
+                            detail = "",
+                            icon = MiuixIcons.Unlock,
+                            accentColor = colors.primary,
+                            accentContainer = colors.primaryContainer,
+                            statusText = if (unlockOnlyCompatWarning) "异常" else "$unlockCount/$totalUnlocks",
+                            statusActive = unlockCount > 0 && !unlockOnlyCompatWarning,
+                            statusWarning = unlockOnlyCompatWarning,
+                            onClick = onOpenUnlocks,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        val toolsValue = when {
+                            state.watchPlugin.connected -> "手表插件已连接"
+                            companionToolsCount > 0 -> "已开启 $companionToolsCount 项手表工具"
+                            else -> "遥控相机、录音与手表插件"
+                        }
+                        val toolsActive = state.watchPlugin.connected || companionToolsCount > 0
+                        CapabilityTile(
+                            title = "工具与插件",
+                            value = toolsValue,
+                            detail = "",
+                            icon = WearBridgeIcons.WatchTerminal,
+                            accentColor = colors.primary,
+                            accentContainer = colors.primaryContainer,
+                            statusText = when {
+                                toolsOnlyCompatWarning -> "异常"
+                                state.watchPlugin.connected -> "已连"
+                                companionToolsCount > 0 -> "$companionToolsCount/2"
+                                else -> "就绪"
+                            },
+                            statusActive = toolsActive && !toolsOnlyCompatWarning,
+                            statusWarning = toolsOnlyCompatWarning,
+                            onClick = onOpenToolsPlugin,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
                 }
 
                 SurfaceCard(

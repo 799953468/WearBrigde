@@ -34,6 +34,11 @@ object WearBridgeHookCatalog {
     const val UNIT_SPAY_UPDATE_BYPASS = "spay.update_bypass"
     const val UNIT_SPAY_ACCOUNT_FIX = "spay.account_fix"
 
+    // ---- Lightweight Anchor Probe Unit IDs (eliminate units.isEmpty() false positives) ----
+    const val UNIT_MI_HEALTH_ANCHOR = "mi_health.probe.anchor"
+    const val UNIT_DESKCLOCK_ANCHOR = "deskclock.probe.addition_provider"
+    const val UNIT_BLUETOOTH_ANCHOR = "bluetooth.probe.adapter_service"
+
     // ---- Canonical Phase 2 Feature IDs ----
     const val FEATURE_WEARABLE_DEVICE_UNLOCK = "wearable_device_unlock"
     const val FEATURE_CAMERA_CONTROLLER = "camera_controller"
@@ -45,6 +50,11 @@ object WearBridgeHookCatalog {
     const val FEATURE_SPAY_ACCOUNT_FIX = "spay_account_fix"
 
     private val PLUGIN_SET: Set<String> = PackageNames.PLUGIN_PACKAGES.toSet()
+    private val BLUETOOTH_SET: Set<String> = PackageNames.BLUETOOTH_PACKAGES.toSet()
+
+    private const val MI_HEALTH_DATA_PROVIDER = "com.xiaomi.fitness.dataprovider.DataContentProvider"
+    private const val DESKCLOCK_ADDITION_PROVIDER = "com.android.deskclock.addition.AdditionProvider"
+    private const val BLUETOOTH_ADAPTER_SERVICE = "com.android.bluetooth.btservice.AdapterService"
 
     // ---- Target class constants ----
     private const val SUPPORT_API = "com.samsung.android.companionapps.cameracontroller.event.SupportApi"
@@ -154,6 +164,9 @@ object WearBridgeHookCatalog {
             buildSpayDeviceUnlockUnit(),
             buildSpayUpdateBypassUnit(),
             buildSpayAccountFixUnit(),
+            buildMiHealthAnchorUnit(),
+            buildDeskClockAnchorUnit(),
+            buildBluetoothAnchorUnit(),
         )
 
         val features = listOf(
@@ -174,7 +187,7 @@ object WearBridgeHookCatalog {
             ),
             FeatureSpec(
                 featureId = FEATURE_CAMERA_CONTROLLER,
-                displayName = "手表遥控小米相机",
+                displayName = "手表遥控相机",
                 configSwitchKey = SyncConfig.KEY_CAMERA_CONTROLLER_ENABLED,
                 requirements = listOf(
                     FeatureUnitRequirement.PackageFamilyAnyInstalled(
@@ -1686,6 +1699,96 @@ object WearBridgeHookCatalog {
                                 target = ExactSymbolTarget(SPAY_SA_PREF, "h", isStatic = false),
                             ),
                         ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    // ---- 6. Lightweight Anchor Probes (Mi Health / Xiaomi DeskClock / System Bluetooth) ----
+
+    private fun buildMiHealthAnchorUnit() = HookUnitSpec(
+        unitId = UNIT_MI_HEALTH_ANCHOR,
+        featureId = "health_bridge",
+        targetPackages = setOf(PackageNames.MI_HEALTH),
+        processScope = ProcessScope.EXACT_SUFFIX,
+        processSuffix = ":device",
+        installPhase = InstallPhase.AFTER_APP_CREATE,
+        requireFirstPackage = false,
+        configSwitchKey = null,
+        configGatingMode = ConfigGatingMode.LIVE_PER_CALL,
+        points = listOf(
+            HookPointSpec(
+                pointId = "mi_health_data_provider",
+                kind = MemberKind.METHOD,
+                role = PointRole.HOOK_TARGET,
+                importance = PointImportance.REQUIRED,
+                allowInProcessFallback = true,
+                strategies = listOf(
+                    ResolutionStrategy.ExactSymbol(
+                        ExactSymbolTarget(
+                            owner = MI_HEALTH_DATA_PROVIDER,
+                            name = "call",
+                            descriptor = "(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;",
+                            isStatic = false,
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private fun buildDeskClockAnchorUnit() = HookUnitSpec(
+        unitId = UNIT_DESKCLOCK_ANCHOR,
+        featureId = "alarm_sync",
+        targetPackages = setOf(PackageNames.DESKCLOCK),
+        processScope = ProcessScope.MAIN_ONLY,
+        installPhase = InstallPhase.EARLY_PACKAGE_READY,
+        requireFirstPackage = true,
+        configSwitchKey = null,
+        configGatingMode = ConfigGatingMode.LIVE_PER_CALL,
+        points = listOf(
+            HookPointSpec(
+                pointId = "deskclock_addition_provider",
+                kind = MemberKind.METHOD,
+                role = PointRole.HOOK_TARGET,
+                importance = PointImportance.REQUIRED,
+                allowInProcessFallback = false,
+                strategies = listOf(
+                    ResolutionStrategy.ExactSymbol(
+                        ExactSymbolTarget(
+                            owner = DESKCLOCK_ADDITION_PROVIDER,
+                            name = "call",
+                            descriptor = "(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;",
+                            isStatic = false,
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private fun buildBluetoothAnchorUnit() = HookUnitSpec(
+        unitId = UNIT_BLUETOOTH_ANCHOR,
+        featureId = "watch_bt_battery_broadcast",
+        targetPackages = BLUETOOTH_SET,
+        processScope = ProcessScope.ALL_PROCESSES,
+        installPhase = InstallPhase.EARLY_PACKAGE_READY,
+        requireFirstPackage = true,
+        configSwitchKey = null,
+        configGatingMode = ConfigGatingMode.LIVE_PER_CALL,
+        points = listOf(
+            HookPointSpec(
+                pointId = "bt_adapter_service",
+                kind = MemberKind.CLASS,
+                role = PointRole.HOOK_TARGET,
+                importance = PointImportance.REQUIRED,
+                allowInProcessFallback = true,
+                strategies = listOf(
+                    ResolutionStrategy.ExactSymbol(ExactSymbolTarget(owner = BLUETOOTH_ADAPTER_SERVICE)),
+                    ResolutionStrategy.RuntimeProbe(
+                        probeId = "bt_adapter_service_class",
+                        description = "Verify AdapterService class presence in APEX/stripped Bluetooth host",
                     ),
                 ),
             ),
