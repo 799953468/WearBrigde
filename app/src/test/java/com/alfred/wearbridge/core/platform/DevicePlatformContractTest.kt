@@ -1,5 +1,6 @@
 package com.alfred.wearbridge.core.platform
 
+import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -125,6 +126,7 @@ class DevicePlatformContractTest {
         assertFalse(effective.worldClockSyncEnabled)
         assertFalse(effective.watchDeviceCenterBridge)
         assertFalse(effective.voiceRecorderMiImport)
+        assertFalse(effective.voiceRecorderAutoArchive)
         assertFalse(effective.hyperOsFocusNotification)
 
         // Universal Bluetooth battery & camera remain available on Pixel.
@@ -142,6 +144,7 @@ class DevicePlatformContractTest {
         assertEquals("", snapshot[EffectiveConfig.KEY_CAP_CLOCK_AUTHORITY])
         assertEquals(PackageNames.GOOGLE_BLUETOOTH, snapshot[EffectiveConfig.KEY_CAP_BT_PACKAGE])
         assertEquals(false, snapshot[EffectiveConfig.KEY_CAP_HEALTH_SINK_READY])
+        assertEquals(false, snapshot[EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY])
     }
 
     @Test
@@ -175,6 +178,7 @@ class DevicePlatformContractTest {
         )
         assertEquals(PackageNames.BLUETOOTH, snapshot[EffectiveConfig.KEY_CAP_BT_PACKAGE])
         assertEquals(true, snapshot[EffectiveConfig.KEY_CAP_HEALTH_SINK_READY])
+        assertEquals(true, snapshot[EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY])
     }
 
     @Test
@@ -217,6 +221,73 @@ class DevicePlatformContractTest {
         assertTrue(PackageNames.WEARABLE in PackageNames.ALL_INSPECTED_PACKAGES)
         assertTrue(PackageNames.GMS in PackageNames.ALL_INSPECTED_PACKAGES)
         assertTrue(PackageNames.MILINK_SERVICE in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.COLOROS_SOUND_RECORDER in PackageNames.ALL_INSPECTED_PACKAGES)
+    }
+
+    @Test
+    fun effectiveConfig_andDefaults_supportColorOsRecorderPresetAndCustomTargetDir() {
+        val colorOsCaps = buildPixelCapabilities().copy(
+            profile = DeviceProfile(
+                romFamily = RomFamily.COLOR_OS,
+                romVersion = "V17.0.1",
+                manufacturer = "realme",
+                model = "RMX8899",
+                sdkInt = 37,
+            ),
+            items = buildPixelCapabilities().items + mapOf(
+                CapabilityId.RECORDER_EXPORT_GENERIC to CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_COLOROS_RECORDER,
+                    hostPackage = PackageNames.COLOROS_SOUND_RECORDER,
+                ),
+            ),
+        )
+
+        val colorOsDefaults = SyncConfig.defaultsFor(colorOsCaps)
+        assertTrue(colorOsDefaults.voiceRecorderMiImport)
+
+        val colorOsEffective = EffectiveConfig(raw = colorOsDefaults, capabilities = colorOsCaps)
+        assertFalse(colorOsEffective.voiceRecorderMiImport)
+        assertTrue(colorOsEffective.hasColorOsRecorderPreset)
+        assertTrue(colorOsEffective.voiceRecorderAutoArchive)
+        assertEquals(
+            MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR,
+            colorOsEffective.resolvedVoiceRecorderExportDir,
+        )
+        assertEquals(
+            true,
+            colorOsEffective.toCapabilitySnapshot()[EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY],
+        )
+
+        // Custom directory activates generic recorder export on Pixel/AOSP while invalid paths stay rejected.
+        val pixelCaps = buildPixelCapabilities()
+        val pixelCustom = EffectiveConfig(
+            raw = SyncConfig(
+                voiceRecorderMiImport = true,
+                voiceRecorderExportDir = "/sdcard/Music/WatchNotes/",
+            ),
+            capabilities = pixelCaps,
+        )
+        assertTrue(pixelCustom.voiceRecorderAutoArchive)
+        assertEquals("/sdcard/Music/WatchNotes", pixelCustom.resolvedVoiceRecorderExportDir)
+        assertEquals(
+            true,
+            pixelCustom.toCapabilitySnapshot()[EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY],
+        )
+
+        val pixelInvalidCustom = EffectiveConfig(
+            raw = SyncConfig(
+                voiceRecorderMiImport = true,
+                voiceRecorderExportDir = "/data/local/tmp",
+            ),
+            capabilities = pixelCaps,
+        )
+        assertFalse(pixelInvalidCustom.voiceRecorderAutoArchive)
+        assertEquals(
+            false,
+            pixelInvalidCustom.toCapabilitySnapshot()[EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY],
+        )
     }
 
     private fun buildPixelCapabilities(): DeviceCapabilities = DeviceCapabilities(

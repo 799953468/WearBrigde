@@ -17,6 +17,7 @@ import com.alfred.wearbridge.core.apk.WatchApkPushStatus
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.compat.UnitOverride
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
@@ -510,7 +511,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             is AppUiAction.ToggleVoiceRecorderMiImport -> {
-                updateSyncConfig { it.copy(voiceRecorderMiImport = action.enabled) }
+                val effective = container.effectiveConfig()
+                updateSyncConfig { current ->
+                    if (action.enabled &&
+                        !effective.hasRomRecorderPreset &&
+                        current.voiceRecorderExportDir.isBlank()
+                    ) {
+                        current.copy(
+                            voiceRecorderMiImport = true,
+                            voiceRecorderExportDir = effective.defaultVoiceRecorderExportDir,
+                        )
+                    } else {
+                        current.copy(voiceRecorderMiImport = action.enabled)
+                    }
+                }
+            }
+
+            is AppUiAction.SetVoiceRecorderExportDir -> {
+                val trimmed = action.dir.trim()
+                if (trimmed.isEmpty()) {
+                    updateSyncConfig { it.copy(voiceRecorderExportDir = "") }
+                    emitMessage("已恢复默认录音归档目录")
+                } else {
+                    val error = VoiceRecorderPathPolicy.validateCustomTargetDir(trimmed)
+                    if (error != null) {
+                        emitMessage("目录无效：$error", isError = true)
+                    } else {
+                        val normalized = VoiceRecorderPathPolicy.normalizeCustomTargetDir(trimmed)
+                        updateSyncConfig { it.copy(voiceRecorderExportDir = normalized) }
+                        emitMessage("录音归档目录已更新")
+                    }
+                }
             }
 
             is AppUiAction.ToggleCameraController -> {

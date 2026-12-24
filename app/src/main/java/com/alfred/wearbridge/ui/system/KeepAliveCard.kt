@@ -32,10 +32,12 @@ import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
+import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
 import com.alfred.wearbridge.ui.components.ChoiceOption
 import com.alfred.wearbridge.ui.components.ConfirmDialog
+import com.alfred.wearbridge.ui.components.InlineCallout
 import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.components.SectionHeader
 import com.alfred.wearbridge.ui.components.StatusPill
@@ -46,6 +48,7 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import java.time.Instant
 import java.time.ZoneId
@@ -361,6 +364,22 @@ fun KeepAliveCard(
                 badgeContainerColor = colors.successContainer,
             )
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
+            if (state.isColorOsRom) {
+                InlineCallout(
+                    text = "ColorOS / realme UI 的墓碑冻结（OplusHansManager）可能在退后台数秒内冻结手表插件与三星健康，导致健康同步或录音回传延迟。请为以下应用依次开启「完全允许后台行为 + 允许自启动 + 允许关联启动 + Doze 白名单」，并建议开启上方「同时保活扩展关联应用」。",
+                    tone = CalloutTone.INFO,
+                    icon = MiuixIcons.Info,
+                )
+                Spacer(Modifier.height(WearBridgeTokens.CardGap))
+            }
+            val colorOsBatteryHint = if (state.isColorOsRom) {
+                "在耗电管理中开启「完全允许后台行为」"
+            } else {
+                null
+            }
+            val showSHealthShortcut = state.isColorOsRom ||
+                state.hookCompat.packageSummary(PackageNames.SHEALTH)?.installed == true ||
+                ka.targets.any { it.target.packageName == PackageNames.SHEALTH }
             SurfaceCard {
                 BridgeActionRow(
                     title = "一键加入电池白名单",
@@ -372,7 +391,8 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeActionRow(
                     title = "本应用电池与后台设置",
-                    summary = null,
+                    summary = colorOsBatteryHint,
+                    summaryMaxLines = 1,
                     onClick = {
                         onAction(AppUiAction.OpenBatteryConfig(PackageNames.MODULE, "WearBridge"))
                     },
@@ -380,7 +400,8 @@ fun KeepAliveCard(
                 CardDivider()
                 BridgeActionRow(
                     title = "手表插件电池与后台设置",
-                    summary = null,
+                    summary = colorOsBatteryHint,
+                    summaryMaxLines = 1,
                     onClick = {
                         onAction(
                             AppUiAction.OpenBatteryConfig(
@@ -390,11 +411,32 @@ fun KeepAliveCard(
                         )
                     },
                 )
+                if (showSHealthShortcut) {
+                    CardDivider()
+                    BridgeActionRow(
+                        title = "三星健康电池与后台设置",
+                        summary = colorOsBatteryHint,
+                        summaryMaxLines = 1,
+                        onClick = {
+                            onAction(
+                                AppUiAction.OpenBatteryConfig(
+                                    PackageNames.SHEALTH,
+                                    "三星健康",
+                                ),
+                            )
+                        },
+                    )
+                }
                 if (state.showAutostartEntry) {
                     CardDivider()
                     BridgeActionRow(
                         title = "自启动管理",
-                        summary = null,
+                        summary = if (state.isColorOsRom) {
+                            "开启 WearBridge、手表插件与三星健康的自启动"
+                        } else {
+                            null
+                        },
+                        summaryMaxLines = 1,
                         onClick = { onAction(AppUiAction.OpenAutostart) },
                     )
                 }

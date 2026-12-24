@@ -57,6 +57,7 @@ class SyncConfigTest {
             calendarEnhanceEnabled = false,
             voiceRecorderEnhanceEnabled = false,
             voiceRecorderMiImport = false,
+            voiceRecorderExportDir = "/sdcard/Music/Recordings/Standard Recordings",
             cameraControllerEnabled = true,
         )
         val prefs = FakePrefs()
@@ -70,6 +71,10 @@ class SyncConfigTest {
         assertFalse(prefs.getBoolean("calendar_enhance_enabled", true))
         assertFalse(prefs.getBoolean("voice_recorder_enhance_enabled", true))
         assertFalse(prefs.getBoolean("voice_recorder_mi_import", true))
+        assertEquals(
+            "/sdcard/Music/Recordings/Standard Recordings",
+            prefs.getString("voice_recorder_export_dir", ""),
+        )
         assertTrue(prefs.getBoolean("camera_controller_enabled", false))
         assertFalse(prefs.getBoolean("watch_bt_battery_broadcast", true))
         assertFalse(prefs.getBoolean("watch_device_center_bridge", true))

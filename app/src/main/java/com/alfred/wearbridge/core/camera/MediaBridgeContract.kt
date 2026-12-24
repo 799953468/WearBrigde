@@ -10,6 +10,7 @@ object MediaBridgeContract {
     // ---- Remote preference keys (synced via SyncConfig -> HookRuntime.remotePreferences()) ----
     const val KEY_VOICE_RECORDER_ENHANCE_ENABLED = "voice_recorder_enhance_enabled"
     const val KEY_VOICE_RECORDER_MI_IMPORT = "voice_recorder_mi_import"
+    const val KEY_VOICE_RECORDER_EXPORT_DIR = "voice_recorder_export_dir"
     const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
 
     const val DEFAULT_VOICE_RECORDER_ENHANCE_ENABLED = true
@@ -117,6 +118,8 @@ object MediaBridgeContract {
 
     // ---- Voice Recorder paths ----
     const val DEFAULT_MI_SOUND_RECORDER_DIR = "/sdcard/MIUI/sound_recorder"
+    const val DEFAULT_COLOROS_SOUND_RECORDER_DIR = "/sdcard/Music/Recordings/Standard Recordings"
+    const val DEFAULT_GENERIC_SOUND_RECORDER_DIR = "/sdcard/Recordings/WearBridge"
     const val XIAOMI_CAMERA_PACKAGE = "com.android.camera"
     const val XIAOMI_CAMERA_ACTIVITY = "com.android.camera/.Camera"
 }

@@ -27,6 +27,33 @@ class PlatformAdaptersTest {
             val expectedAutostart = family != RomFamily.PIXEL_AOSP && family != RomFamily.OTHER_AOSP
             assertEquals(expectedAutostart, adapter.hasAutostartPage)
         }
+
+        val colorOs = RomPowerAdapter.forFamily(RomFamily.COLOR_OS)
+        assertTrue(
+            colorOs.perAppBatteryComponents.contains(
+                "com.oplus.battery" to "com.oplus.powermanager.fuelgaue.PowerControlActivity",
+            ),
+        )
+        assertTrue(
+            colorOs.globalBatteryComponents.contains(
+                "com.oplus.battery" to "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity",
+            ),
+        )
+        assertTrue(
+            colorOs.autostartComponents.contains(
+                "com.oplus.battery" to "com.oplus.startupapp.view.StartupAppListActivity",
+            ),
+        )
+        assertTrue(
+            colorOs.autostartComponents.contains(
+                "com.oplus.safe" to "com.oplus.safe.permission.startup.StartupAppListActivity",
+            ),
+        )
+        assertTrue(
+            colorOs.autostartComponents.contains(
+                "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            ),
+        )
     }
 
     @Test

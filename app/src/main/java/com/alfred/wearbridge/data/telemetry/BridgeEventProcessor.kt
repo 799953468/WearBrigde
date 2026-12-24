@@ -536,10 +536,13 @@ class BridgeEventProcessor(
     /** Routes a received Watch Voice Recorder file notification to [VoiceRecorderBridge]. */
     fun onRecorderFileReceived(intent: Intent) {
         val config = configRepository.currentSyncConfig()
-        val effectiveMiImport = capabilitiesProvider?.invoke()?.let { caps ->
-            EffectiveConfig(config, caps).voiceRecorderMiImport
-        } ?: config.voiceRecorderMiImport
-        if (!config.voiceRecorderEnhanceEnabled && !effectiveMiImport) return
+        val effective = capabilitiesProvider?.invoke()?.let { caps ->
+            EffectiveConfig(config, caps)
+        }
+        val effectiveAutoArchive = effective?.voiceRecorderAutoArchive ?: config.voiceRecorderMiImport
+        val targetDir = effective?.resolvedVoiceRecorderExportDir
+            ?: config.voiceRecorderExportDir.trim().ifEmpty { MediaBridgeContract.DEFAULT_MI_SOUND_RECORDER_DIR }
+        if (!config.voiceRecorderEnhanceEnabled && !effectiveAutoArchive) return
         val sourcePath = intent.getStringExtra(MediaBridgeContract.EXTRA_SOURCE_PATH)?.trim().orEmpty()
         val fileName = intent.getStringExtra(MediaBridgeContract.EXTRA_FILE_NAME)?.trim().orEmpty()
         if (sourcePath.isEmpty() || fileName.isEmpty()) return
@@ -547,10 +550,11 @@ class BridgeEventProcessor(
         voiceRecorderBridge?.handleReceivedRecording(
             sourcePath = sourcePath,
             fileName = fileName,
-            importToMi = effectiveMiImport,
+            importToMi = effectiveAutoArchive,
+            targetDirOverride = targetDir,
         )
         if (config.reportEvents) {
-            val suffix = if (effectiveMiImport) "，已归档至系统录音机目录" else ""
+            val suffix = if (effectiveAutoArchive) "，已归档至 $targetDir" else ""
             eventLogStore.add(
                 message = "收到手表录音：$fileName$suffix",
                 direction = SyncDirection.WATCH_TO_PHONE,

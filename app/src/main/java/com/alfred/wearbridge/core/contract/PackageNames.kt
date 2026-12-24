@@ -49,6 +49,7 @@ object PackageNames {
     const val GOOGLE_BLUETOOTH = "com.google.android.bluetooth"
     const val CAMERA = "com.android.camera"
     const val SOUND_RECORDER = "com.android.soundrecorder"
+    const val COLOROS_SOUND_RECORDER = "com.coloros.soundrecorder"
     const val CALENDAR = "com.android.calendar"
     const val GMS = "com.google.android.gms"
     const val VOICENOTE = "com.sec.android.app.voicenote"
@@ -100,6 +101,7 @@ object PackageNames {
         GMS,
         CAMERA,
         SOUND_RECORDER,
+        COLOROS_SOUND_RECORDER,
         CALENDAR,
         MILINK_SERVICE,
     )

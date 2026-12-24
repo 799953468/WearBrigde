@@ -78,4 +78,59 @@ class VoiceRecorderPathPolicyTest {
             )
         }
     }
+
+    @Test
+    fun validatesAndNormalizesCustomTargetDirsAndQuotesColorOsSpaces() {
+        assertEquals(null, VoiceRecorderPathPolicy.validateCustomTargetDir(""))
+        assertEquals(
+            null,
+            VoiceRecorderPathPolicy.validateCustomTargetDir(
+                MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR,
+            ),
+        )
+        assertEquals(
+            "/sdcard/Music/Recordings/Standard Recordings",
+            VoiceRecorderPathPolicy.normalizeCustomTargetDir(
+                " /sdcard/Music/Recordings/Standard Recordings/ ",
+            ),
+        )
+        assertEquals(
+            null,
+            VoiceRecorderPathPolicy.validateCustomTargetDir("/storage/emulated/0/Recordings/Watch"),
+        )
+
+        val invalidDirs = listOf(
+            "/sdcard",
+            "/sdcard/",
+            "/storage/emulated/0",
+            "/data/data/com.coloros.soundrecorder/databases",
+            "/sdcard/Recordings/../etc",
+            "sdcard/Recordings/Watch",
+            "/sdcard/Recordings\\Watch",
+            "/sdcard/Recordings/Watch\nrm -rf /",
+        )
+        for (dir in invalidDirs) {
+            assertTrue(
+                "Expected invalid custom targetDir '$dir'",
+                VoiceRecorderPathPolicy.validateCustomTargetDir(dir) != null,
+            )
+        }
+
+        val colorOsResult = VoiceRecorderPathPolicy.validate(
+            sourcePath = "/sdcard/Recordings/Sounds/Watch/Memo 01.m4a",
+            fileName = "Memo 01.m4a",
+            targetDir = MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR,
+        )
+        assertTrue(colorOsResult is VoiceRecorderPathPolicy.ValidationResult.Valid)
+        val cmd = VoiceRecorderPathPolicy.buildRootCopyCommand(
+            colorOsResult as VoiceRecorderPathPolicy.ValidationResult.Valid,
+        )
+        assertEquals(
+            "mkdir -p '/sdcard/Music/Recordings/Standard Recordings' && " +
+                "cp -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
+                "'/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a' && " +
+                "chmod 0664 '/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a'",
+            cmd,
+        )
+    }
 }
