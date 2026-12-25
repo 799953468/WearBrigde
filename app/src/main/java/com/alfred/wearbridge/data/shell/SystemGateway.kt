@@ -248,6 +248,36 @@ class SystemGateway(
     fun openAutostart(context: Context = appContext): Boolean =
         powerAdapter().openAutostart(context)
 
+    /** Opens the ROM-appropriate associate-startup management page, falling back to autostart settings. */
+    fun openAssociateStart(context: Context = appContext): Boolean =
+        powerAdapter().openAssociateStart(context)
+
+    fun hasRootBatteryConfigRoute(packageName: String, label: String): Boolean =
+        powerAdapter().buildRootBatteryConfigCommands(packageName, label).isNotEmpty()
+
+    fun hasRootAutostartRoute(): Boolean =
+        powerAdapter().buildRootAutostartCommands().isNotEmpty()
+
+    fun hasRootAssociateStartRoute(): Boolean =
+        powerAdapter().buildRootAssociateStartCommands().isNotEmpty()
+
+    fun openBatteryConfigViaRoot(packageName: String, label: String): Boolean =
+        execRootActivityCandidates(powerAdapter().buildRootBatteryConfigCommands(packageName, label))
+
+    fun openAutostartViaRoot(): Boolean =
+        execRootActivityCandidates(powerAdapter().buildRootAutostartCommands())
+
+    fun openAssociateStartViaRoot(): Boolean =
+        execRootActivityCandidates(powerAdapter().buildRootAssociateStartCommands())
+
+    private fun execRootActivityCandidates(commands: List<String>): Boolean {
+        for (cmd in commands) {
+            val res = shell.exec(cmd, timeoutSec = 8L)
+            if (isAmStartSuccess(res)) return true
+        }
+        return false
+    }
+
     private fun powerAdapter(): RomPowerAdapter =
         RomPowerAdapter.forProfile(profileProvider?.invoke() ?: DeviceProfile.unknown())
 
@@ -273,6 +303,16 @@ class SystemGateway(
         internal const val MARKER_UID = "__WB_UID__"
         internal const val MARKER_DND = "__WB_DND__"
         internal const val MARKER_DOZE = "__WB_DOZE__"
+
+        internal fun isAmStartSuccess(res: ShellResult): Boolean {
+            if (!res.ok) return false
+            val out = res.text
+            return !out.contains("Error:") &&
+                !out.contains("Error type") &&
+                !out.contains("Exception") &&
+                !out.contains("does not exist") &&
+                !out.contains("unable to resolve Intent", ignoreCase = true)
+        }
 
         /** Pure JVM-testable parser for the sectioned output of [collectBatchedRootChecks]. */
         fun parseBatchedRootChecks(output: String, pluginPackage: String): BatchedRootChecks =

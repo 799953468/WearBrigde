@@ -7,6 +7,8 @@ import com.alfred.wearbridge.core.platform.CapabilityResolution
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.platform.DeviceProfile
 import com.alfred.wearbridge.core.platform.RomFamily
+import com.alfred.wearbridge.data.shell.ShellResult
+import com.alfred.wearbridge.data.shell.SystemGateway
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,6 +56,77 @@ class PlatformAdaptersTest {
                 "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
             ),
         )
+    }
+
+    @Test
+    fun colorOsPowerAdapter_buildsVerifiedColorOs17RootCommandsAndAssociateStartRoutes() {
+        for (family in RomFamily.entries) {
+            val adapter = RomPowerAdapter.forFamily(family)
+            val isColorOs = family == RomFamily.COLOR_OS
+            assertEquals(isColorOs, adapter.hasAssociateStartPage)
+            if (!isColorOs) {
+                assertTrue(adapter.buildRootBatteryConfigCommands(PackageNames.SHEALTH, "App").isEmpty())
+                assertTrue(adapter.buildRootAutostartCommands().isEmpty())
+                assertTrue(adapter.buildRootAssociateStartCommands().isEmpty())
+            }
+        }
+
+        val colorOs = RomPowerAdapter.forFamily(RomFamily.COLOR_OS)
+        assertTrue(
+            colorOs.associateStartComponents.contains(
+                "com.oplus.battery" to "com.oplus.startupapp.view.AssociateStartActivity",
+            ),
+        )
+
+        val batteryCmds = colorOs.buildRootBatteryConfigCommands(PackageNames.SHEALTH, "三星'健康")
+        assertTrue(batteryCmds.isNotEmpty())
+        assertEquals(
+            "am start --user 0 -n com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerControlActivity " +
+                "--es pkgName com.sec.android.app.shealth " +
+                "--es packageName com.sec.android.app.shealth " +
+                "--es package_name com.sec.android.app.shealth " +
+                "--es title '三星'\"'\"'健康' " +
+                "--es drainType 'APP'",
+            batteryCmds.first(),
+        )
+        assertTrue(colorOs.buildRootBatteryConfigCommands("bad;pkg", "App").isEmpty())
+
+        val autostartCmds = colorOs.buildRootAutostartCommands()
+        assertEquals(
+            "am start --user 0 -n com.oplus.battery/com.oplus.startupapp.view.StartupAppListActivity",
+            autostartCmds.first(),
+        )
+
+        val associateCmds = colorOs.buildRootAssociateStartCommands()
+        assertEquals(
+            "am start --user 0 -a com.oplus.battery.permission.startup.AssociateStartActivity",
+            associateCmds.first(),
+        )
+        assertTrue(
+            associateCmds.contains(
+                "am start --user 0 -n com.oplus.battery/com.oplus.startupapp.view.AssociateStartActivity",
+            ),
+        )
+
+        assertTrue(
+            SystemGateway.isAmStartSuccess(
+                ShellResult(0, "Starting: Intent { cmp=com.oplus.battery/.Test }"),
+            ),
+        )
+        assertTrue(
+            SystemGateway.isAmStartSuccess(
+                ShellResult(
+                    0,
+                    "Starting: Intent { cmp=com.oplus.battery/.Test }\n" +
+                        "Warning: Activity not started, intent has been delivered to currently running top-most instance.",
+                ),
+            ),
+        )
+        assertFalse(SystemGateway.isAmStartSuccess(ShellResult(0, "Error type 3\nError: Activity class does not exist")))
+        assertFalse(SystemGateway.isAmStartSuccess(ShellResult(0, "Error: Activity class {a/b} does not exist.")))
+        assertFalse(SystemGateway.isAmStartSuccess(ShellResult(0, "java.lang.SecurityException: Permission Denial")))
+        assertFalse(SystemGateway.isAmStartSuccess(ShellResult(0, "Unable to resolve Intent { act=foo }")))
+        assertFalse(SystemGateway.isAmStartSuccess(ShellResult(1, "Starting: Intent { cmp=a/b }")))
     }
 
     @Test
