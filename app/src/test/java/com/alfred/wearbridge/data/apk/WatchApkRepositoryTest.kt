@@ -372,6 +372,44 @@ class WatchApkRepositoryTest {
         assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
     }
 
+    @Test
+    fun ackTimeoutLeadsWithSpecificConnectedPluginFailureOverUnresponsiveSibling() {
+        val prefs = FakePrefs()
+        val watch7Plugin = PackageNames.PLUGIN_WATCH7
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(watch7Plugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 90_000L },
+        )
+
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val pushId = repo.currentPushId()
+
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "手表插件无法读取或暂存安装包，请重新选择 APK 文件",
+                timeMs = 90_100L,
+                sourcePlugin = watch7Plugin,
+                pushId = pushId,
+            ),
+        )
+
+        val ackMsg = repo.buildAckTimeoutMessage(pushId)
+        assertTrue(
+            "Expected concrete watch7plugin error first, got: $ackMsg",
+            ackMsg.startsWith("watch7plugin：手表插件无法读取或暂存安装包"),
+        )
+        assertTrue(ackMsg.contains("waterplugin"))
+    }
+
     private class FakePrefs : SharedPreferences {
         private val map = mutableMapOf<String, Any?>()
         override fun getAll(): Map<String, *> = map.toMap()

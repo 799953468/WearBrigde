@@ -86,6 +86,7 @@ object WatchApkFileNamePolicy {
 
     private val unsafeChars = Regex("[^A-Za-z0-9._-]")
     private val multiUnderscore = Regex("_+")
+    private val nonChannelTokenChars = Regex("[^A-Za-z0-9_]")
 
     /**
      * Produces a safe, single-segment ASCII `.apk` filename compatible with both `File(filesDir, name)`
@@ -111,6 +112,20 @@ object WatchApkFileNamePolicy {
         }
         return "$chosen.apk"
     }
+
+    /**
+     * Mirrors Samsung `ChannelAppPackageDataSender.fileNameInPath(fileName)`:
+     * replaces `.` with `_` and strips characters outside `[A-Za-z0-9_]`.
+     */
+    fun toChannelPathToken(fileName: String): String =
+        fileName.replace('.', '_').replace(nonChannelTokenChars, "").ifEmpty { DEFAULT_STEM }
+
+    /**
+     * Builds the Wearable DataLayer channel path (`/w_module_watchface/channel/application_package/<token>`)
+     * expected by `com.samsung.android.watch.watchface.companionhelper` on the watch.
+     */
+    fun buildApplicationPackageChannelPath(fileName: String): String =
+        "$CHANNEL_PATH_PREFIX${toChannelPathToken(fileName)}"
 
     /** Returns true when a GMS `ChannelClient.Channel` path belongs to watch APK transfer. */
     fun isApplicationPackageChannelPath(path: String?): Boolean =
