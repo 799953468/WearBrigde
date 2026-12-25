@@ -71,6 +71,22 @@ class WatchApkModelsTest {
     }
 
     @Test
+    fun channelPathTokenAndBuilderMatchSamsungFormat() {
+        assertEquals(
+            "WearDirtyFragv2_1_0beta_38_apk",
+            WatchApkFileNamePolicy.toChannelPathToken("WearDirtyFrag-v2.1.0-beta.38.apk"),
+        )
+        assertEquals(
+            "/w_module_watchface/channel/application_package/WearDirtyFragv2_1_0beta_38_apk",
+            WatchApkFileNamePolicy.buildApplicationPackageChannelPath("WearDirtyFrag-v2.1.0-beta.38.apk"),
+        )
+        assertEquals(
+            "/w_module_watchface/channel/application_package/watch_app",
+            WatchApkFileNamePolicy.buildApplicationPackageChannelPath("---"),
+        )
+    }
+
+    @Test
     fun enumFromNameFallbacks() {
         assertEquals(WatchApkTransferMode.AUTO, WatchApkTransferMode.fromName("UNKNOWN"))
         assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, WatchApkTransferMode.fromName("BLUETOOTH_ONLY"))
