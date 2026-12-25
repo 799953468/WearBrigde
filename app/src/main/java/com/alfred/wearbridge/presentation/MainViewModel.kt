@@ -396,12 +396,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemGateway.requestIgnoreBatteryOptimizations(ctx)
             }
 
-            is AppUiAction.OpenBatteryConfig -> emitIntent("无法打开应用省电设置") { ctx ->
+            is AppUiAction.OpenBatteryConfig -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootBatteryConfigRoute(action.packageName, action.label),
+                fallbackMessage = "无法打开应用省电设置",
+                rootLauncher = { systemGateway.openBatteryConfigViaRoot(action.packageName, action.label) },
+            ) { ctx ->
                 systemGateway.openBatteryConfig(ctx, action.packageName, action.label)
             }
 
-            AppUiAction.OpenAutostart -> emitIntent("无法打开后台与自启动设置") { ctx ->
+            AppUiAction.OpenAutostart -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootAutostartRoute(),
+                fallbackMessage = "无法打开后台与自启动设置",
+                rootLauncher = { systemGateway.openAutostartViaRoot() },
+            ) { ctx ->
                 systemGateway.openAutostart(ctx)
+            }
+
+            AppUiAction.OpenAssociateStart -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootAssociateStartRoute(),
+                fallbackMessage = "无法打开关联启动设置",
+                rootLauncher = { systemGateway.openAssociateStartViaRoot() },
+            ) { ctx ->
+                systemGateway.openAssociateStart(ctx)
             }
 
             AppUiAction.OpenWearable -> emitIntent("未安装 Galaxy Wearable") { ctx ->
@@ -2045,6 +2061,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun emitIntent(fallbackMessage: String, launcher: (Context) -> Boolean) {
         _effects.tryEmit(AppUiEffect.LaunchIntent(action = launcher, fallbackMessage = fallbackMessage))
+    }
+
+    private fun launchSettingsPreferRoot(
+        hasRootRoute: Boolean,
+        fallbackMessage: String,
+        rootLauncher: () -> Boolean,
+        intentLauncher: (Context) -> Boolean,
+    ) {
+        if (uiState.value.isRootGranted && hasRootRoute) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val opened = try {
+                    rootLauncher()
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!opened) {
+                    emitIntent(fallbackMessage, intentLauncher)
+                }
+            }
+        } else {
+            emitIntent(fallbackMessage, intentLauncher)
+        }
     }
 
     private fun WifiSyncStatus.toUiState(isSyncing: Boolean): WifiSyncUiState = WifiSyncUiState(

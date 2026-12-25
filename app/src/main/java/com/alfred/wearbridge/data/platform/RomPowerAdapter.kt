@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Settings
 import com.alfred.wearbridge.core.platform.DeviceProfile
 import com.alfred.wearbridge.core.platform.RomFamily
+import com.alfred.wearbridge.data.keepalive.KeepAliveCommandBuilder
 
 /**
  * ROM-specific power, battery-saver, autostart settings, and extra keep-alive AppOps strategy.
@@ -21,6 +22,9 @@ sealed class RomPowerAdapter {
     /** Whether this ROM exposes a dedicated vendor autostart management UI. */
     abstract val hasAutostartPage: Boolean
 
+    /** Whether this ROM exposes a dedicated vendor associate-startup management UI. */
+    open val hasAssociateStartPage: Boolean = false
+
     /** Candidate per-app battery/background Activity components tried before App Details. */
     internal open val perAppBatteryComponents: List<Pair<String, String>> = emptyList()
 
@@ -30,9 +34,23 @@ sealed class RomPowerAdapter {
     /** Candidate vendor autostart Activity components tried before Doze optimization settings. */
     internal open val autostartComponents: List<Pair<String, String>> = emptyList()
 
+    /** Candidate vendor associate-startup Activity components tried before autostart settings. */
+    internal open val associateStartComponents: List<Pair<String, String>> = emptyList()
+
     abstract fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean
 
     abstract fun openAutostart(context: Context): Boolean
+
+    open fun openAssociateStart(context: Context): Boolean = openAutostart(context)
+
+    internal open fun buildRootBatteryConfigCommands(
+        packageName: String,
+        label: String,
+    ): List<String> = emptyList()
+
+    internal open fun buildRootAutostartCommands(): List<String> = emptyList()
+
+    internal open fun buildRootAssociateStartCommands(): List<String> = emptyList()
 
     protected fun launch(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -82,6 +100,7 @@ sealed class RomPowerAdapter {
     private object ColorOsPowerAdapter : RomPowerAdapter() {
         override val extraKeepAliveAppOps: List<String> = emptyList()
         override val hasAutostartPage: Boolean = true
+        override val hasAssociateStartPage: Boolean = true
 
         override val perAppBatteryComponents: List<Pair<String, String>> = listOf(
             "com.oplus.battery" to "com.oplus.powermanager.fuelgaue.PowerControlActivity",
@@ -101,14 +120,24 @@ sealed class RomPowerAdapter {
             "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
         )
 
+        override val associateStartComponents: List<Pair<String, String>> = listOf(
+            "com.oplus.battery" to "com.oplus.startupapp.view.AssociateStartActivity",
+            "com.oplus.safe" to "com.oplus.safe.permission.startup.AssociateStartActivity",
+            "com.oplus.safecenter" to "com.oplus.safecenter.startupapp.AssociateStartActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.AssociateStartActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.AssociateStartActivity",
+        )
+
         override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean =
             perAppBatteryComponents.any { (pkg, cls) ->
                 launch(
                     context,
                     Intent().setComponent(ComponentName(pkg, cls))
+                        .putExtra("pkgName", packageName)
                         .putExtra("packageName", packageName)
                         .putExtra("package_name", packageName)
-                        .putExtra("title", label),
+                        .putExtra("title", label)
+                        .putExtra("drainType", "APP"),
                 )
             } || openAppDetails(context, packageName) || globalBatteryComponents.any { (pkg, cls) ->
                 launch(context, Intent().setComponent(ComponentName(pkg, cls)))
@@ -118,6 +147,36 @@ sealed class RomPowerAdapter {
             autostartComponents.any { (pkg, cls) ->
                 launch(context, Intent().setComponent(ComponentName(pkg, cls)))
             } || openBatteryOptimizationList(context)
+
+        override fun openAssociateStart(context: Context): Boolean =
+            launch(context, Intent(ACTION_COLOROS_ASSOCIATE_START)) ||
+                associateStartComponents.any { (pkg, cls) ->
+                    launch(context, Intent().setComponent(ComponentName(pkg, cls)))
+                } ||
+                openAutostart(context)
+
+        override fun buildRootBatteryConfigCommands(
+            packageName: String,
+            label: String,
+        ): List<String> {
+            if (!KeepAliveCommandBuilder.isValidPackageName(packageName)) return emptyList()
+            val safeTitle = shellSingleQuote(label.ifBlank { packageName })
+            return perAppBatteryComponents.map { (pkg, cls) ->
+                "am start --user 0 -n $pkg/$cls " +
+                    "--es pkgName $packageName " +
+                    "--es packageName $packageName " +
+                    "--es package_name $packageName " +
+                    "--es title $safeTitle " +
+                    "--es drainType 'APP'"
+            }
+        }
+
+        override fun buildRootAutostartCommands(): List<String> =
+            autostartComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
+
+        override fun buildRootAssociateStartCommands(): List<String> =
+            listOf("am start --user 0 -a $ACTION_COLOROS_ASSOCIATE_START") +
+                associateStartComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
     }
 
     private object OriginOsPowerAdapter : RomPowerAdapter() {
@@ -167,8 +226,16 @@ sealed class RomPowerAdapter {
     }
 
     companion object {
+        const val ACTION_COLOROS_ASSOCIATE_START =
+            "com.oplus.battery.permission.startup.AssociateStartActivity"
+
         /** MIUI / HyperOS private AppOps: 10008 = OP_AUTO_START, 10021 = OP_BACKGROUND_START_ACTIVITY. */
         val MIUI_EXTRA_APPOPS: List<String> = listOf("10008", "10021")
+
+        internal fun shellSingleQuote(raw: String): String {
+            val sanitized = raw.replace("\r", " ").replace("\n", " ")
+            return "'${sanitized.replace("'", "'\"'\"'")}'"
+        }
 
         fun forProfile(profile: DeviceProfile): RomPowerAdapter = forFamily(profile.romFamily)
 

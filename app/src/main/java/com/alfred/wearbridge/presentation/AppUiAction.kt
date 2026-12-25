@@ -34,6 +34,7 @@ sealed interface AppUiAction {
     data object RequestBatteryWhitelistApp : AppUiAction
     data class OpenBatteryConfig(val packageName: String, val label: String) : AppUiAction
     data object OpenAutostart : AppUiAction
+    data object OpenAssociateStart : AppUiAction
     data object OpenWearable : AppUiAction
     data class OpenStore(val packageName: String) : AppUiAction
     data class OpenAppInfo(val packageName: String) : AppUiAction

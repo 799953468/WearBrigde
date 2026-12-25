@@ -440,6 +440,19 @@ fun KeepAliveCard(
                         onClick = { onAction(AppUiAction.OpenAutostart) },
                     )
                 }
+                if (state.showAssociateStartEntry) {
+                    CardDivider()
+                    BridgeActionRow(
+                        title = "关联启动管理",
+                        summary = if (state.isColorOsRom) {
+                            "允许 WearBridge、手表插件与三星健康后台互拉服务与 Provider"
+                        } else {
+                            null
+                        },
+                        summaryMaxLines = 1,
+                        onClick = { onAction(AppUiAction.OpenAssociateStart) },
+                    )
+                }
             }
         }
     }
