@@ -9,6 +9,7 @@ import android.os.Build
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.dnd.WearingMuteController
 import com.alfred.wearbridge.core.platform.CapabilityId
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
@@ -117,6 +118,14 @@ class AppContainer(
         context = appContext,
         shell = shell,
         capabilitiesProvider = { deviceCapabilityProbe.current() },
+        onPreviewStatus = { statusMsg ->
+            if (configRepository.currentSyncConfig().reportEvents) {
+                eventLogStore.add(
+                    message = statusMsg,
+                    direction = SyncDirection.SYSTEM,
+                )
+            }
+        },
     )
     val voiceRecorderBridge: VoiceRecorderBridge = VoiceRecorderBridge(
         context = appContext,

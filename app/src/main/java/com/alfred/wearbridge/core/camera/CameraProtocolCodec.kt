@@ -178,9 +178,13 @@ object CameraProtocolCodec {
         }
     }
 
-    /** Encodes `on-set-special-states` payload enabling watch zoom controls and tap-to-focus. */
+    /**
+     * Encodes `on-set-special-states` payload enabling watch zoom controls, tap-to-focus, and
+     * refreshing `oneUiVersion` (`70000`) so the watch persists `isBtMirroringSupported() == true`.
+     */
     fun buildSpecialStatesZoomJson(): String =
-        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\",\"supportTouchFocus\":true}"
+        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\"," +
+            "\"supportTouchFocus\":true,\"oneUiVersion\":${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION}}"
 
     /**
      * Parses watch `set-touch-focus` JSON payload `{"touchX":320.0,"touchY":240.0}` into

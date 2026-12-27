@@ -221,28 +221,32 @@ object LiteMirroringProtocol {
         }
 
         @Volatile
+        private var cachedSps: ByteArray? = null
+
+        @Volatile
+        private var cachedPps: ByteArray? = null
+
+        @Volatile
         private var cachedCodecConfig: ByteArray? = null
 
-        fun hasCodecConfig(): Boolean = cachedCodecConfig?.isNotEmpty() == true
+        fun hasCodecConfig(): Boolean =
+            cachedCodecConfig?.isNotEmpty() == true ||
+                (cachedSps?.isNotEmpty() == true && cachedPps?.isNotEmpty() == true)
 
         /** Populates SPS/PPS cache from `MediaCodec.outputFormat` (`csd-0` and `csd-1`). */
         fun setCodecConfigFromCsd(csd0: ByteArray?, csd1: ByteArray?) {
             val sps = csd0?.takeIf { it.isNotEmpty() }?.let(::ensureAnnexBStartCode)
             val pps = csd1?.takeIf { it.isNotEmpty() }?.let(::ensureAnnexBStartCode)
             if (sps == null && pps == null) return
-            val out = ByteArrayOutputStream((sps?.size ?: 0) + (pps?.size ?: 0))
-            if (sps != null) out.write(sps)
-            if (pps != null) out.write(pps)
-            val merged = out.toByteArray()
-            if (merged.isNotEmpty()) {
-                cachedCodecConfig = merged
-            }
+            if (sps != null) updateCachedCodecConfig(sps)
+            if (pps != null) updateCachedCodecConfig(pps)
         }
 
         /**
          * Processes a raw output buffer dequeued from `MediaCodec`.
          *
-         * Standalone `BUFFER_FLAG_CODEC_CONFIG` buffers are cached and withheld (`null`) so the
+         * Standalone `BUFFER_FLAG_CODEC_CONFIG` buffers are cached (merging separate SPS and PPS
+         * buffers when emitted individually by hardware encoders) and withheld (`null`) so the
          * first transmitted packet (`seq = 0, pts = 0`) is always a complete SPS+PPS+IDR frame.
          */
         fun onEncodedBuffer(data: ByteArray, bufferFlags: Int): AssembledAccessUnit? {
@@ -250,7 +254,7 @@ object LiteMirroringProtocol {
             val annexB = ensureAnnexBStartCode(data)
 
             if ((bufferFlags and FLAG_CODEC_CONFIG) != 0) {
-                cachedCodecConfig = annexB.copyOf()
+                updateCachedCodecConfig(annexB)
                 return null
             }
 
@@ -260,7 +264,9 @@ object LiteMirroringProtocol {
             }
 
             val cfg = cachedCodecConfig
-            val assembled = if (cfg != null && cfg.isNotEmpty() && !containsNalType(annexB, NAL_TYPE_SPS)) {
+            val hasInlineSpsAndPps =
+                containsNalType(annexB, NAL_TYPE_SPS) && containsNalType(annexB, NAL_TYPE_PPS)
+            val assembled = if (cfg != null && cfg.isNotEmpty() && !hasInlineSpsAndPps) {
                 ByteArray(cfg.size + annexB.size).also { dest ->
                     System.arraycopy(cfg, 0, dest, 0, cfg.size)
                     System.arraycopy(annexB, 0, dest, cfg.size, annexB.size)
@@ -271,9 +277,71 @@ object LiteMirroringProtocol {
             return AssembledAccessUnit(bytes = assembled, isKeyFrame = true)
         }
 
+        private fun updateCachedCodecConfig(annexB: ByteArray) {
+            val nalUnits = splitAnnexBNalUnits(annexB)
+            var updatedParts = false
+            for (unit in nalUnits) {
+                val nalType = nalUnitType(unit)
+                when (nalType) {
+                    NAL_TYPE_SPS -> {
+                        cachedSps = unit.copyOf()
+                        updatedParts = true
+                    }
+                    NAL_TYPE_PPS -> {
+                        cachedPps = unit.copyOf()
+                        updatedParts = true
+                    }
+                }
+            }
+            if (updatedParts) {
+                val sps = cachedSps
+                val pps = cachedPps
+                val out = ByteArrayOutputStream((sps?.size ?: 0) + (pps?.size ?: 0))
+                if (sps != null) out.write(sps)
+                if (pps != null) out.write(pps)
+                val merged = out.toByteArray()
+                if (merged.isNotEmpty()) {
+                    cachedCodecConfig = merged
+                }
+            } else if (annexB.isNotEmpty()) {
+                cachedCodecConfig = annexB.copyOf()
+            }
+        }
+
         companion object {
             private const val NAL_TYPE_IDR = 5
             private const val NAL_TYPE_SPS = 7
+            private const val NAL_TYPE_PPS = 8
+
+            internal fun splitAnnexBNalUnits(data: ByteArray): List<ByteArray> {
+                val starts = ArrayList<Int>(4)
+                var i = 0
+                while (i + 2 < data.size) {
+                    val prefixLen = hasAnnexBStartCodeAt(data, i)
+                    if (prefixLen > 0) {
+                        starts.add(i)
+                        i += prefixLen
+                    } else {
+                        i++
+                    }
+                }
+                if (starts.isEmpty()) return emptyList()
+                val units = ArrayList<ByteArray>(starts.size)
+                for (idx in starts.indices) {
+                    val start = starts[idx]
+                    val end = if (idx + 1 < starts.size) starts[idx + 1] else data.size
+                    if (end > start) {
+                        units.add(data.copyOfRange(start, end))
+                    }
+                }
+                return units
+            }
+
+            private fun nalUnitType(unit: ByteArray): Int {
+                val prefixLen = hasAnnexBStartCodeAt(unit, 0)
+                if (prefixLen <= 0 || prefixLen >= unit.size) return -1
+                return unit[prefixLen].toInt() and 0x1F
+            }
 
             internal fun hasAnnexBStartCodeAt(data: ByteArray, index: Int): Int {
                 if (index + 3 < data.size &&

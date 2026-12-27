@@ -147,6 +147,17 @@ class LiteMirroringProtocolTest {
         val csdIdr = fromCsd.onEncodedBuffer(bareIdr, LiteMirroringProtocol.FLAG_KEY_FRAME)
         assertNotNull(csdIdr)
         assertArrayEquals(spsPps + bareIdr, csdIdr!!.bytes)
+
+        // Separate SPS then PPS BUFFER_FLAG_CODEC_CONFIG callbacks must merge, not overwrite SPS.
+        val splitAssembler = LiteMirroringProtocol.H264AnnexBAssembler()
+        val bareSps = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0x00, 0x1F)
+        val barePps = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x68, 0xCE.toByte(), 0x3C, 0x80.toByte())
+        assertNull(splitAssembler.onEncodedBuffer(bareSps, LiteMirroringProtocol.FLAG_CODEC_CONFIG))
+        assertNull(splitAssembler.onEncodedBuffer(barePps, LiteMirroringProtocol.FLAG_CODEC_CONFIG))
+        assertTrue(splitAssembler.hasCodecConfig())
+        val mergedIdr = splitAssembler.onEncodedBuffer(bareIdr, LiteMirroringProtocol.FLAG_KEY_FRAME)
+        assertNotNull(mergedIdr)
+        assertArrayEquals(spsPps + bareIdr, mergedIdr!!.bytes)
     }
 
     @Test

@@ -80,6 +80,7 @@ class CameraBridgeController internal constructor(
         context: Context,
         shell: ShellExecutor,
         capabilitiesProvider: (() -> DeviceCapabilities)? = null,
+        onPreviewStatus: ((String) -> Unit)? = null,
     ) : this(
         context = context.applicationContext,
         shell = shell,
@@ -115,7 +116,11 @@ class CameraBridgeController internal constructor(
         sleepMs = { ms -> Thread.sleep(ms) },
         nowMs = { System.currentTimeMillis() },
         logger = { msg -> Log.i(PackageNames.LOG_TAG, "CameraBridgeController: $msg") },
-        previewStreamer = ProcessCameraPreviewStreamer(context.applicationContext, shell),
+        previewStreamer = ProcessCameraPreviewStreamer(
+            context = context.applicationContext,
+            shell = shell,
+            onStatusEvent = onPreviewStatus,
+        ),
         isScreenInteractive = { isDeviceInteractive(context.applicationContext) },
         isKeyguardLocked = { isDeviceKeyguardLocked(context.applicationContext) },
         resolveDisplaySize = { queryActiveDisplaySize(context.applicationContext) },
@@ -180,9 +185,10 @@ class CameraBridgeController internal constructor(
         when (normalizedCmd) {
             MediaBridgeContract.CMD_REQUEST_CAMERA_START -> {
                 val snap = state
+                val adapter = cameraAdapterProvider()
                 ensureScreenAwakeForCamera()
                 launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
-                previewStreamer.startOrReconnect(watchBtMac)
+                previewStreamer.startOrReconnect(watchBtMac, adapter.portraitCropCenterY)
                 broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
                 // Cancel the watch's 30s mirroring timeout and hide the connecting spinner
                 // before pushing CurrentStates (ServiceConnection delays ON_PRESENTATION_INITIALIZED by 200ms).
@@ -198,7 +204,10 @@ class CameraBridgeController internal constructor(
 
             MediaBridgeContract.CMD_NOTIFY_APP_RESUMED -> {
                 ensureScreenAwakeForCamera()
-                previewStreamer.startOrReconnect(watchBtMac)
+                previewStreamer.startOrReconnect(
+                    watchBtMac,
+                    cameraAdapterProvider().portraitCropCenterY,
+                )
             }
 
             MediaBridgeContract.CMD_NOTIFY_APP_PAUSED -> {

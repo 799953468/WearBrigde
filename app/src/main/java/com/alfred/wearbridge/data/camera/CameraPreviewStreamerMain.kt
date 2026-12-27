@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -82,9 +83,17 @@ object CameraPreviewStreamerMain {
     private const val FRAME_INTERVAL_MS = 1000L / MediaBridgeContract.PREVIEW_STREAM_FPS
     private const val DISPLAY_CHECK_EVERY_TICKS = 20
     private const val BT_CONNECT_RETRY_DELAY_MS = 350L
+    private const val BT_MEDIA_CONNECT_ATTEMPTS = 3
+    private const val BT_MEDIA_CONNECT_RETRY_MS = 150L
+    private const val IDR_REQUEST_MIN_INTERVAL_MS = 200L
     private const val MAX_QUEUED_MEDIA_PACKETS = 4
     private const val IDLE_UNCONNECTED_TIMEOUT_MS = 35_000L
     private const val POST_EOS_RECONNECT_GRACE_MS = 12_000L
+
+    private data class ShellContextBundle(
+        val context: Context,
+        val attributionSource: AttributionSource,
+    )
 
     private data class DisplaySnapshot(
         val displayId: Int,
@@ -97,6 +106,8 @@ object CameraPreviewStreamerMain {
     fun main(args: Array<String>) {
         var ownerUid = -1
         var initialMac: String? = null
+        var portraitCropCenterY =
+            LiteMirroringProtocol.ViewfinderCropPolicy.DEFAULT_PORTRAIT_CENTER_FROM_TOP
         for (arg in args) {
             when {
                 arg.startsWith("--owner-uid=") -> {
@@ -106,6 +117,12 @@ object CameraPreviewStreamerMain {
                     val candidate = arg.removePrefix("--mac=").trim()
                     if (CameraProtocolCodec.isValidBluetoothMac(candidate)) {
                         initialMac = candidate
+                    }
+                }
+                arg.startsWith("--crop-center-y=") -> {
+                    val parsed = arg.removePrefix("--crop-center-y=").trim().toFloatOrNull()
+                    if (parsed != null && parsed.isFinite() && parsed in 0.05f..0.95f) {
+                        portraitCropCenterY = parsed
                     }
                 }
             }
@@ -119,16 +136,29 @@ object CameraPreviewStreamerMain {
             return
         }
 
-        logI("starting preview daemon (uid=${Process.myUid()}, pid=${Process.myPid()}, ownerUid=$ownerUid, mac=${initialMac ?: "auto"})")
+        logI(
+            "starting preview daemon (uid=${Process.myUid()}, pid=${Process.myPid()}, " +
+                "ownerUid=$ownerUid, mac=${initialMac ?: "auto"}, cropY=$portraitCropCenterY)",
+        )
         val runtime = StreamerRuntime(
             serverSocket = serverSocket,
             ownerUid = ownerUid,
             initialMacHint = initialMac,
+            portraitCropCenterY = portraitCropCenterY,
         )
+        runCatching {
+            Runtime.getRuntime().addShutdownHook(
+                Thread({
+                    runtime.requestShutdown("received SIGTERM")
+                }, "WearBridge-PreviewShutdown"),
+            )
+        }
         try {
             runtime.run()
         } catch (t: Throwable) {
-            logE("fatal daemon error: ${t.message ?: t.javaClass.simpleName}", t)
+            val detail = "${t.javaClass.simpleName}: ${t.message}"
+            logE("fatal daemon error: $detail", t)
+            reportStatus("实时预览异常终止：$detail")
         } finally {
             runtime.closeAll()
             logI("preview daemon exiting")
@@ -149,6 +179,7 @@ object CameraPreviewStreamerMain {
                 val cmd = if (macHint != null) "RECONNECT $macHint\n" else "RECONNECT\n"
                 client.outputStream.write(cmd.toByteArray(StandardCharsets.UTF_8))
                 client.outputStream.flush()
+                client.inputStream.bufferedReader(StandardCharsets.UTF_8).readLine()
             }
             logI("signaled existing preview daemon to reconnect")
         } catch (t: Throwable) {
@@ -161,12 +192,14 @@ object CameraPreviewStreamerMain {
         private val serverSocket: LocalServerSocket,
         private val ownerUid: Int,
         initialMacHint: String?,
+        private val portraitCropCenterY: Float,
     ) {
         private val running = AtomicBoolean(true)
         private val btConnected = AtomicBoolean(false)
         private val streamPaused = AtomicBoolean(false)
         private val macHintRef = AtomicReference<String?>(initialMacHint)
         private val lastActivityElapsedMs = AtomicLong(SystemClock.elapsedRealtime())
+        private val lastIdrRequestElapsedMs = AtomicLong(0L)
         private val connectWaitLock = Object()
 
         private val annexBAssembler = LiteMirroringProtocol.H264AnnexBAssembler()
@@ -190,7 +223,8 @@ object CameraPreviewStreamerMain {
         fun run() {
             startControlSocketAcceptThread()
 
-            val ctx = bootstrapShellContext()
+            val bundle = bootstrapShellContext()
+            val ctx = bundle.context
             shellContext = ctx
             val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
                 ?: throw IllegalStateException("DisplayManager unavailable")
@@ -206,6 +240,7 @@ object CameraPreviewStreamerMain {
                 displayManager = dm,
                 encoderSurface = inputSurface,
                 initialDisplay = initialDisplay,
+                portraitCropCenterY = portraitCropCenterY,
                 shouldRenderFrame = { warmFramesRendered ->
                     // Render initial warm-up frames so SPS/PPS are cached immediately, then render
                     // whenever a Watch BT session is active and not paused.
@@ -216,7 +251,7 @@ object CameraPreviewStreamerMain {
             glPipeline = pipeline
 
             startEncoderDrainThread(codec)
-            runBluetoothConnectLoop(ctx)
+            runBluetoothConnectLoop(ctx, bundle.attributionSource)
         }
 
         private fun startControlSocketAcceptThread() {
@@ -260,7 +295,8 @@ object CameraPreviewStreamerMain {
                                     }
                                     lastActivityElapsedMs.set(SystemClock.elapsedRealtime())
                                     streamPaused.set(false)
-                                    requestImmediateIdr()
+                                    requestImmediateIdr(force = true)
+                                    glPipeline?.nudgeImmediateRender()
                                     wakeConnectWaiters()
                                     writeReplyQuietly(sock, "OK\n")
                                     logI("handled RECONNECT (btConnected=${btConnected.get()}, mac=${macHintRef.get() ?: "auto"})")
@@ -348,22 +384,30 @@ object CameraPreviewStreamerMain {
         }
 
         @SuppressLint("MissingPermission")
-        private fun runBluetoothConnectLoop(context: Context) {
-            val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            @Suppress("DEPRECATION")
-            val adapter = btManager?.adapter ?: BluetoothAdapter.getDefaultAdapter()
+        private fun runBluetoothConnectLoop(
+            context: Context,
+            shellAttribution: AttributionSource,
+        ) {
+            val adapter = resolveBluetoothAdapter(context, shellAttribution)
             if (adapter == null) {
                 logE("BluetoothAdapter unavailable; exiting")
+                reportStatus("实时预览失败：无法获取蓝牙适配器")
                 return
             }
 
             var idleTimeoutMs = IDLE_UNCONNECTED_TIMEOUT_MS
             var candidateCursor = 0
+            var lastConnectErrSummary: String? = null
+            var connectFailureCount = 0
+            var loggedNoBonded = false
 
             while (running.get()) {
                 val idleElapsed = SystemClock.elapsedRealtime() - lastActivityElapsedMs.get()
                 if (idleElapsed > idleTimeoutMs) {
                     logI("idle timeout (${idleElapsed}ms > ${idleTimeoutMs}ms) without active BT session; shutting down")
+                    if (lastConnectErrSummary != null) {
+                        reportStatus("实时预览蓝牙连接超时：$lastConnectErrSummary")
+                    }
                     requestShutdown("idle timeout")
                     break
                 }
@@ -375,29 +419,51 @@ object CameraPreviewStreamerMain {
 
                 val candidates = resolveCandidateWatchDevices(adapter, macHintRef.get())
                 if (candidates.isEmpty()) {
-                    logW("no bonded watch Bluetooth device found; waiting...")
+                    if (!loggedNoBonded) {
+                        loggedNoBonded = true
+                        logW("no bonded watch Bluetooth device found; waiting...")
+                        reportStatus("实时预览等待手表蓝牙设备（未发现已配对的手表）")
+                    }
                     waitOnConnectLock(1_000L)
                     continue
                 }
+                loggedNoBonded = false
 
                 val target = candidates[candidateCursor % candidates.size]
                 candidateCursor++
 
-                val session = tryConnectWatchRfcomm(adapter, target)
+                val attempt = tryConnectWatchRfcomm(adapter, target)
+                val session = attempt.session
                 if (session == null) {
+                    connectFailureCount++
+                    val errSummary = attempt.errorSummary ?: "unknown"
+                    if (errSummary != lastConnectErrSummary || connectFailureCount == 1 || connectFailureCount % 15 == 0) {
+                        logW(
+                            "RFCOMM connect to ${safeDeviceLabel(target)} failed " +
+                                "(attempt=$connectFailureCount): $errSummary",
+                        )
+                        if (connectFailureCount == 1 && errSummary.contains("SecurityException")) {
+                            reportStatus("实时预览蓝牙权限被拒绝：$errSummary")
+                        }
+                        lastConnectErrSummary = errSummary
+                    }
                     waitOnConnectLock(BT_CONNECT_RETRY_DELAY_MS)
                     continue
                 }
 
+                lastConnectErrSummary = null
+                connectFailureCount = 0
                 candidateCursor = 0
                 activeSessionRef.set(session)
                 btConnected.set(true)
                 streamPaused.set(false)
                 lastActivityElapsedMs.set(SystemClock.elapsedRealtime())
-                logI("connected LiteMirroring RFCOMM session to ${safeDeviceLabel(target)}")
+                val targetLabel = safeDeviceLabel(target)
+                logI("connected LiteMirroring RFCOMM session to $targetLabel")
+                reportStatus("实时预览已连接手表：$targetLabel")
 
                 // Force an immediate IDR keyframe (plus a follow-up sync frame) so seq=0 arrives promptly.
-                requestImmediateIdr()
+                requestImmediateIdr(force = true)
                 glPipeline?.nudgeImmediateRender()
 
                 val endedByWatchEos = try {
@@ -422,14 +488,19 @@ object CameraPreviewStreamerMain {
             }
         }
 
+        private inner class RfcommConnectAttempt(
+            val session: BtStreamingSession?,
+            val errorSummary: String? = null,
+        )
+
         @SuppressLint("MissingPermission")
         private fun tryConnectWatchRfcomm(
             adapter: BluetoothAdapter,
             device: BluetoothDevice,
-        ): BtStreamingSession? {
-            var mediaSocket: BluetoothSocket? = null
+        ): RfcommConnectAttempt {
             var controlSocket: BluetoothSocket? = null
-            return try {
+            var mediaSocket: BluetoothSocket? = null
+            try {
                 try {
                     if (adapter.isDiscovering) {
                         adapter.cancelDiscovery()
@@ -437,23 +508,58 @@ object CameraPreviewStreamerMain {
                 } catch (_: Throwable) {
                 }
 
-                val mediaUuid = UUID.fromString(MediaBridgeContract.BT_SPP_MEDIA_UUID)
                 val controlUuid = UUID.fromString(MediaBridgeContract.BT_SPP_CONTROL_UUID)
+                val mediaUuid = UUID.fromString(MediaBridgeContract.BT_SPP_MEDIA_UUID)
 
-                mediaSocket = device.createInsecureRfcommSocketToServiceRecord(mediaUuid)
-                mediaSocket.connect()
-
+                // Connect ControlServer FIRST: on Galaxy Watch (`g/h.java`), MediaServer starts
+                // before ControlServer, and closing ControlServer does NOT tear down SinkHandler
+                // whereas closing MediaReceiver permanently shuts down the watch session.
                 controlSocket = device.createInsecureRfcommSocketToServiceRecord(controlUuid)
                 controlSocket.connect()
 
-                BtStreamingSession(
-                    mediaSocket = mediaSocket,
-                    controlSocket = controlSocket,
+                var mediaErr: Throwable? = null
+                for (attempt in 1..BT_MEDIA_CONNECT_ATTEMPTS) {
+                    var candidate: BluetoothSocket? = null
+                    try {
+                        candidate = device.createInsecureRfcommSocketToServiceRecord(mediaUuid)
+                        candidate.connect()
+                        mediaSocket = candidate
+                        mediaErr = null
+                        break
+                    } catch (t: Throwable) {
+                        mediaErr = t
+                        closeQuietly(candidate)
+                        mediaSocket = null
+                        if (attempt < BT_MEDIA_CONNECT_ATTEMPTS && running.get()) {
+                            try {
+                                Thread.sleep(BT_MEDIA_CONNECT_RETRY_MS)
+                            } catch (_: InterruptedException) {
+                                break
+                            }
+                        }
+                    }
+                }
+                val connectedMedia = mediaSocket
+                if (connectedMedia == null) {
+                    closeQuietly(controlSocket)
+                    val summary = mediaErr?.let { "media ${it.javaClass.simpleName}: ${it.message}" }
+                        ?: "media socket connect failed"
+                    return RfcommConnectAttempt(session = null, errorSummary = summary)
+                }
+
+                return RfcommConnectAttempt(
+                    session = BtStreamingSession(
+                        mediaSocket = connectedMedia,
+                        controlSocket = controlSocket,
+                    ),
                 )
-            } catch (_: Throwable) {
-                closeQuietly(controlSocket)
+            } catch (t: Throwable) {
                 closeQuietly(mediaSocket)
-                null
+                closeQuietly(controlSocket)
+                return RfcommConnectAttempt(
+                    session = null,
+                    errorSummary = "control ${t.javaClass.simpleName}: ${t.message}",
+                )
             }
         }
 
@@ -469,6 +575,8 @@ object CameraPreviewStreamerMain {
             private var seqCounter = 0
             private var firstFramePtsUs = 0L
             private var needKeyFrameNext = true
+            private var loggedFirstPacketSent = false
+            private var loggedFirstWatchReport = false
 
             fun enqueueEncodedUnit(
                 unit: LiteMirroringProtocol.H264AnnexBAssembler.AssembledAccessUnit,
@@ -536,6 +644,11 @@ object CameraPreviewStreamerMain {
                         try {
                             out.write(packet)
                             out.flush()
+                            if (!loggedFirstPacketSent) {
+                                loggedFirstPacketSent = true
+                                logI("first VIDD H.264 IDR packet written to watch (${packet.size}B)")
+                                reportStatus("实时预览画面已开始推送（首帧 ${packet.size}B）")
+                            }
                         } catch (t: Throwable) {
                             if (sessionOpen.get()) {
                                 logW("media RFCOMM write closed: ${t.message}")
@@ -549,13 +662,25 @@ object CameraPreviewStreamerMain {
                     start()
                 }
 
-                // Nudge a second IDR 250ms after connect in case the first GL swap occurred right after connect.
+                // Nudge a second IDR 250ms after connect and verify VirtualDisplay frames after 3s.
                 Thread({
                     try {
                         Thread.sleep(250L)
                         if (running.get() && sessionOpen.get()) {
-                            requestImmediateIdr()
+                            requestImmediateIdr(force = true)
                             glPipeline?.nudgeImmediateRender()
+                        }
+                        Thread.sleep(2_750L)
+                        if (running.get() && sessionOpen.get() && !loggedFirstPacketSent) {
+                            val hasFrames = glPipeline?.hasReceivedDisplayFrame() == true
+                            val hasCfg = annexBAssembler.hasCodecConfig()
+                            logW(
+                                "no H.264 frame sent 3s after BT connect " +
+                                    "(vdFrame=$hasFrames, codecConfig=$hasCfg, paused=${streamPaused.get()})",
+                            )
+                            if (!hasFrames) {
+                                reportStatus("实时预览告警：连接成功但未捕获到手机屏幕画面（VirtualDisplay 无帧）")
+                            }
                         }
                     } catch (_: InterruptedException) {
                     }
@@ -588,7 +713,7 @@ object CameraPreviewStreamerMain {
                                         mediaQueue.clear()
                                         needKeyFrameNext = true
                                     }
-                                    requestImmediateIdr()
+                                    requestImmediateIdr(force = true)
                                     glPipeline?.nudgeImmediateRender()
                                 }
                                 LiteMirroringProtocol.CMD_PAUSE -> {
@@ -601,7 +726,7 @@ object CameraPreviewStreamerMain {
                                         mediaQueue.clear()
                                         needKeyFrameNext = true
                                     }
-                                    requestImmediateIdr()
+                                    requestImmediateIdr(force = true)
                                     glPipeline?.nudgeImmediateRender()
                                     logI("watch requested RESU")
                                 }
@@ -611,9 +736,13 @@ object CameraPreviewStreamerMain {
                                     close()
                                     break
                                 }
-                                LiteMirroringProtocol.CMD_RECEIVER_REPORT,
-                                LiteMirroringProtocol.CMD_TOUCH_EVENT,
-                                -> Unit
+                                LiteMirroringProtocol.CMD_RECEIVER_REPORT -> {
+                                    if (!loggedFirstWatchReport) {
+                                        loggedFirstWatchReport = true
+                                        logI("received watch RRP_ receiver report (${pkt.data.size}B)")
+                                    }
+                                }
+                                LiteMirroringProtocol.CMD_TOUCH_EVENT -> Unit
                             }
                         }
                     }
@@ -661,8 +790,19 @@ object CameraPreviewStreamerMain {
             }
         }
 
-        private fun requestImmediateIdr() {
+        private fun requestImmediateIdr(force: Boolean = false) {
             val codec = encoder ?: return
+            val now = SystemClock.elapsedRealtime()
+            if (force) {
+                lastIdrRequestElapsedMs.set(now)
+            } else {
+                val prev = lastIdrRequestElapsedMs.get()
+                if (now - prev < IDR_REQUEST_MIN_INTERVAL_MS ||
+                    !lastIdrRequestElapsedMs.compareAndSet(prev, now)
+                ) {
+                    return
+                }
+            }
             try {
                 val params = Bundle().apply {
                     putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
@@ -678,7 +818,7 @@ object CameraPreviewStreamerMain {
             val fps = MediaBridgeContract.PREVIEW_STREAM_FPS
             val bitrate = MediaBridgeContract.PREVIEW_STREAM_BITRATE
 
-            fun buildFormat(richOptions: Boolean): MediaFormat =
+            fun buildFormat(tier: Int): MediaFormat =
                 MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                     setInteger(
                         MediaFormat.KEY_COLOR_FORMAT,
@@ -687,42 +827,49 @@ object CameraPreviewStreamerMain {
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-                    if (richOptions) {
+                    if (tier <= 2) {
                         setInteger(
                             MediaFormat.KEY_PROFILE,
                             MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
                         )
-                        setInteger(
-                            MediaFormat.KEY_LEVEL,
-                            MediaCodecInfo.CodecProfileLevel.AVCLevel31,
-                        )
+                        setInteger("prepend-sps-pps-to-idr-frames", 1)
+                    }
+                    if (tier == 1) {
                         setInteger(
                             MediaFormat.KEY_BITRATE_MODE,
                             MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
                         )
                         setInteger(MediaFormat.KEY_PRIORITY, 0)
                         setFloat("max-fps-to-encoder", fps.toFloat())
-                        setInteger("prepend-sps-pps-to-idr-frames", 1)
                     }
                 }
 
-            var codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            val surface = try {
-                codec.configure(buildFormat(richOptions = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                codec.createInputSurface()
-            } catch (firstErr: Throwable) {
-                logW("rich AVC encoder config rejected (${firstErr.message}); retrying baseline config")
+            var lastErr: Throwable? = null
+            for (tier in 1..3) {
+                var codec: MediaCodec? = null
                 try {
-                    codec.release()
-                } catch (_: Throwable) {
+                    codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    codec.configure(
+                        buildFormat(tier),
+                        null,
+                        null,
+                        MediaCodec.CONFIGURE_FLAG_ENCODE,
+                    )
+                    val surface = codec.createInputSurface()
+                    encoderInputSurface = surface
+                    codec.start()
+                    logI("AVC encoder started (name=${codec.name}, tier=$tier, ${width}x${height}@${fps}fps)")
+                    return codec
+                } catch (err: Throwable) {
+                    lastErr = err
+                    logW("AVC encoder tier=$tier rejected (${err.message}); trying next tier")
+                    try {
+                        codec?.release()
+                    } catch (_: Throwable) {
+                    }
                 }
-                codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                codec.configure(buildFormat(richOptions = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                codec.createInputSurface()
             }
-            encoderInputSurface = surface
-            codec.start()
-            return codec
+            throw IllegalStateException("Failed to configure AVC encoder", lastErr)
         }
 
         private fun waitOnConnectLock(timeoutMs: Long) {
@@ -785,6 +932,7 @@ object CameraPreviewStreamerMain {
         private val displayManager: DisplayManager,
         private val encoderSurface: Surface,
         initialDisplay: DisplaySnapshot,
+        private val portraitCropCenterY: Float,
         private val shouldRenderFrame: (warmFramesRendered: Int) -> Boolean,
     ) {
         private val glThread = HandlerThread("WearBridge-PreviewGL", Process.THREAD_PRIORITY_DISPLAY)
@@ -823,9 +971,12 @@ object CameraPreviewStreamerMain {
             displayWidth = initialDisplay.width,
             displayHeight = initialDisplay.height,
         )
+        @Volatile
         private var hasValidTextureImage = false
         private var warmFramesRendered = 0
         private var tickCounter = 0
+
+        fun hasReceivedDisplayFrame(): Boolean = hasValidTextureImage
 
         private val renderTick = object : Runnable {
             override fun run() {
@@ -999,7 +1150,10 @@ object CameraPreviewStreamerMain {
                 surfaceTexture?.let { st ->
                     st.updateTexImage()
                     st.getTransformMatrix(stMatrix)
-                    hasValidTextureImage = true
+                    if (!hasValidTextureImage) {
+                        hasValidTextureImage = true
+                        logI("first VirtualDisplay frame captured (${currentVdSize.width}x${currentVdSize.height})")
+                    }
                 }
             }
 
@@ -1056,6 +1210,7 @@ object CameraPreviewStreamerMain {
             val uv = LiteMirroringProtocol.ViewfinderCropPolicy.computeSquareCropUv(
                 displayWidth = displayWidth,
                 displayHeight = displayHeight,
+                portraitCenterFromTop = portraitCropCenterY,
             )
             val coords = floatArrayOf(
                 uv.uMin, uv.vMin,
@@ -1187,30 +1342,147 @@ object CameraPreviewStreamerMain {
     """
 
     @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
-    private fun bootstrapShellContext(): Context {
+    private fun bootstrapShellContext(): ShellContextBundle {
         if (Looper.getMainLooper() == null) {
             Looper.prepareMainLooper()
         }
         val atClass = Class.forName("android.app.ActivityThread")
         val activityThread = atClass.getMethod("systemMain").invoke(null)
+            ?: throw IllegalStateException("ActivityThread.systemMain() returned null")
+
+        // Populate ActivityThread.mBoundApplication with com.android.shell BEFORE creating
+        // system/package contexts so ActivityThread.currentPackageName() and
+        // AttributionSource.myAttributionSource() resolve to "com.android.shell" instead of null.
+        injectShellBoundApplication(activityThread)
+
         val systemContext = atClass.getMethod("getSystemContext").invoke(activityThread) as Context
-        val baseShellCtx = try {
-            systemContext.createPackageContext(
-                SHELL_PACKAGE,
-                Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY,
-            )
-        } catch (_: Throwable) {
-            systemContext
-        }
-        val shellAttribution = AttributionSource.Builder(Process.myUid())
+        val rawAttribution = AttributionSource.Builder(Process.myUid())
             .setPid(Process.myPid())
             .setPackageName(SHELL_PACKAGE)
             .build()
-        return object : ContextWrapper(baseShellCtx) {
+        val shellAttribution = registerAttributionSourceIfSupported(systemContext, rawAttribution)
+
+        // Patch ContextImpl fields BEFORE createPackageContext so ContextImpl's copy constructor
+        // inherits mOpPackageName="com.android.shell" instead of "android"/null.
+        patchContextImplIdentity(systemContext, shellAttribution)
+
+        val baseShellCtx = try {
+            systemContext.createPackageContext(
+                SHELL_PACKAGE,
+                Context.CONTEXT_IGNORE_SECURITY,
+            )
+        } catch (t: Throwable) {
+            logW("createPackageContext($SHELL_PACKAGE) failed (${t.javaClass.simpleName}: ${t.message}); using patched systemContext")
+            systemContext
+        }
+        patchContextImplIdentity(baseShellCtx, shellAttribution)
+
+        val wrapped = object : ContextWrapper(baseShellCtx) {
             override fun getPackageName(): String = SHELL_PACKAGE
             override fun getOpPackageName(): String = SHELL_PACKAGE
             override fun getAttributionSource(): AttributionSource = shellAttribution
         }
+        logI(
+            "shell context ready (pkg=${baseShellCtx.packageName}, " +
+                "opPkg=${baseShellCtx.opPackageName}, attr=${baseShellCtx.attributionSource})",
+        )
+        return ShellContextBundle(context = wrapped, attributionSource = shellAttribution)
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun injectShellBoundApplication(activityThread: Any) {
+        try {
+            val bindDataClass = Class.forName("android.app.ActivityThread\$AppBindData")
+            val bindDataCtor = bindDataClass.getDeclaredConstructor().apply { isAccessible = true }
+            val bindData = bindDataCtor.newInstance()
+            val appInfo = ApplicationInfo().apply {
+                packageName = SHELL_PACKAGE
+                uid = Process.myUid()
+            }
+            setFieldIfPresent(bindData, "appInfo", appInfo)
+            setFieldIfPresent(bindData, "processName", SHELL_PACKAGE)
+            setFieldIfPresent(activityThread, "mBoundApplication", bindData)
+        } catch (t: Throwable) {
+            logW("injectShellBoundApplication skipped: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun registerAttributionSourceIfSupported(
+        context: Context,
+        attribution: AttributionSource,
+    ): AttributionSource = try {
+        val permMgr = context.getSystemService("permission")
+        if (permMgr != null) {
+            val reg = permMgr.javaClass.getMethod(
+                "registerAttributionSource",
+                AttributionSource::class.java,
+            )
+            (reg.invoke(permMgr, attribution) as? AttributionSource) ?: attribution
+        } else {
+            attribution
+        }
+    } catch (_: Throwable) {
+        attribution
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun patchContextImplIdentity(context: Context, attribution: AttributionSource) {
+        setFieldIfPresent(context, "mBasePackageName", SHELL_PACKAGE)
+        setFieldIfPresent(context, "mOpPackageName", SHELL_PACKAGE)
+        setFieldIfPresent(context, "mAttributionSource", attribution)
+    }
+
+    private fun setFieldIfPresent(target: Any, fieldName: String, value: Any?) {
+        var cls: Class<*>? = target.javaClass
+        while (cls != null && cls != Any::class.java) {
+            try {
+                val field = cls.getDeclaredField(fieldName)
+                field.isAccessible = true
+                field.set(target, value)
+                return
+            } catch (_: NoSuchFieldException) {
+                cls = cls.superclass
+            } catch (t: Throwable) {
+                logW("failed setting ${target.javaClass.simpleName}.$fieldName: ${t.message}")
+                return
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission", "PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun resolveBluetoothAdapter(
+        context: Context,
+        shellAttribution: AttributionSource,
+    ): BluetoothAdapter? {
+        val adapter = try {
+            val createAdapter = BluetoothAdapter::class.java.getMethod(
+                "createAdapter",
+                AttributionSource::class.java,
+            )
+            createAdapter.invoke(null, shellAttribution) as? BluetoothAdapter
+        } catch (t: Throwable) {
+            logW("BluetoothAdapter.createAdapter reflection fallback: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        } ?: try {
+            (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        } catch (t: Throwable) {
+            logW("BluetoothManager.adapter failed: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        } ?: BluetoothAdapter.getDefaultAdapter()
+
+        if (adapter != null) {
+            val attrDesc = try {
+                val field = BluetoothAdapter::class.java.getDeclaredField("mAttributionSource")
+                field.isAccessible = true
+                field.get(adapter)?.toString() ?: "null"
+            } catch (_: Throwable) {
+                "unknown"
+            }
+            logI("BluetoothAdapter ready (enabled=${adapter.isEnabled}, attr=$attrDesc)")
+        }
+        return adapter
     }
 
     private fun resolveActiveDisplay(
@@ -1263,45 +1535,96 @@ object CameraPreviewStreamerMain {
         densityDpi: Int,
         displayIdToMirror: Int,
     ): VirtualDisplay {
-        // Never include VIRTUAL_DISPLAY_FLAG_SECURE: uid 2000 holds CAPTURE_VIDEO_OUTPUT, not CAPTURE_SECURE_VIDEO_OUTPUT.
-        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+        val errors = ArrayList<String>(4)
 
-        val builder = VirtualDisplayConfig.Builder(
-            VIRTUAL_DISPLAY_NAME,
-            vdWidth,
-            vdHeight,
-            densityDpi,
+        // Strategy 1 (Android 14+/15/16/17 AOSP/scrcpy mirroring API):
+        // Uses VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR without PUBLIC, avoiding public display restrictions.
+        try {
+            val staticCreate = DisplayManager::class.java.getMethod(
+                "createVirtualDisplay",
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Surface::class.java,
+            )
+            val vd = staticCreate.invoke(
+                null,
+                VIRTUAL_DISPLAY_NAME,
+                vdWidth,
+                vdHeight,
+                displayIdToMirror,
+                surface,
+            ) as? VirtualDisplay
+            if (vd != null) {
+                logI("created VirtualDisplay via static DisplayManager.createVirtualDisplay(5-arg)")
+                return vd
+            }
+            errors.add("static-5arg returned null")
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            errors.add("static-5arg: ${cause.javaClass.simpleName}: ${cause.message}")
+        }
+
+        // Strategy 2 & 3: VirtualDisplayConfig.Builder — try AUTO_MIRROR alone first (safer on
+        // Android 15/16/17), then PUBLIC | AUTO_MIRROR (never SECURE).
+        val flagCandidates = listOf(
+            "auto_mirror" to DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            "public+auto_mirror" to (
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                ),
         )
-            .setFlags(flags)
-            .setSurface(surface)
-            .setRequestedRefreshRate(MediaBridgeContract.PREVIEW_STREAM_FPS.toFloat())
-
-        if (displayIdToMirror != Display.DEFAULT_DISPLAY) {
+        for ((label, flags) in flagCandidates) {
             try {
-                builder.javaClass
-                    .getMethod("setDisplayIdToMirror", Int::class.javaPrimitiveType)
-                    .invoke(builder, displayIdToMirror)
-            } catch (_: Throwable) {
+                val builder = VirtualDisplayConfig.Builder(
+                    VIRTUAL_DISPLAY_NAME,
+                    vdWidth,
+                    vdHeight,
+                    densityDpi,
+                )
+                    .setFlags(flags)
+                    .setSurface(surface)
+                    .setRequestedRefreshRate(MediaBridgeContract.PREVIEW_STREAM_FPS.toFloat())
+                try {
+                    builder.javaClass
+                        .getMethod("setDisplayIdToMirror", Int::class.javaPrimitiveType)
+                        .invoke(builder, displayIdToMirror)
+                } catch (_: Throwable) {
+                }
+                val vd = displayManager.createVirtualDisplay(builder.build())
+                if (vd != null) {
+                    logI("created VirtualDisplay via VirtualDisplayConfig ($label)")
+                    return vd
+                }
+                errors.add("config($label) returned null")
+            } catch (t: Throwable) {
+                errors.add("config($label): ${t.javaClass.simpleName}: ${t.message}")
             }
         }
-        val config = builder.build()
 
-        try {
-            displayManager.createVirtualDisplay(config)?.let { return it }
-        } catch (t: Throwable) {
-            logW("DisplayManager.createVirtualDisplay(config) failed (${t.message}); trying fallback")
+        // Strategy 4: Legacy DisplayManager.createVirtualDisplay overload.
+        for ((label, flags) in flagCandidates) {
+            try {
+                val vd = displayManager.createVirtualDisplay(
+                    VIRTUAL_DISPLAY_NAME,
+                    vdWidth,
+                    vdHeight,
+                    densityDpi,
+                    surface,
+                    flags,
+                )
+                if (vd != null) {
+                    logI("created VirtualDisplay via legacy createVirtualDisplay ($label)")
+                    return vd
+                }
+                errors.add("legacy($label) returned null")
+            } catch (t: Throwable) {
+                errors.add("legacy($label): ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
 
-        val fallback = displayManager.createVirtualDisplay(
-            VIRTUAL_DISPLAY_NAME,
-            vdWidth,
-            vdHeight,
-            densityDpi,
-            surface,
-            flags,
-        )
-        return fallback ?: throw IllegalStateException("createVirtualDisplay returned null")
+        throw IllegalStateException("createVirtualDisplay failed: ${errors.joinToString("; ")}")
     }
 
     @SuppressLint("MissingPermission")
@@ -1312,7 +1635,8 @@ object CameraPreviewStreamerMain {
         val normalizedHint = macHint?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
         val bonded = try {
             adapter.bondedDevices?.toList().orEmpty()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            logW("adapter.bondedDevices failed: ${t.javaClass.simpleName}: ${t.message}")
             emptyList()
         }
         if (bonded.isEmpty()) {
@@ -1418,6 +1742,14 @@ object CameraPreviewStreamerMain {
     private fun closeQuietly(closeable: Closeable?) {
         try {
             closeable?.close()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun reportStatus(msg: String) {
+        try {
+            println("${ProcessCameraPreviewStreamer.STATUS_LINE_PREFIX}$msg")
+            System.out.flush()
         } catch (_: Throwable) {
         }
     }

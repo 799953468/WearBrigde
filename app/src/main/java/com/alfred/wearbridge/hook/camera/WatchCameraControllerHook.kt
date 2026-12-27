@@ -289,6 +289,10 @@ internal object WatchCameraControllerHook {
                     ?: return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
                 val value = (chain.args.getOrNull(1) as? String).orEmpty()
 
+                if (msgId == "notify-camera-controller-mirroring-type") {
+                    HookLog.i("camera controller: watch mirroring type=$value")
+                }
+
                 if (CameraProtocolCodec.isUnsafeWfdCommand(msgId)) {
                     HookLog.i("camera controller: swallowed unsupported WFD command $msgId")
                     return@hookExecutable CircuitBreakerEngine.BeforeResult.ShortCircuit(null)
@@ -495,6 +499,10 @@ internal object WatchCameraControllerHook {
 
                 val msgId = chain.args.getOrNull(0) as? String ?: return@intercept chain.proceed()
                 val value = (chain.args.getOrNull(1) as? String).orEmpty()
+
+                if (msgId == "notify-camera-controller-mirroring-type") {
+                    HookLog.i("camera controller: watch mirroring type=$value")
+                }
 
                 // Swallow Samsung SemWifiDisplay commands so non-Samsung ROMs never crash.
                 if (CameraProtocolCodec.isUnsafeWfdCommand(msgId)) {
@@ -768,14 +776,23 @@ internal object WatchCameraControllerHook {
     }
 
     private fun resolveWatchBluetoothMac(cl: ClassLoader): String? = runOrNull {
-        val senderCls = Reflect.loadClassOrNull(ENABLE_SENDER_CLASS, cl) ?: return@runOrNull null
-        val sender = Reflect.getStaticFieldByType(
-            senderCls,
-            setOf(ENABLE_SENDER_CLASS),
-            "INSTANCE",
-        ) ?: return@runOrNull null
-        val addr = (Reflect.callMethod(sender, "getDeviceAddress") as? String)?.trim()
-        addr?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
+        val senderCls = Reflect.loadClassOrNull(ENABLE_SENDER_CLASS, cl)
+        val fromSender = senderCls?.let { cls ->
+            val sender = Reflect.getStaticFieldByType(
+                cls,
+                setOf(ENABLE_SENDER_CLASS),
+                "INSTANCE",
+            ) ?: return@let null
+            (Reflect.callMethod(sender, "getDeviceAddress") as? String)?.trim()
+                ?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
+        }
+        if (fromSender != null) return@runOrNull fromSender
+
+        val sc = serviceConnectionRef.get() ?: return@runOrNull null
+        val fromSc = (runOrNull { Reflect.callMethod(sc, "getGearMacAddress") as? String }
+            ?: runOrNull { Reflect.callMethod(sc, "getMacAddressOfPeer") as? String })
+            ?.trim()
+        fromSc?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
     }
 
     private fun applySupportApiOneUiVersion(cl: ClassLoader) {

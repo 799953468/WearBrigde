@@ -180,7 +180,9 @@ class CameraProtocolCodecTest {
         assertTrue(statesJson.contains("\"previewWidth\":640"))
         assertTrue(statesJson.contains("\"previewHeight\":640"))
         assertTrue(statesJson.contains("\"callStatus\":\"call_state_off\""))
-        assertTrue(CameraProtocolCodec.buildSpecialStatesZoomJson().contains("\"supportTouchFocus\":true"))
+        val specialStatesJson = CameraProtocolCodec.buildSpecialStatesZoomJson()
+        assertTrue(specialStatesJson.contains("\"supportTouchFocus\":true"))
+        assertTrue(specialStatesJson.contains("\"oneUiVersion\":70000"))
 
         val touchCoords = CameraProtocolCodec.parseTouchFocusCoordinates("""{"touchX":320.5,"touchY":180.25}""")
         assertNotNull(touchCoords)

@@ -9,6 +9,7 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -17,6 +18,11 @@ import java.util.concurrent.atomic.AtomicReference
  */
 interface CameraPreviewStreamer {
     fun startOrReconnect(watchBtMac: String? = null)
+
+    fun startOrReconnect(watchBtMac: String?, portraitCropCenterY: Float?) {
+        startOrReconnect(watchBtMac)
+    }
+
     fun stop()
 }
 
@@ -34,6 +40,7 @@ object NoOpCameraPreviewStreamer : CameraPreviewStreamer {
 class ProcessCameraPreviewStreamer(
     context: Context,
     private val shell: ShellExecutor,
+    private val onStatusEvent: ((String) -> Unit)? = null,
 ) : CameraPreviewStreamer {
 
     private val appContext: Context = context.applicationContext
@@ -41,6 +48,10 @@ class ProcessCameraPreviewStreamer(
     private val activeProcessRef = AtomicReference<Process?>(null)
 
     override fun startOrReconnect(watchBtMac: String?) {
+        startOrReconnect(watchBtMac = watchBtMac, portraitCropCenterY = null)
+    }
+
+    override fun startOrReconnect(watchBtMac: String?, portraitCropCenterY: Float?) {
         val cleanMac = watchBtMac?.trim()?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
         val reconnectCmd = if (cleanMac != null) "RECONNECT $cleanMac" else "RECONNECT"
 
@@ -52,13 +63,20 @@ class ProcessCameraPreviewStreamer(
             if (sendControlCommand(reconnectCmd)) {
                 return
             }
-            spawnDaemonProcess(cleanMac)
+            spawnDaemonProcess(cleanMac, portraitCropCenterY)
         }
     }
 
     override fun stop() {
         val stoppedViaSocket = sendControlCommand("STOP")
         val proc = activeProcessRef.getAndSet(null)
+        if (!stoppedViaSocket) {
+            // Send graceful SIGTERM so the daemon's shutdown hook sends EOS_ and releases resources.
+            shell.exec(
+                "pkill -TERM -f ${MediaBridgeContract.PREVIEW_PROCESS_NICE_NAME} >/dev/null 2>&1 || true",
+                timeoutSec = 3L,
+            )
+        }
         if (proc != null && proc.isAlive) {
             try {
                 if (!stoppedViaSocket) {
@@ -66,13 +84,6 @@ class ProcessCameraPreviewStreamer(
                 }
             } catch (_: Throwable) {
             }
-        }
-        if (!stoppedViaSocket) {
-            // Best-effort cleanup if an orphaned daemon exists before its LocalServerSocket bound.
-            shell.exec(
-                "pkill -f ${MediaBridgeContract.PREVIEW_PROCESS_NICE_NAME} >/dev/null 2>&1 || true",
-                timeoutSec = 3L,
-            )
         }
     }
 
@@ -97,33 +108,30 @@ class ProcessCameraPreviewStreamer(
         false
     }
 
-    private fun spawnDaemonProcess(cleanMac: String?) {
+    private fun spawnDaemonProcess(cleanMac: String?, portraitCropCenterY: Float?) {
         val apkPath = appContext.applicationInfo.sourceDir
         if (apkPath.isNullOrBlank() || !isSafePosixPath(apkPath)) {
+            val msg = "实时预览启动失败：APK 路径校验未通过 ($apkPath)"
             Log.e(PackageNames.LOG_TAG, "CameraPreviewStreamer: invalid sourceDir '$apkPath'")
+            onStatusEvent?.invoke(msg)
             return
         }
         val ownerUid = appContext.applicationInfo.uid
-        val entryClass = CameraPreviewStreamerMain::class.java.name
-        val niceName = MediaBridgeContract.PREVIEW_PROCESS_NICE_NAME
-        val macArg = if (cleanMac != null) " --mac=$cleanMac" else ""
-        val appProcessCmd =
-            "CLASSPATH='$apkPath' /system/bin/app_process /system/bin " +
-                "--nice-name=$niceName $entryClass --owner-uid=$ownerUid$macArg"
-
-        // Probe toybox/KernelSU `-g/-G` group flag support first with `true`, then `exec` the
-        // chosen `su` invocation directly so terminating `app_process` never triggers a fallback respawn.
-        val suScript =
-            "if su -g 2000 -G 2000 -G 3001 -G 3002 -G 3003 -G 1004 -G 1007 2000 -c true >/dev/null 2>&1; then " +
-                "exec su -g 2000 -G 2000 -G 3001 -G 3002 -G 3003 -G 1004 -G 1007 2000 -c \"$appProcessCmd\"; " +
-                "else exec su 2000 -c \"$appProcessCmd\"; fi"
+        val suScript = buildSpawnShellScript(
+            apkPath = apkPath,
+            ownerUid = ownerUid,
+            niceName = MediaBridgeContract.PREVIEW_PROCESS_NICE_NAME,
+            entryClass = CameraPreviewStreamerMain::class.java.name,
+            cleanMac = cleanMac,
+            portraitCropCenterY = portraitCropCenterY,
+        )
 
         try {
             val process = ProcessBuilder("su", "-M")
                 .redirectErrorStream(true)
                 .start()
             process.outputStream.bufferedWriter(StandardCharsets.UTF_8).use { writer ->
-                writer.write("exec sh -c '${escapeSingleQuotes(suScript)}'")
+                writer.write(suScript)
                 writer.newLine()
             }
             activeProcessRef.getAndSet(process)?.let { old ->
@@ -132,13 +140,29 @@ class ProcessCameraPreviewStreamer(
                 }
             }
             Thread({
+                var lastNonEmptyLine: String? = null
                 try {
                     process.inputStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
                         for (line in lines) {
-                            if (line.isNotBlank()) {
-                                Log.i(PackageNames.LOG_TAG, "CamPreviewProc: $line")
+                            val trimmed = line.trim()
+                            if (trimmed.isEmpty()) continue
+                            lastNonEmptyLine = trimmed
+                            if (trimmed.startsWith(STATUS_LINE_PREFIX)) {
+                                val status = trimmed.removePrefix(STATUS_LINE_PREFIX).trim()
+                                Log.i(PackageNames.LOG_TAG, "CamPreviewStatus: $status")
+                                if (status.isNotEmpty()) {
+                                    onStatusEvent?.invoke(status)
+                                }
+                            } else {
+                                Log.i(PackageNames.LOG_TAG, "CamPreviewProc: $trimmed")
                             }
                         }
+                    }
+                    val exitCode = runCatching { process.waitFor() }.getOrNull()
+                    if (exitCode != null && exitCode != 0) {
+                        val detail = lastNonEmptyLine?.take(120) ?: "exit=$exitCode"
+                        Log.w(PackageNames.LOG_TAG, "CamPreviewProc exited with code=$exitCode ($detail)")
+                        onStatusEvent?.invoke("实时预览守护进程异常退出 ($detail)")
                     }
                 } catch (_: Throwable) {
                 }
@@ -146,17 +170,71 @@ class ProcessCameraPreviewStreamer(
                 isDaemon = true
                 start()
             }
-            Log.i(PackageNames.LOG_TAG, "CameraPreviewStreamer: spawned uid 2000 preview daemon")
+            Log.i(
+                PackageNames.LOG_TAG,
+                "CameraPreviewStreamer: spawned uid 2000 preview daemon (mac=${cleanMac ?: "auto"})",
+            )
         } catch (t: Throwable) {
+            val detail = t.message ?: t.javaClass.simpleName
             Log.e(PackageNames.LOG_TAG, "CameraPreviewStreamer: failed to spawn preview daemon", t)
+            onStatusEvent?.invoke("实时预览进程启动失败：$detail")
         }
     }
 
-    private fun isSafePosixPath(path: String): Boolean =
-        path.all { ch ->
-            ch.isLetterOrDigit() || ch in charArrayOf('/', '.', '_', '-', '=', ':')
+    internal companion object {
+        internal const val STATUS_LINE_PREFIX = "@@STATUS@@ "
+
+        /**
+         * Validates an absolute Android APK path such as
+         * `/data/app/~~random==/cn.com.nameidi.wearbridge-random==/base.apk` while rejecting
+         * shell metacharacters, whitespace, quotes, and parent directory traversal.
+         */
+        internal fun isSafePosixPath(path: String): Boolean {
+            if (!path.startsWith("/") || path.contains("..")) return false
+            return path.all { ch ->
+                ch.isLetterOrDigit() || ch in charArrayOf('/', '.', '_', '-', '=', ':', '~', '+', '@')
+            }
         }
 
-    private fun escapeSingleQuotes(raw: String): String =
-        raw.replace("'", "'\"'\"'")
+        internal fun buildSpawnShellScript(
+            apkPath: String,
+            ownerUid: Int,
+            niceName: String,
+            entryClass: String,
+            cleanMac: String?,
+            portraitCropCenterY: Float?,
+        ): String {
+            val macArg = if (cleanMac != null) " --mac=$cleanMac" else ""
+            val cropArg = portraitCropCenterY
+                ?.takeIf { it.isFinite() && it in 0.05f..0.95f }
+                ?.let { String.format(Locale.US, " --crop-center-y=%.4f", it) }
+                .orEmpty()
+            val appArgs =
+                "/system/bin --nice-name=$niceName $entryClass --owner-uid=$ownerUid$macArg$cropArg"
+
+            // Strictly no single quotes inside innerCmd so it embeds verbatim in `su ... -c '...'`.
+            val innerCmd =
+                "CLASSPATH=\"$apkPath\"; export CLASSPATH; " +
+                    "if command -v runcon >/dev/null 2>&1 && " +
+                    "runcon u:r:shell:s0 /system/bin/sh -c \"test -r $apkPath\" >/dev/null 2>&1; then " +
+                    "exec runcon u:r:shell:s0 /system/bin/app_process $appArgs; " +
+                    "else exec /system/bin/app_process $appArgs; fi"
+
+            val suGroups = "-g 2000 -G 2000 -G 3001 -G 3002 -G 3003 -G 1004 -G 1007"
+            return buildString {
+                append("pm grant com.android.shell android.permission.BLUETOOTH_CONNECT >/dev/null 2>&1 || true\n")
+                append("pm grant com.android.shell android.permission.BLUETOOTH_SCAN >/dev/null 2>&1 || true\n")
+                append("appops set com.android.shell BLUETOOTH_CONNECT allow >/dev/null 2>&1 || true\n")
+                append("if [ \"$(su $suGroups 2000 -c 'id -u' 2>/dev/null)\" = \"2000\" ]; then\n")
+                append("  exec su $suGroups 2000 -c '$innerCmd'\n")
+                append("elif [ \"$(su $suGroups -c 'id -u' 2000 2>/dev/null)\" = \"2000\" ]; then\n")
+                append("  exec su $suGroups -c '$innerCmd' 2000\n")
+                append("elif [ \"$(su 2000 -c 'id -u' 2>/dev/null)\" = \"2000\" ]; then\n")
+                append("  exec su 2000 -c '$innerCmd'\n")
+                append("else\n")
+                append("  exec su -c '$innerCmd' 2000\n")
+                append("fi")
+            }
+        }
+    }
 }
