@@ -119,6 +119,7 @@ object MediaBridgeContract {
     // ---- Voice Recorder paths ----
     const val DEFAULT_MI_SOUND_RECORDER_DIR = "/sdcard/MIUI/sound_recorder"
     const val DEFAULT_COLOROS_SOUND_RECORDER_DIR = "/sdcard/Music/Recordings/Standard Recordings"
+    const val DEFAULT_COLOROS_WATCH_RECORDER_DIR = "/sdcard/Music/Recordings/Watch Recordings"
     const val DEFAULT_GENERIC_SOUND_RECORDER_DIR = "/sdcard/Recordings/WearBridge"
     const val XIAOMI_CAMERA_PACKAGE = "com.android.camera"
     const val XIAOMI_CAMERA_ACTIVITY = "com.android.camera/.Camera"

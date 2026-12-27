@@ -263,6 +263,10 @@ data class AppUiState(
     val showAutostartEntry: Boolean
         get() = RomPowerAdapter.forProfile(deviceCapabilities.profile).hasAutostartPage
 
+    /** Show dedicated vendor associate-startup shortcut only on ROMs that provide one. */
+    val showAssociateStartEntry: Boolean
+        get() = RomPowerAdapter.forProfile(deviceCapabilities.profile).hasAssociateStartPage
+
     val visibleCompatIssueCount: Int
         get() = adaptationState?.issueCount
             ?: (hookCompat.totalAutoDisabledUnits + hookCompat.totalRuntimeFailedUnits)

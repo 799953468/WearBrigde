@@ -132,5 +132,28 @@ class VoiceRecorderPathPolicyTest {
                 "chmod 0664 '/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a'",
             cmd,
         )
+
+        assertEquals(
+            null,
+            VoiceRecorderPathPolicy.validateCustomTargetDir(
+                MediaBridgeContract.DEFAULT_COLOROS_WATCH_RECORDER_DIR,
+            ),
+        )
+        val colorOsWatchResult = VoiceRecorderPathPolicy.validate(
+            sourcePath = "/sdcard/Recordings/Sounds/Watch/Memo 01.m4a",
+            fileName = "Memo 01.m4a",
+            targetDir = MediaBridgeContract.DEFAULT_COLOROS_WATCH_RECORDER_DIR,
+        )
+        assertTrue(colorOsWatchResult is VoiceRecorderPathPolicy.ValidationResult.Valid)
+        val watchCmd = VoiceRecorderPathPolicy.buildRootCopyCommand(
+            colorOsWatchResult as VoiceRecorderPathPolicy.ValidationResult.Valid,
+        )
+        assertEquals(
+            "mkdir -p '/sdcard/Music/Recordings/Watch Recordings' && " +
+                "cp -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
+                "'/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a' && " +
+                "chmod 0664 '/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a'",
+            watchCmd,
+        )
     }
 }

@@ -57,6 +57,7 @@ import com.alfred.wearbridge.data.update.WatchPluginUpdateCheckResult
 import com.alfred.wearbridge.data.update.WatchPluginUpdateRepository
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 import com.alfred.wearbridge.data.wifi.WifiSyncStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -137,6 +138,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedAdaptationAppId = MutableStateFlow<String?>(null)
     private var adaptationEvalJob: Job? = null
     private var keepAliveRefreshJob: Job? = null
+    private var settingsLaunchJob: Job? = null
     private var watchApkTimeoutJob: Job? = null
     private var watchPluginCheckJob: Job? = null
     private var watchPluginInstallJob: Job? = null
@@ -396,12 +398,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemGateway.requestIgnoreBatteryOptimizations(ctx)
             }
 
-            is AppUiAction.OpenBatteryConfig -> emitIntent("无法打开应用省电设置") { ctx ->
+            is AppUiAction.OpenBatteryConfig -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootBatteryConfigRoute(action.packageName, action.label),
+                fallbackMessage = "无法打开应用省电设置",
+                rootLauncher = { systemGateway.openBatteryConfigViaRoot(action.packageName, action.label) },
+            ) { ctx ->
                 systemGateway.openBatteryConfig(ctx, action.packageName, action.label)
             }
 
-            AppUiAction.OpenAutostart -> emitIntent("无法打开后台与自启动设置") { ctx ->
+            AppUiAction.OpenAutostart -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootAutostartRoute(),
+                fallbackMessage = "无法打开后台与自启动设置",
+                rootLauncher = { systemGateway.openAutostartViaRoot() },
+            ) { ctx ->
                 systemGateway.openAutostart(ctx)
+            }
+
+            AppUiAction.OpenAssociateStart -> launchSettingsPreferRoot(
+                hasRootRoute = systemGateway.hasRootAssociateStartRoute(),
+                fallbackMessage = "无法打开关联启动设置",
+                rootLauncher = { systemGateway.openAssociateStartViaRoot() },
+            ) { ctx ->
+                systemGateway.openAssociateStart(ctx)
             }
 
             AppUiAction.OpenWearable -> emitIntent("未安装 Galaxy Wearable") { ctx ->
@@ -2045,6 +2063,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun emitIntent(fallbackMessage: String, launcher: (Context) -> Boolean) {
         _effects.tryEmit(AppUiEffect.LaunchIntent(action = launcher, fallbackMessage = fallbackMessage))
+    }
+
+    private fun launchSettingsPreferRoot(
+        hasRootRoute: Boolean,
+        fallbackMessage: String,
+        rootLauncher: () -> Boolean,
+        intentLauncher: (Context) -> Boolean,
+    ) {
+        val rootGranted = _environment.value.report[CheckItem.ROOT] == true
+        if (rootGranted && hasRootRoute) {
+            if (settingsLaunchJob?.isActive == true) return
+            settingsLaunchJob = viewModelScope.launch(Dispatchers.IO) {
+                val opened = try {
+                    rootLauncher()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!opened && isActive) {
+                    emitIntent(fallbackMessage, intentLauncher)
+                }
+            }
+        } else {
+            emitIntent(fallbackMessage, intentLauncher)
+        }
     }
 
     private fun WifiSyncStatus.toUiState(isSyncing: Boolean): WifiSyncUiState = WifiSyncUiState(

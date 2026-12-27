@@ -185,6 +185,7 @@ private fun VoiceRecorderExportDirDialog(
 
             isColorOsRom -> {
                 add("标准录音" to MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR)
+                add("手表录音" to MediaBridgeContract.DEFAULT_COLOROS_WATCH_RECORDER_DIR)
                 add("会议录音" to "/sdcard/Music/Recordings/Meeting Recordings")
                 add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
             }
