@@ -19,6 +19,12 @@ object VoiceRecorderPathPolicy {
         "/storage/emulated/0/Recordings/",
     )
 
+    /** Allowed user-configurable archive roots on shared external storage. */
+    val ALLOWED_CUSTOM_TARGET_ROOTS: List<String> = listOf(
+        "/sdcard/",
+        "/storage/emulated/0/",
+    )
+
     /** Audio extensions supported by Galaxy Watch Voice Recorder and Xiaomi Sound Recorder. */
     val ALLOWED_AUDIO_EXTENSIONS: Set<String> = setOf(
         "m4a",
@@ -124,6 +130,37 @@ object VoiceRecorderPathPolicy {
             destinationPath = destinationPath,
             mimeType = mimeType,
         )
+    }
+
+    /**
+     * Normalizes a user-configured export directory path by trimming whitespace, collapsing
+     * redundant slashes, and removing trailing slashes.
+     */
+    fun normalizeCustomTargetDir(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return normalizeAbsolutePath(trimmed).trimEnd('/').ifEmpty { "/" }
+    }
+
+    /**
+     * Validates a user-configured archive directory. Blank input means "use ROM default preset"
+     * and is always valid; non-blank paths must be absolute subdirectories under shared external
+     * storage (`/sdcard/...` or `/storage/emulated/0/...`) with no traversal or control chars.
+     */
+    fun validateCustomTargetDir(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.length > MAX_PATH_LENGTH) return "目录路径过长"
+        if (containsUnsafeControlChar(trimmed)) return "目录包含非法控制字符"
+        if (trimmed.contains('\\')) return "目录不能包含反斜杠"
+        if (!trimmed.startsWith("/")) return "必须使用绝对路径（如 /sdcard/...）"
+        if (hasTraversalSegment(trimmed)) return "目录不能包含 . 或 .."
+        val normalized = normalizeCustomTargetDir(trimmed)
+        val normalizedRoots = ALLOWED_CUSTOM_TARGET_ROOTS.map { normalizeRootPrefix(it) }
+        if (normalizedRoots.none { normalized.startsWith(it) && normalized.length > it.length }) {
+            return "必须位于外部存储子目录下（/sdcard/... 或 /storage/emulated/0/...）"
+        }
+        return null
     }
 
     /** Validates a pure basename (no path separators, no traversal, non-hidden, audio extension). */

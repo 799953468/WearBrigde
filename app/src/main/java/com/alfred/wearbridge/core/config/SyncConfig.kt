@@ -101,8 +101,10 @@ data class SyncConfig(
     val calendarEnhanceEnabled: Boolean = true,
     /** Unlock Wi-Fi Direct high-speed transfer for Watch Voice Recorder and suppress VoiceNote update prompt. */
     val voiceRecorderEnhanceEnabled: Boolean = true,
-    /** Automatically import received Watch recordings into Xiaomi Sound Recorder directory. */
+    /** Automatically import received Watch recordings into the configured recorder archive directory. */
     val voiceRecorderMiImport: Boolean = true,
+    /** Optional custom archive directory under `/sdcard/...` (blank = ROM default preset). */
+    val voiceRecorderExportDir: String = "",
     /** Opt-in Watch Camera Controller Tier A bridge for Xiaomi Camera. */
     val cameraControllerEnabled: Boolean = false,
 ) {
@@ -174,6 +176,7 @@ data class SyncConfig(
         .putBoolean(KEY_CALENDAR_ENHANCE_ENABLED, calendarEnhanceEnabled)
         .putBoolean(KEY_VOICE_RECORDER_ENHANCE_ENABLED, voiceRecorderEnhanceEnabled)
         .putBoolean(KEY_VOICE_RECORDER_MI_IMPORT, voiceRecorderMiImport)
+        .putString(KEY_VOICE_RECORDER_EXPORT_DIR, voiceRecorderExportDir.trim())
         .putBoolean(KEY_CAMERA_CONTROLLER_ENABLED, cameraControllerEnabled)
 
     companion object {
@@ -218,6 +221,7 @@ data class SyncConfig(
         const val KEY_CALENDAR_ENHANCE_ENABLED = "calendar_enhance_enabled"
         const val KEY_VOICE_RECORDER_ENHANCE_ENABLED = "voice_recorder_enhance_enabled"
         const val KEY_VOICE_RECORDER_MI_IMPORT = "voice_recorder_mi_import"
+        const val KEY_VOICE_RECORDER_EXPORT_DIR = "voice_recorder_export_dir"
         const val KEY_CAMERA_CONTROLLER_ENABLED = "camera_controller_enabled"
 
         const val KEY_SUPPRESS_UNTIL = "suppress_until"
@@ -261,7 +265,9 @@ data class SyncConfig(
             val timerReady = capabilities.isAvailable(CapabilityId.CLOCK_TIMER_BRIDGE)
             val worldClockReady = capabilities.isAvailable(CapabilityId.CLOCK_WORLDCLOCK_BRIDGE)
             val deviceCenterReady = capabilities.isAvailable(CapabilityId.HYPEROS_DEVICE_CENTER)
-            val miRecorderReady = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI)
+            val romRecorderReady = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ||
+                capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
+                DeviceCapabilities.PROVIDER_COLOROS_RECORDER
             val btBatteryReady = capabilities.isAvailable(CapabilityId.BT_BATTERY_BROADCAST)
             return DEFAULT.copy(
                 miHealthSync = miHealthReady,
@@ -270,7 +276,7 @@ data class SyncConfig(
                 timerSyncEnabled = timerReady,
                 worldClockSyncEnabled = worldClockReady,
                 watchDeviceCenterBridge = deviceCenterReady,
-                voiceRecorderMiImport = miRecorderReady,
+                voiceRecorderMiImport = romRecorderReady,
                 watchBluetoothBatteryBroadcast = btBatteryReady,
             )
         }
@@ -377,6 +383,10 @@ data class SyncConfig(
                 KEY_VOICE_RECORDER_MI_IMPORT,
                 DEFAULT.voiceRecorderMiImport,
             ),
+            voiceRecorderExportDir = prefs.getString(
+                KEY_VOICE_RECORDER_EXPORT_DIR,
+                DEFAULT.voiceRecorderExportDir,
+            )?.trim().orEmpty(),
             cameraControllerEnabled = prefs.getBoolean(
                 KEY_CAMERA_CONTROLLER_ENABLED,
                 DEFAULT.cameraControllerEnabled,

@@ -151,8 +151,9 @@ internal object HookCapabilities {
     }
 
     /**
-     * Gates Xiaomi Sound Recorder import dispatch on both the `voiceRecorderMiImport` switch and
-     * Xiaomi ROM membership (with backward-compatible fallback when `cap_rom_family` is absent).
+     * Gates watch voice recorder archive dispatch on the user switch plus the published
+     * `cap_recorder_export_ready` snapshot (falling back to Xiaomi ROM / legacy behavior when the
+     * capability key has not been published yet).
      */
     fun shouldTriggerVoiceRecorderMiImport(): Boolean =
         shouldTriggerVoiceRecorderMiImport(HookRuntime.remotePreferencesOrNull(SyncConfig.PREFS_NAME))
@@ -166,7 +167,11 @@ internal object HookCapabilities {
         } else {
             MediaBridgeContract.DEFAULT_VOICE_RECORDER_MI_IMPORT
         }
-        return switchEnabled && isXiaomiRomOrLegacyUnknown(prefs)
+        if (!switchEnabled) return false
+        if (prefs != null && prefs.contains(EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY)) {
+            return prefs.getBoolean(EffectiveConfig.KEY_CAP_RECORDER_EXPORT_READY, false)
+        }
+        return isXiaomiRomOrLegacyUnknown(prefs)
     }
 
     internal fun resetCachesForTest() {

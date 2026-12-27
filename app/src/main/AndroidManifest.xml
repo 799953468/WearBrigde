@@ -24,6 +24,7 @@
         <package android:name="com.android.deskclock" />
         <package android:name="com.android.camera" />
         <package android:name="com.android.soundrecorder" />
+        <package android:name="com.coloros.soundrecorder" />
         <package android:name="com.android.calendar" />
         <package android:name="com.android.bluetooth" />
         <package android:name="com.google.android.bluetooth" />

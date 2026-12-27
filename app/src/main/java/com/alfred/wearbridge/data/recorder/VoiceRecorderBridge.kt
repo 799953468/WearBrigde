@@ -65,22 +65,29 @@ class VoiceRecorderBridge internal constructor(
         },
         logger = { msg -> Log.i(PackageNames.LOG_TAG, "VoiceRecorderBridge: $msg") },
         canExportToMiRecorder = {
-            capabilitiesProvider?.invoke()?.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ?: false
+            capabilitiesProvider?.invoke()?.let { caps ->
+                caps.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ||
+                    caps.isAvailable(CapabilityId.RECORDER_EXPORT_GENERIC)
+            } ?: false
         },
     )
 
     /**
-     * Asynchronously archives a received watch recording when [importToMi] is enabled and the
-     * current host ROM supports MIUI/HyperOS recorder export. Non-Xiaomi devices never create
-     * `/sdcard/MIUI/sound_recorder`.
+     * Asynchronously archives a received watch recording into [targetDirOverride] (or default
+     * [targetDir]) when [importToMi] is enabled and recorder export capability is active.
      */
-    fun handleReceivedRecording(sourcePath: String, fileName: String, importToMi: Boolean) {
+    fun handleReceivedRecording(
+        sourcePath: String,
+        fileName: String,
+        importToMi: Boolean,
+        targetDirOverride: String? = null,
+    ) {
         if (!importToMi || !canExportToMiRecorder()) {
             logger("recorder archive skipped (disabled or unsupported on current ROM): $fileName")
             return
         }
         executor.execute {
-            val result = importRecordingSync(sourcePath, fileName)
+            val result = importRecordingSync(sourcePath, fileName, targetDirOverride)
             if (result.imported) {
                 logger(
                     "archived ${result.destinationPath} " +
@@ -96,11 +103,13 @@ class VoiceRecorderBridge internal constructor(
     internal fun importRecordingSync(
         sourcePath: String,
         fileName: String,
+        targetDirOverride: String? = null,
     ): RecordingImportResult {
+        val effectiveTargetDir = targetDirOverride?.trim()?.takeIf { it.isNotEmpty() } ?: targetDir
         val validation = VoiceRecorderPathPolicy.validate(
             sourcePath = sourcePath,
             fileName = fileName,
-            targetDir = targetDir,
+            targetDir = effectiveTargetDir,
             allowedSourceRoots = allowedSourceRoots,
         )
         val valid = when (validation) {
@@ -129,6 +138,20 @@ class VoiceRecorderBridge internal constructor(
                 return RecordingImportResult(
                     imported = false,
                     skippedReason = "canonical source path escapes allowed recordings root",
+                )
+            }
+            val sameCanonicalFile = try {
+                destFile.exists() && sourceFile.canonicalPath == destFile.canonicalPath
+            } catch (_: Throwable) {
+                false
+            }
+            if (sameCanonicalFile) {
+                mediaScanner(valid.destinationPath, valid.mimeType)
+                return RecordingImportResult(
+                    imported = true,
+                    destinationPath = valid.destinationPath,
+                    usedRootFallback = false,
+                    skippedReason = "source already in target directory",
                 )
             }
             if (destFile.exists() && destFile.isFile &&

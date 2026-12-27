@@ -34,6 +34,7 @@ sealed interface AppUiAction {
     data object RequestBatteryWhitelistApp : AppUiAction
     data class OpenBatteryConfig(val packageName: String, val label: String) : AppUiAction
     data object OpenAutostart : AppUiAction
+    data object OpenAssociateStart : AppUiAction
     data object OpenWearable : AppUiAction
     data class OpenStore(val packageName: String) : AppUiAction
     data class OpenAppInfo(val packageName: String) : AppUiAction
@@ -59,6 +60,7 @@ sealed interface AppUiAction {
     data class ToggleCalendarEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderEnhance(val enabled: Boolean) : AppUiAction
     data class ToggleVoiceRecorderMiImport(val enabled: Boolean) : AppUiAction
+    data class SetVoiceRecorderExportDir(val dir: String) : AppUiAction
     data class ToggleCameraController(val enabled: Boolean) : AppUiAction
 
     // Watch APK install push actions

@@ -232,6 +232,7 @@ object TargetPackageLabels {
         PackageNames.GMS -> "Google Play 服务"
         PackageNames.CAMERA -> "系统相机"
         PackageNames.SOUND_RECORDER -> "录音机"
+        PackageNames.COLOROS_SOUND_RECORDER -> "ColorOS 录音机"
         PackageNames.CALENDAR -> "系统日历"
         PackageNames.MILINK_SERVICE -> "互联互通服务 (MiLink)"
         PackageNames.VOICENOTE -> "三星语音录制"

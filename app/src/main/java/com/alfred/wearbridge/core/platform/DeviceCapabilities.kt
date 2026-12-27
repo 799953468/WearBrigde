@@ -79,6 +79,7 @@ data class DeviceCapabilities(
         const val PROVIDER_XIAOMI_CAMERA = "xiaomi_camera"
         const val PROVIDER_DEFAULT_CAMERA = "default_system_camera"
         const val PROVIDER_XIAOMI_RECORDER = "xiaomi_sound_recorder"
+        const val PROVIDER_COLOROS_RECORDER = "coloros_sound_recorder"
         const val PROVIDER_GENERIC_RECORDER = "generic_recordings"
         const val PROVIDER_AOSP_BLUETOOTH = "aosp_bluetooth"
         const val PROVIDER_HYPEROS_FOCUS = "hyperos_focus"

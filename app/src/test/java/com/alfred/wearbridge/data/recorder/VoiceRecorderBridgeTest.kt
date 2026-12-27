@@ -151,6 +151,54 @@ class VoiceRecorderBridgeTest {
         assertTrue(scanned.isEmpty())
     }
 
+    @Test
+    fun archivesIntoCustomOrColorOsTargetDirOverrideAndSkipsCopyWhenAlreadyInPlace() {
+        val watchRoot = tempFolder.newFolder("RecordingsOverride")
+        val watchSubDir = File(watchRoot, "Sounds/Watch").apply { mkdirs() }
+        val colorOsDir = File(tempFolder.root, "Music/Recordings/Standard Recordings")
+        val sourceFile = File(watchSubDir, "WatchNote.m4a").apply {
+            writeBytes("coloros-audio".toByteArray())
+        }
+
+        val shellCalls = mutableListOf<String>()
+        val scanned = mutableListOf<Pair<String, String>>()
+        val bridge = VoiceRecorderBridge(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCalls.addAll(cmds)
+                ShellResult(0, "")
+            },
+            targetDir = "/sdcard/MIUI/sound_recorder",
+            allowedSourceRoots = listOf(watchRoot.absolutePath),
+            executor = directExecutor,
+            mediaScanner = { path, mime -> scanned.add(path to mime) },
+            logger = {},
+        )
+
+        bridge.handleReceivedRecording(
+            sourcePath = sourceFile.absolutePath,
+            fileName = sourceFile.name,
+            importToMi = true,
+            targetDirOverride = colorOsDir.absolutePath,
+        )
+        val expectedDest = File(colorOsDir, "WatchNote.m4a")
+        assertTrue(expectedDest.isFile)
+        assertEquals("coloros-audio", expectedDest.readText())
+        assertTrue(shellCalls.isEmpty())
+        assertEquals(listOf(expectedDest.absolutePath to "audio/mp4"), scanned)
+
+        // When source and destination resolve to the exact same file, trigger media scan without copying.
+        scanned.clear()
+        val sameDirResult = bridge.importRecordingSync(
+            sourcePath = sourceFile.absolutePath,
+            fileName = sourceFile.name,
+            targetDirOverride = watchSubDir.absolutePath,
+        )
+        assertTrue(sameDirResult.imported)
+        assertFalse(sameDirResult.usedRootFallback)
+        assertEquals(listOf(sourceFile.absolutePath to "audio/mp4"), scanned)
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {
