@@ -104,6 +104,22 @@ class WatchApkRepository(
             return DEFAULT_TIMEOUT_MESSAGE
         }
         val unresponsive = dispatch.pendingPlugins.map(::shortPluginName)
+        val orderedFailures = dispatch.targetPlugins.mapNotNull { pkg ->
+            dispatch.failedPlugins[pkg]?.let { pkg to it }
+        } + dispatch.failedPlugins.entries
+            .filter { it.key !in dispatch.targetPlugins }
+            .map { it.key to it.value }
+        val specificFailure = orderedFailures.firstOrNull { (_, msg) ->
+            !msg.startsWith(NOT_CONNECTED_PREFIX)
+        }
+        if (specificFailure != null) {
+            val suffix = if (unresponsive.isNotEmpty()) {
+                "（另未收到 ${unresponsive.joinToString("、")} 响应）"
+            } else {
+                ""
+            }
+            return "${shortPluginName(specificFailure.first)}：${specificFailure.second}$suffix"
+        }
         val failedSummary = dispatch.failedPlugins.entries.joinToString("；") { (pkg, msg) ->
             "${shortPluginName(pkg)}：${summarizeFailureReason(msg)}"
         }

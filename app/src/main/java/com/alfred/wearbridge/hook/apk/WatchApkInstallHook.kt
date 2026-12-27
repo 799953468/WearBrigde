@@ -26,7 +26,9 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.lang.reflect.Modifier
+import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -53,6 +55,12 @@ internal object WatchApkInstallHook {
         "com.samsung.android.companionservice.watchface.resource.WatchFaceResourceMessenger"
     private const val CHANNEL_SENDER_CLASS =
         "com.samsung.android.companionservice.watchface.transaction.WatchFaceChannelSender"
+    private const val BT_TRANSFER_REQUEST_SENDER_CLASS =
+        "com.samsung.android.companionservice.watchface.message.sender.customize.BtTransferRequestSender"
+    private const val ON_SENT_LISTENER_CLASS =
+        "com.samsung.android.companionservice.watchface.transaction.WatchFaceMessageSender\$OnSentListener"
+    private const val ON_CHANNEL_STATUS_LISTENER_CLASS =
+        "com.samsung.android.companionservice.watchface.filetransfer.channel.OnChannelStatusListener"
     private const val TRANSPORTING_CACHE_CLASS =
         "com.samsung.android.companionservice.watchface.resource.data.WatchFaceTransportingCache"
     private const val WATCHFACE_SHARED_UTIL_CLASS =
@@ -67,6 +75,7 @@ internal object WatchApkInstallHook {
         val packageName: String,
         val startedAtMs: Long,
         val finalReported: AtomicBoolean = AtomicBoolean(false),
+        val legacyChannelSender: AtomicReference<Any?> = AtomicReference(null),
     )
 
     private val hooksInstalled = AtomicBoolean(false)
@@ -307,6 +316,20 @@ internal object WatchApkInstallHook {
             return
         }
 
+        // Pre-warm Android 11+ AppsFilter visibility via explicit broadcast back to BridgeReceiver
+        // and immediately claim the push so sibling plugins cannot trigger false timeouts.
+        reportResult(
+            context = app,
+            stage = WatchApkPushStage.SENDING,
+            success = null,
+            transport = WatchApkTransport.UNKNOWN,
+            appName = appName,
+            packageName = packageName,
+            fileName = fileName,
+            detail = "手表插件已接收「$label」，正在准备安装包…",
+            pushId = push.pushId,
+        )
+
         // Stage the APK into the plugin's own filesDir once upfront using a 128 KB buffer so both
         // Wi-Fi Direct (via WatchWifiDirectTurboHook's zero-copy fast path) and instant/fallback
         // Bluetooth transfers share the exact sanitized file without repeated ContentProvider IPC.
@@ -356,26 +379,175 @@ internal object WatchApkInstallHook {
             return
         }
 
-        // Direct Bluetooth Channel path (user chose Bluetooth-only, phone Wi-Fi is off, or plugin lacks Wi-Fi permission).
+        val hasBtSendApi = hasMethod(
+            messenger.javaClass,
+            "sendApplicationPackageViaBT",
+            String::class.java,
+            String::class.java,
+        )
+
+        // Direct Bluetooth Channel path (user chose Bluetooth-only, phone Wi-Fi is off, or plugin lacks Wi-Fi API/permission).
         val reasonSuffix = when {
             !preferWifiDirect -> "（蓝牙通道）"
-            !hasWifiPerm -> "（插件未授 Wi-Fi 权限，已自动改走蓝牙通道）"
             !hasWifiSendApi -> "（当前插件不支持 Wi-Fi 推送接口，已改走蓝牙通道）"
+            !hasWifiPerm -> "（插件未授 Wi-Fi 权限，已自动改走蓝牙通道）"
             else -> "（手机 Wi-Fi 未开启，已自动改走蓝牙通道）"
         }
         HookLog.i("watch apk push starting via Bluetooth channel ($fileName, ${stagedFile.length()} bytes) $reasonSuffix")
+        if (hasBtSendApi) {
+            reportBluetoothSending(app, push, label, reasonSuffix)
+            Reflect.callMethod(messenger, "sendApplicationPackageViaBT", VAL_APPLICATION_PACKAGE, fileName)
+        } else {
+            val started = sendViaLegacyWatchFaceChannel(
+                app = app,
+                cl = cl,
+                push = push,
+                deviceId = deviceId,
+                stagedFile = stagedFile,
+                fileName = fileName,
+                label = label,
+                reasonSuffix = reasonSuffix,
+            )
+            if (!started) {
+                reportFinal(
+                    context = app,
+                    push = push,
+                    success = false,
+                    transport = WatchApkTransport.BLUETOOTH,
+                    detail = "当前手表插件不支持 APK 蓝牙通道传输接口",
+                )
+            }
+        }
+    }
+
+    private fun reportBluetoothSending(
+        app: Application,
+        push: ActivePush,
+        label: String,
+        reasonSuffix: String,
+    ) {
         reportResult(
             context = app,
             stage = WatchApkPushStage.SENDING,
             success = null,
             transport = WatchApkTransport.BLUETOOTH,
-            appName = appName,
-            packageName = packageName,
-            fileName = fileName,
+            appName = push.appName,
+            packageName = push.packageName,
+            fileName = push.fileName,
             detail = "正在推送「$label」$reasonSuffix…",
             pushId = push.pushId,
         )
-        Reflect.callMethod(messenger, "sendApplicationPackageViaBT", VAL_APPLICATION_PACKAGE, fileName)
+    }
+
+    private fun sendViaLegacyWatchFaceChannel(
+        app: Application,
+        cl: ClassLoader,
+        push: ActivePush,
+        deviceId: String,
+        stagedFile: File,
+        fileName: String,
+        label: String,
+        reasonSuffix: String,
+    ): Boolean {
+        val btReqCls = Reflect.loadClassOrNull(BT_TRANSFER_REQUEST_SENDER_CLASS, cl) ?: return false
+        val channelSenderCls = Reflect.loadClassOrNull(CHANNEL_SENDER_CLASS, cl) ?: return false
+        if (!hasMethod(
+                btReqCls,
+                "send",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+            )
+        ) {
+            return false
+        }
+        val has4ArgSend = hasMethod(
+            channelSenderCls,
+            "sendDataOnChannel",
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            Int::class.javaPrimitiveType!!,
+        )
+        val has3ArgSend = !has4ArgSend && hasMethod(
+            channelSenderCls,
+            "sendDataOnChannel",
+            String::class.java,
+            String::class.java,
+            String::class.java,
+        )
+        if (!has4ArgSend && !has3ArgSend) return false
+
+        val channelPath = WatchApkFileNamePolicy.buildApplicationPackageChannelPath(fileName)
+        val onSentCls = Reflect.loadClassOrNull(ON_SENT_LISTENER_CLASS, cl)
+        val btReqSender = runOrNull {
+            if (onSentCls != null) {
+                Reflect.findConstructorExact(btReqCls, Context::class.java, onSentCls)
+                    .newInstance(app, null)
+            } else {
+                null
+            }
+        } ?: runOrNull {
+            Reflect.findConstructorExact(btReqCls, Context::class.java).newInstance(app)
+        } ?: return false
+
+        val channelSender = runOrNull {
+            Reflect.findConstructorExact(channelSenderCls).newInstance()
+        } ?: return false
+        val contextBound = runOrNull {
+            Reflect.callMethod(channelSender, "setContext", app)
+            true
+        } ?: false
+        if (!contextBound) return false
+
+        val statusListenerCls = Reflect.loadClassOrNull(ON_CHANNEL_STATUS_LISTENER_CLASS, cl)
+        if (statusListenerCls != null && statusListenerCls.isInterface) {
+            val proxy = Proxy.newProxyInstance(cl, arrayOf(statusListenerCls)) { self, method, args ->
+                when (method.name) {
+                    "equals" -> self === args?.firstOrNull()
+                    "hashCode" -> System.identityHashCode(self)
+                    "toString" -> "WearBridgeLegacyChannelStatusListener($fileName)"
+                    "onChannelClosed" -> {
+                        if (activePush.get() === push) {
+                            ignoreErrors { stagedFile.delete() }
+                        }
+                        defaultPrimitiveValue(method.returnType)
+                    }
+                    else -> defaultPrimitiveValue(method.returnType)
+                }
+            }
+            ignoreErrors { Reflect.callMethod(channelSender, "setOnChannelStatusListener", proxy) }
+        }
+
+        reportBluetoothSending(app, push, label, reasonSuffix)
+        push.legacyChannelSender.set(channelSender)
+        try {
+            Reflect.callMethod(btReqSender, "send", deviceId, fileName, VAL_APPLICATION_PACKAGE, fileName, channelPath)
+            if (has4ArgSend) {
+                Reflect.callMethod(channelSender, "sendDataOnChannel", stagedFile.absolutePath, deviceId, channelPath, 0)
+            } else {
+                Reflect.callMethod(channelSender, "sendDataOnChannel", stagedFile.absolutePath, deviceId, channelPath)
+            }
+        } catch (t: Throwable) {
+            push.legacyChannelSender.set(null)
+            throw t
+        }
+        HookLog.i("watch apk legacy BT channel started ($fileName -> $channelPath)")
+        return true
+    }
+
+    private fun defaultPrimitiveValue(returnType: Class<*>): Any? = when (returnType) {
+        Boolean::class.javaPrimitiveType -> false
+        Byte::class.javaPrimitiveType -> 0.toByte()
+        Short::class.javaPrimitiveType -> 0.toShort()
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
+        Char::class.javaPrimitiveType -> '\u0000'
+        else -> null
     }
 
     private fun onWifiDirectTransferCompleted(success: Boolean) {
@@ -497,7 +669,9 @@ internal object WatchApkInstallHook {
     private fun currentLivePush(): ActivePush? {
         val push = activePush.get() ?: return null
         if (System.currentTimeMillis() - push.startedAtMs > ACTIVE_PUSH_TTL_MS) {
-            activePush.compareAndSet(push, null)
+            if (activePush.compareAndSet(push, null)) {
+                push.legacyChannelSender.set(null)
+            }
             return null
         }
         return push
@@ -561,11 +735,20 @@ internal object WatchApkInstallHook {
         return runOrNull { wifiManager.isWifiEnabled } == true
     }
 
+    private fun openContentInputStreamWithRetry(app: Application, uri: Uri): InputStream? =
+        WifiDirectTransferPolicy.retryOnProviderVisibilityMiss(
+            onRetry = { attempt, delayMs ->
+                HookLog.i("watch apk FileProvider visibility retry #$attempt (${delayMs}ms) for $uri")
+            },
+        ) {
+            app.contentResolver.openInputStream(uri)
+        }
+
     private fun copyUriToPluginFilesDir(app: Application, uri: Uri, fileName: String): File? {
         val dest = File(app.filesDir, fileName)
         val temp = File(app.filesDir, "$fileName.staging.tmp")
         return try {
-            app.contentResolver.openInputStream(uri)?.use { rawIn ->
+            openContentInputStreamWithRetry(app, uri)?.use { rawIn ->
                 BufferedInputStream(rawIn, WifiDirectTransferPolicy.FILE_STAGE_BUFFER_BYTES).use { input ->
                     BufferedOutputStream(
                         FileOutputStream(temp),
@@ -611,6 +794,7 @@ internal object WatchApkInstallHook {
         detail: String,
     ) {
         if (push != null && !push.finalReported.compareAndSet(false, true)) return
+        push?.legacyChannelSender?.set(null)
         reportResult(
             context = context,
             stage = if (success) WatchApkPushStage.SENT else WatchApkPushStage.FAILED,
