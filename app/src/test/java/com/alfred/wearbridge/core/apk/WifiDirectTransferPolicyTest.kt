@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.FileNotFoundException
 
 class WifiDirectTransferPolicyTest {
 
@@ -135,5 +137,63 @@ class WifiDirectTransferPolicyTest {
             InterfaceIpv4Candidate("wlan0", "192.168.31.12"),
         )
         assertNull(WifiDirectTransferPolicy.selectLocalP2pIpv4ForPeer(vpnOnly, "192.168.49.1"))
+    }
+
+    @Test
+    fun retryOnProviderVisibilityMissRecoversWithLinearBackoffAndSkipsOtherErrors() {
+        val sleeps = mutableListOf<Long>()
+        var attempts = 0
+        val value = WifiDirectTransferPolicy.retryOnProviderVisibilityMiss(
+            maxAttempts = 4,
+            baseDelayMs = 60L,
+            sleep = { sleeps += it },
+        ) {
+            attempts++
+            if (attempts < 3) {
+                throw FileNotFoundException("No content provider: content://cn.com.nameidi.wearbridge.fileprovider/watch_apks/demo.apk")
+            }
+            "opened"
+        }
+        assertEquals("opened", value)
+        assertEquals(3, attempts)
+        assertEquals(listOf(60L, 120L), sleeps)
+
+        // Unrelated FileNotFoundException must not retry.
+        val noRetrySleeps = mutableListOf<Long>()
+        var otherAttempts = 0
+        try {
+            WifiDirectTransferPolicy.retryOnProviderVisibilityMiss(
+                maxAttempts = 4,
+                baseDelayMs = 60L,
+                sleep = { noRetrySleeps += it },
+            ) {
+                otherAttempts++
+                throw FileNotFoundException("open failed: ENOENT")
+            }
+            fail("Expected FileNotFoundException")
+        } catch (e: FileNotFoundException) {
+            assertEquals("open failed: ENOENT", e.message)
+        }
+        assertEquals(1, otherAttempts)
+        assertTrue(noRetrySleeps.isEmpty())
+
+        // Exhausted visibility retries rethrow after maxAttempts - 1 sleeps.
+        val exhaustedSleeps = mutableListOf<Long>()
+        var exhaustedAttempts = 0
+        try {
+            WifiDirectTransferPolicy.retryOnProviderVisibilityMiss(
+                maxAttempts = 3,
+                baseDelayMs = 50L,
+                sleep = { exhaustedSleeps += it },
+            ) {
+                exhaustedAttempts++
+                throw FileNotFoundException("No content provider: content://test")
+            }
+            fail("Expected FileNotFoundException")
+        } catch (_: FileNotFoundException) {
+            // expected
+        }
+        assertEquals(3, exhaustedAttempts)
+        assertEquals(listOf(50L, 100L), exhaustedSleeps)
     }
 }

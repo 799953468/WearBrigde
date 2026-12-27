@@ -410,6 +410,60 @@ class WatchApkRepositoryTest {
         assertTrue(ackMsg.contains("waterplugin"))
     }
 
+    @Test
+    fun ackTimeoutFollowsTargetPluginPriorityWhenMultiplePluginsReportSpecificFailures() {
+        val prefs = FakePrefs()
+        val unitePlugin = PackageNames.PLUGIN
+        val watch7Plugin = PackageNames.PLUGIN_WATCH7
+        val waterPlugin = PackageNames.WATER_PLUGIN
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { listOf(unitePlugin, watch7Plugin, waterPlugin) },
+            broadcastSender = { _, _, _ -> true },
+            nowMs = { 95_000L },
+        )
+
+        repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        val pushId = repo.currentPushId()
+
+        // Lower-priority plugin replies first with a specific error, then higher-priority plugin replies.
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "当前手表插件不支持原生 APK 推送接口",
+                timeMs = 95_100L,
+                sourcePlugin = watch7Plugin,
+                pushId = pushId,
+            ),
+        )
+        assertFalse(
+            repo.recordPluginResult(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = sampleApk.displayName,
+                packageName = sampleApk.packageName,
+                fileName = sampleApk.stagedFileName,
+                detail = "手表插件无法读取或暂存安装包，请重新选择 APK 文件",
+                timeMs = 95_200L,
+                sourcePlugin = unitePlugin,
+                pushId = pushId,
+            ),
+        )
+
+        val ackMsg = repo.buildAckTimeoutMessage(pushId)
+        assertTrue(
+            "Expected higher-priority watchuniteplugin error first, got: $ackMsg",
+            ackMsg.startsWith("watchuniteplugin：手表插件无法读取或暂存安装包"),
+        )
+        assertTrue(ackMsg.contains("waterplugin"))
+    }
+
     private class FakePrefs : SharedPreferences {
         private val map = mutableMapOf<String, Any?>()
         override fun getAll(): Map<String, *> = map.toMap()

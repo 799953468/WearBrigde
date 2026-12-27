@@ -104,8 +104,13 @@ class WatchApkRepository(
             return DEFAULT_TIMEOUT_MESSAGE
         }
         val unresponsive = dispatch.pendingPlugins.map(::shortPluginName)
-        val specificFailure = dispatch.failedPlugins.entries.firstOrNull {
-            !it.value.startsWith(NOT_CONNECTED_PREFIX)
+        val orderedFailures = dispatch.targetPlugins.mapNotNull { pkg ->
+            dispatch.failedPlugins[pkg]?.let { pkg to it }
+        } + dispatch.failedPlugins.entries
+            .filter { it.key !in dispatch.targetPlugins }
+            .map { it.key to it.value }
+        val specificFailure = orderedFailures.firstOrNull { (_, msg) ->
+            !msg.startsWith(NOT_CONNECTED_PREFIX)
         }
         if (specificFailure != null) {
             val suffix = if (unresponsive.isNotEmpty()) {
@@ -113,7 +118,7 @@ class WatchApkRepository(
             } else {
                 ""
             }
-            return "${shortPluginName(specificFailure.key)}：${specificFailure.value}$suffix"
+            return "${shortPluginName(specificFailure.first)}：${specificFailure.second}$suffix"
         }
         val failedSummary = dispatch.failedPlugins.entries.joinToString("；") { (pkg, msg) ->
             "${shortPluginName(pkg)}：${summarizeFailureReason(msg)}"

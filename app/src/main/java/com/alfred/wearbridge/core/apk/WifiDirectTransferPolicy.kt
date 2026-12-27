@@ -1,5 +1,6 @@
 package com.alfred.wearbridge.core.apk
 
+import java.io.FileNotFoundException
 import java.util.Locale
 
 /**
@@ -61,6 +62,12 @@ object WifiDirectTransferPolicy {
      * to a full-channel `discoverPeers()` scan so 5 GHz / non-social listen channels are found.
      */
     const val SOCIAL_TO_FULL_SCAN_ESCALATION_MS = 2_500L
+
+    /** Max attempts when opening WearBridge's FileProvider URI right after AppsFilter pre-warm. */
+    const val PROVIDER_VISIBILITY_MAX_ATTEMPTS = 5
+
+    /** Base linear backoff delay (ms) between FileProvider visibility retries (60/120/180/240 ms). */
+    const val PROVIDER_VISIBILITY_BASE_DELAY_MS = 60L
 
     private val nonP2pTunnelPrefixes = listOf(
         "tun",
@@ -212,6 +219,43 @@ object WifiDirectTransferPolicy {
         }?.let { return it.hostAddress.trim() }
 
         return null
+    }
+
+    /** Returns true when a `FileNotFoundException` indicates Android 11+ AppsFilter provider visibility miss. */
+    fun isProviderVisibilityMiss(error: FileNotFoundException): Boolean =
+        error.message?.contains("No content provider", ignoreCase = true) == true
+
+    /**
+     * Retries [block] with progressive linear backoff when [FileNotFoundException] reports a
+     * transient `"No content provider"` AppsFilter visibility miss.
+     */
+    fun <T> retryOnProviderVisibilityMiss(
+        maxAttempts: Int = PROVIDER_VISIBILITY_MAX_ATTEMPTS,
+        baseDelayMs: Long = PROVIDER_VISIBILITY_BASE_DELAY_MS,
+        sleep: (Long) -> Unit = Thread::sleep,
+        onRetry: (attempt: Int, delayMs: Long) -> Unit = { _, _ -> },
+        block: () -> T,
+    ): T {
+        val attempts = maxAttempts.coerceAtLeast(1)
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: FileNotFoundException) {
+                if (!isProviderVisibilityMiss(e) || attempt >= attempts - 1) {
+                    throw e
+                }
+                attempt++
+                val delayMs = baseDelayMs * attempt
+                onRetry(attempt, delayMs)
+                try {
+                    sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+            }
+        }
     }
 
     private fun isTunnelOrCellularInterface(name: String?): Boolean {
