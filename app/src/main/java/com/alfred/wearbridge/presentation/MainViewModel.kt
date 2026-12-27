@@ -57,6 +57,7 @@ import com.alfred.wearbridge.data.update.WatchPluginUpdateCheckResult
 import com.alfred.wearbridge.data.update.WatchPluginUpdateRepository
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 import com.alfred.wearbridge.data.wifi.WifiSyncStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -137,6 +138,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedAdaptationAppId = MutableStateFlow<String?>(null)
     private var adaptationEvalJob: Job? = null
     private var keepAliveRefreshJob: Job? = null
+    private var settingsLaunchJob: Job? = null
     private var watchApkTimeoutJob: Job? = null
     private var watchPluginCheckJob: Job? = null
     private var watchPluginInstallJob: Job? = null
@@ -2069,14 +2071,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         rootLauncher: () -> Boolean,
         intentLauncher: (Context) -> Boolean,
     ) {
-        if (uiState.value.isRootGranted && hasRootRoute) {
-            viewModelScope.launch(Dispatchers.IO) {
+        val rootGranted = _environment.value.report[CheckItem.ROOT] == true
+        if (rootGranted && hasRootRoute) {
+            if (settingsLaunchJob?.isActive == true) return
+            settingsLaunchJob = viewModelScope.launch(Dispatchers.IO) {
                 val opened = try {
                     rootLauncher()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {
                     false
                 }
-                if (!opened) {
+                if (!opened && isActive) {
                     emitIntent(fallbackMessage, intentLauncher)
                 }
             }

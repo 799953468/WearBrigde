@@ -270,13 +270,8 @@ class SystemGateway(
     fun openAssociateStartViaRoot(): Boolean =
         execRootActivityCandidates(powerAdapter().buildRootAssociateStartCommands())
 
-    private fun execRootActivityCandidates(commands: List<String>): Boolean {
-        for (cmd in commands) {
-            val res = shell.exec(cmd, timeoutSec = 8L)
-            if (isAmStartSuccess(res)) return true
-        }
-        return false
-    }
+    private fun execRootActivityCandidates(commands: List<String>): Boolean =
+        execRootActivityCandidates(shell, commands)
 
     private fun powerAdapter(): RomPowerAdapter =
         RomPowerAdapter.forProfile(profileProvider?.invoke() ?: DeviceProfile.unknown())
@@ -304,14 +299,38 @@ class SystemGateway(
         internal const val MARKER_DND = "__WB_DND__"
         internal const val MARKER_DOZE = "__WB_DOZE__"
 
+        internal fun execRootActivityCandidates(
+            shell: ShellExecutor,
+            commands: List<String>,
+        ): Boolean {
+            for (cmd in commands) {
+                val res = shell.exec(cmd, timeoutSec = 8L)
+                if (isAmStartSuccess(res)) return true
+                if (isShellTransportOrAuthFailure(res)) return false
+            }
+            return false
+        }
+
+        internal fun isShellTransportOrAuthFailure(res: ShellResult): Boolean {
+            if (res.code < 0) return true
+            if (res.ok) return false
+            val out = res.text
+            return !out.contains("Starting:") &&
+                !out.contains("Error", ignoreCase = true) &&
+                !out.contains("Exception")
+        }
+
         internal fun isAmStartSuccess(res: ShellResult): Boolean {
             if (!res.ok) return false
             val out = res.text
-            return !out.contains("Error:") &&
-                !out.contains("Error type") &&
+            if (!out.contains("Starting:")) return false
+            return !out.contains("Error:", ignoreCase = true) &&
+                !out.contains("Error type", ignoreCase = true) &&
                 !out.contains("Exception") &&
-                !out.contains("does not exist") &&
-                !out.contains("unable to resolve Intent", ignoreCase = true)
+                !out.contains("Permission Denial", ignoreCase = true) &&
+                !out.contains("does not exist", ignoreCase = true) &&
+                !out.contains("unable to resolve Intent", ignoreCase = true) &&
+                !out.contains("Not allowed to start", ignoreCase = true)
         }
 
         /** Pure JVM-testable parser for the sectioned output of [collectBatchedRootChecks]. */

@@ -136,7 +136,7 @@ sealed class RomPowerAdapter {
                         .putExtra("pkgName", packageName)
                         .putExtra("packageName", packageName)
                         .putExtra("package_name", packageName)
-                        .putExtra("title", label)
+                        .putExtra("title", label.ifBlank { packageName })
                         .putExtra("drainType", "APP"),
                 )
             } || openAppDetails(context, packageName) || globalBatteryComponents.any { (pkg, cls) ->
@@ -233,7 +233,15 @@ sealed class RomPowerAdapter {
         val MIUI_EXTRA_APPOPS: List<String> = listOf("10008", "10021")
 
         internal fun shellSingleQuote(raw: String): String {
-            val sanitized = raw.replace("\r", " ").replace("\n", " ")
+            val sanitized = buildString(raw.length) {
+                for (ch in raw) {
+                    when {
+                        ch == '\u0000' -> Unit
+                        ch.code < 0x20 || ch.code == 0x7F -> append(' ')
+                        else -> append(ch)
+                    }
+                }
+            }
             return "'${sanitized.replace("'", "'\"'\"'")}'"
         }
 

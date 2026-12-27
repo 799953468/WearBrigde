@@ -449,7 +449,7 @@ fun KeepAliveCard(
                         } else {
                             null
                         },
-                        summaryMaxLines = 1,
+                        summaryMaxLines = 2,
                         onClick = { onAction(AppUiAction.OpenAssociateStart) },
                     )
                 }
