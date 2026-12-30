@@ -199,6 +199,121 @@ class VoiceRecorderBridgeTest {
         assertEquals(listOf(sourceFile.absolutePath to "audio/mp4"), scanned)
     }
 
+    @Test
+    fun colorOsRemuxesWatchM4aToAacAdtsAndFallsBackToM4aWhenRemuxFails() {
+        val watchRoot = tempFolder.newFolder("ColorOsRemuxRoot")
+        val watchSubDir = File(watchRoot, "Sounds/Watch").apply { mkdirs() }
+        val colorOsDir = File(tempFolder.root, "Music/Recordings/Standard Recordings Remux")
+        val sourceFile = File(watchSubDir, "语音 001.m4a").apply {
+            writeBytes("fake-m4a-aac-lc".toByteArray())
+        }
+
+        val shellCalls = mutableListOf<String>()
+        val scanned = mutableListOf<Pair<String, String>>()
+        val remuxBridge = VoiceRecorderBridge(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCalls.addAll(cmds)
+                ShellResult(0, "")
+            },
+            targetDir = colorOsDir.absolutePath,
+            allowedSourceRoots = listOf(watchRoot.absolutePath),
+            executor = directExecutor,
+            mediaScanner = { path, mime -> scanned.add(path to mime) },
+            logger = {},
+            shouldRemuxM4aToAac = { true },
+            remuxM4aToAac = { _, dest ->
+                dest.parentFile?.mkdirs()
+                dest.writeBytes(byteArrayOf(0xFF.toByte(), 0xF1.toByte(), 0x50, 0x40, 0x00, 0x1F, 0xFC.toByte()))
+                true
+            },
+        )
+
+        val res = remuxBridge.importRecordingSync(
+            sourcePath = sourceFile.absolutePath,
+            fileName = sourceFile.name,
+            targetDirOverride = colorOsDir.absolutePath,
+        )
+        val expectedAac = File(colorOsDir, "语音 001.aac")
+        assertTrue(res.imported)
+        assertTrue(res.remuxedToAac)
+        assertFalse(res.usedRootFallback)
+        assertEquals(expectedAac.absolutePath, res.destinationPath)
+        assertTrue(expectedAac.isFile)
+        assertTrue(shellCalls.isEmpty())
+        assertEquals(listOf(expectedAac.absolutePath to "audio/aac"), scanned)
+
+        // When remux returns false (e.g. non-AAC stream), fall back cleanly to copying the original .m4a.
+        val fallbackDir = File(tempFolder.root, "Music/Recordings/FallbackDir")
+        scanned.clear()
+        val fallbackBridge = VoiceRecorderBridge(
+            context = null,
+            shell = FakeShell { ShellResult(0, "") },
+            targetDir = fallbackDir.absolutePath,
+            allowedSourceRoots = listOf(watchRoot.absolutePath),
+            executor = directExecutor,
+            mediaScanner = { path, mime -> scanned.add(path to mime) },
+            logger = {},
+            shouldRemuxM4aToAac = { true },
+            remuxM4aToAac = { _, _ -> false },
+        )
+        val fallbackRes = fallbackBridge.importRecordingSync(
+            sourcePath = sourceFile.absolutePath,
+            fileName = sourceFile.name,
+            targetDirOverride = fallbackDir.absolutePath,
+        )
+        val expectedM4a = File(fallbackDir, "语音 001.m4a")
+        assertTrue(fallbackRes.imported)
+        assertFalse(fallbackRes.remuxedToAac)
+        assertEquals(expectedM4a.absolutePath, fallbackRes.destinationPath)
+        assertTrue(expectedM4a.isFile)
+        assertEquals(listOf(expectedM4a.absolutePath to "audio/mp4"), scanned)
+    }
+
+    @Test
+    fun colorOsUsesRootStagedAacRemuxWhenSourceIsNotDirectlyReadable() {
+        val cacheDir = tempFolder.newFolder("BridgeCache")
+        val shellCalls = mutableListOf<String>()
+        val scanned = mutableListOf<Pair<String, String>>()
+        val bridge = VoiceRecorderBridge(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCalls.addAll(cmds)
+                ShellResult(0, "")
+            },
+            targetDir = "/sdcard/Music/Recordings/Standard Recordings",
+            allowedSourceRoots = listOf("/sdcard/Recordings/"),
+            executor = directExecutor,
+            mediaScanner = { path, mime -> scanned.add(path to mime) },
+            logger = {},
+            shouldRemuxM4aToAac = { true },
+            remuxM4aToAac = { _, dest ->
+                dest.writeBytes(byteArrayOf(0xFF.toByte(), 0xF1.toByte(), 0x50, 0x40, 0x00, 0x1F, 0xFC.toByte()))
+                true
+            },
+            cacheDirProvider = { cacheDir },
+            appUidProvider = { 10399 },
+        )
+
+        val res = bridge.importRecordingSync(
+            sourcePath = "/sdcard/Recordings/Sounds/Watch/Memo 01.m4a",
+            fileName = "Memo 01.m4a",
+        )
+        assertTrue(res.imported)
+        assertTrue(res.remuxedToAac)
+        assertTrue(res.usedRootFallback)
+        assertEquals("/sdcard/Music/Recordings/Standard Recordings/Memo 01.aac", res.destinationPath)
+        assertEquals(2, shellCalls.size)
+        assertTrue(shellCalls[0].contains("chown 10399:10399"))
+        assertTrue(shellCalls[1].contains("'/sdcard/Music/Recordings/Standard Recordings/Memo 01.aac'"))
+        assertEquals(
+            listOf("/sdcard/Music/Recordings/Standard Recordings/Memo 01.aac" to "audio/aac"),
+            scanned,
+        )
+        // Temporary cache files must be cleaned up.
+        assertEquals(0, cacheDir.listFiles()?.size ?: 0)
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {

@@ -155,5 +155,15 @@ class VoiceRecorderPathPolicyTest {
                 "chmod 0664 '/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a'",
             watchCmd,
         )
+
+        assertEquals("audio/mp4", VoiceRecorderPathPolicy.mimeTypeForExtension("m4a"))
+        assertEquals("audio/aac", VoiceRecorderPathPolicy.mimeTypeForExtension("aac"))
+        assertTrue(VoiceRecorderPathPolicy.isM4aExtension("/sdcard/Recordings/Watch/Voice 001.M4A"))
+        assertEquals(
+            "/sdcard/Music/Recordings/Standard Recordings/Voice 001.aac",
+            VoiceRecorderPathPolicy.replaceExtensionWithAac(
+                "/sdcard/Music/Recordings/Standard Recordings/Voice 001.m4a",
+            ),
+        )
     }
 }

@@ -8,6 +8,7 @@ import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.platform.CapabilityId
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
+import com.alfred.wearbridge.core.platform.RomFamily
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import java.io.File
 import java.util.concurrent.Executor
@@ -19,6 +20,7 @@ data class RecordingImportResult(
     val destinationPath: String? = null,
     val usedRootFallback: Boolean = false,
     val skippedReason: String? = null,
+    val remuxedToAac: Boolean = false,
 )
 
 /**
@@ -39,6 +41,10 @@ class VoiceRecorderBridge internal constructor(
     private val mediaScanner: (path: String, mimeType: String) -> Unit,
     private val logger: (String) -> Unit,
     private val canExportToMiRecorder: () -> Boolean = { true },
+    private val shouldRemuxM4aToAac: () -> Boolean = { false },
+    private val remuxM4aToAac: (sourceFile: File, destFile: File) -> Boolean = M4aToAacAdtsRemuxer::remux,
+    private val cacheDirProvider: () -> File? = { context?.cacheDir },
+    private val appUidProvider: () -> Int = { context?.applicationInfo?.uid ?: -1 },
 ) {
     /** Production constructor used by `AppContainer` and `BridgeReceiver`. */
     constructor(
@@ -69,6 +75,9 @@ class VoiceRecorderBridge internal constructor(
                 caps.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ||
                     caps.isAvailable(CapabilityId.RECORDER_EXPORT_GENERIC)
             } ?: false
+        },
+        shouldRemuxM4aToAac = {
+            capabilitiesProvider?.invoke()?.profile?.romFamily == RomFamily.COLOR_OS
         },
     )
 
@@ -125,6 +134,8 @@ class VoiceRecorderBridge internal constructor(
         val sourceFile = File(valid.normalizedSourcePath)
         val destFile = File(valid.destinationPath)
         val allowedRootFiles = allowedSourceRoots.map(::File)
+        val remuxToAac = shouldRemuxM4aToAac() &&
+            VoiceRecorderPathPolicy.isM4aExtension(valid.safeFileName)
 
         // If the file is directly visible to our UID, also verify canonical path (blocks symlinks).
         if (sourceFile.exists()) {
@@ -139,6 +150,9 @@ class VoiceRecorderBridge internal constructor(
                     imported = false,
                     skippedReason = "canonical source path escapes allowed recordings root",
                 )
+            }
+            if (remuxToAac) {
+                tryColorOsAacRemux(valid, sourceFile)?.let { return it }
             }
             val sameCanonicalFile = try {
                 destFile.exists() && sourceFile.canonicalPath == destFile.canonicalPath
@@ -173,6 +187,8 @@ class VoiceRecorderBridge internal constructor(
                     usedRootFallback = false,
                 )
             }
+        } else if (remuxToAac) {
+            tryRootStagedAacRemux(valid)?.let { return it }
         }
 
         // Fall back to strictly single-quoted Root copy (handles Android 14+ scoped storage isolation).
@@ -193,6 +209,103 @@ class VoiceRecorderBridge internal constructor(
             destinationPath = valid.destinationPath,
             usedRootFallback = true,
         )
+    }
+
+    private fun tryColorOsAacRemux(
+        valid: VoiceRecorderPathPolicy.ValidationResult.Valid,
+        sourceFile: File,
+    ): RecordingImportResult? {
+        val aacDestPath = VoiceRecorderPathPolicy.replaceExtensionWithAac(valid.destinationPath)
+        val aacDestFile = File(aacDestPath)
+        val aacMimeType = VoiceRecorderPathPolicy.mimeTypeForExtension("aac")
+        if (aacDestFile.exists() && aacDestFile.isFile && aacDestFile.length() > 0L &&
+            aacDestFile.lastModified() >= sourceFile.lastModified()
+        ) {
+            mediaScanner(aacDestPath, aacMimeType)
+            return RecordingImportResult(
+                imported = true,
+                destinationPath = aacDestPath,
+                usedRootFallback = false,
+                skippedReason = "already remuxed to aac",
+                remuxedToAac = true,
+            )
+        }
+        if (remuxM4aToAac(sourceFile, aacDestFile)) {
+            mediaScanner(aacDestPath, aacMimeType)
+            return RecordingImportResult(
+                imported = true,
+                destinationPath = aacDestPath,
+                usedRootFallback = false,
+                remuxedToAac = true,
+            )
+        }
+        // Source is readable but target dir may be restricted by scoped storage: remux into cache
+        // and copy out via Root fallback.
+        val cacheDir = cacheDirProvider() ?: return null
+        val stagedAac = File(cacheDir, ".wb_remux_${System.nanoTime()}.aac")
+        return try {
+            if (!remuxM4aToAac(sourceFile, stagedAac) || !stagedAac.isFile || stagedAac.length() <= 0L) {
+                null
+            } else {
+                val cmd = VoiceRecorderPathPolicy.buildRootCopyFileCommand(
+                    sourcePath = stagedAac.absolutePath,
+                    destPath = aacDestPath,
+                )
+                val shellResult = shell.exec(cmd, timeoutSec = 20L)
+                if (!shellResult.ok) {
+                    null
+                } else {
+                    mediaScanner(aacDestPath, aacMimeType)
+                    RecordingImportResult(
+                        imported = true,
+                        destinationPath = aacDestPath,
+                        usedRootFallback = true,
+                        remuxedToAac = true,
+                    )
+                }
+            }
+        } finally {
+            stagedAac.delete()
+        }
+    }
+
+    private fun tryRootStagedAacRemux(
+        valid: VoiceRecorderPathPolicy.ValidationResult.Valid,
+    ): RecordingImportResult? {
+        val cacheDir = cacheDirProvider() ?: return null
+        val appUid = appUidProvider()
+        if (appUid < 0) return null
+        val token = System.nanoTime()
+        val stagedM4a = File(cacheDir, ".wb_src_$token.m4a")
+        val stagedAac = File(cacheDir, ".wb_out_$token.aac")
+        val aacDestPath = VoiceRecorderPathPolicy.replaceExtensionWithAac(valid.destinationPath)
+        val aacMimeType = VoiceRecorderPathPolicy.mimeTypeForExtension("aac")
+        return try {
+            val stageCmd = VoiceRecorderPathPolicy.buildRootStageToCacheCommand(
+                sourcePath = valid.normalizedSourcePath,
+                cacheFilePath = stagedM4a.absolutePath,
+                appUid = appUid,
+            )
+            if (!shell.exec(stageCmd, timeoutSec = 20L).ok) return null
+            if (!remuxM4aToAac(stagedM4a, stagedAac) || !stagedAac.isFile || stagedAac.length() <= 0L) {
+                return null
+            }
+            val copyCmd = VoiceRecorderPathPolicy.buildRootCopyFileCommand(
+                sourcePath = stagedAac.absolutePath,
+                destPath = aacDestPath,
+            )
+            if (!shell.exec(copyCmd, timeoutSec = 20L).ok) return null
+            mediaScanner(aacDestPath, aacMimeType)
+            RecordingImportResult(
+                imported = true,
+                destinationPath = aacDestPath,
+                usedRootFallback = true,
+                remuxedToAac = true,
+            )
+        } finally {
+            stagedM4a.delete()
+            stagedAac.delete()
+        }
     }
 
     private fun tryDirectFileCopy(sourceFile: File, destFile: File): Boolean = try {
