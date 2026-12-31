@@ -485,6 +485,33 @@ class GitHubClient:
             return list(data.get("artifacts") or [])
         return []
 
+    def list_commit_check_runs(self, sha: str) -> list[dict[str, Any]]:
+        _, data = self.request("GET", f"/repos/{self.repo}/commits/{sha}/check-runs?per_page=100")
+        if isinstance(data, dict):
+            return list(data.get("check_runs") or [])
+        return []
+
+    def merge_pull_request(
+        self,
+        pr_number: int,
+        *,
+        head_sha: str,
+        merge_method: str = "squash",
+    ) -> tuple[bool, str]:
+        status, data = self.request(
+            "PUT",
+            f"/repos/{self.repo}/pulls/{pr_number}/merge",
+            {
+                "sha": head_sha,
+                "merge_method": merge_method,
+            },
+            allow_statuses=(405, 409, 422),
+        )
+        if status == 200 and isinstance(data, dict) and data.get("merged"):
+            return True, str(data.get("sha") or "")
+        msg = data.get("message") if isinstance(data, dict) else str(data)
+        return False, str(msg or f"HTTP {status}")
+
     def list_pr_files(self, pr_number: int) -> list[dict[str, Any]]:
         files: list[dict[str, Any]] = []
         page = 1
@@ -1101,7 +1128,7 @@ def render_pr_summary_comment(
                 "<details>",
                 "<summary>维护者快捷指令 / Maintainer Commands</summary>",
                 "",
-                "`/triage` · `/label <name>` · `/unlabel <name>` · `/needs-info [reason]` · `/close [reason]` · `/reopen` · `/pin` · `/help`",
+                "`/merge [squash|merge|rebase]` · `/triage` · `/label <name>` · `/unlabel <name>` · `/needs-info [reason]` · `/close [reason]` · `/reopen` · `/pin` · `/help`",
                 "</details>",
             ]
         )
@@ -1178,10 +1205,19 @@ SUPPORTED_COMMANDS = frozenset(
         "pin",
         "unpin",
         "triage",
+        "merge",
         "help",
         "bot-help",
     }
 )
+
+BOT_SELF_CHECK_NAMES = frozenset(
+    {
+        "Issue & PR Triage Bot",
+        "Maintainer Commands",
+    }
+)
+ALLOWED_MERGE_METHODS = frozenset({"squash", "merge", "rebase"})
 
 
 def parse_slash_commands(body: str) -> list[SlashCommand]:
@@ -1760,6 +1796,96 @@ def _execute_slash_command(
             handle_issue_triage(client, issue_obj, action="edited", force_comment=True)
         return True
 
+    if name == "merge":
+        if not is_pr:
+            msg = "⚠️ `/merge` 仅支持在 Pull Request 中使用。" if lang == "zh" else "⚠️ `/merge` can only be used on a Pull Request."
+            client.create_comment(number, msg)
+            return False
+
+        method = (args.split()[0].lower() if args else "squash")
+        if method not in ALLOWED_MERGE_METHODS:
+            msg = (
+                f"⚠️ 不支持的合并方式 `{method}`，可选：`squash`（默认）、`merge`、`rebase`。"
+                if lang == "zh"
+                else f"⚠️ Unsupported merge method `{method}`. Allowed: `squash` (default), `merge`, `rebase`."
+            )
+            client.create_comment(number, msg)
+            return False
+
+        pr_obj = client.get_pull(number)
+        if str(pr_obj.get("state") or "") != "open" or pr_obj.get("merged"):
+            msg = "⚠️ 该 PR 已关闭或已合并，无需重复操作。" if lang == "zh" else "⚠️ This PR is already closed or merged."
+            client.create_comment(number, msg)
+            return False
+        if pr_obj.get("draft"):
+            msg = "⚠️ 该 PR 仍为 Draft 状态，请先标记为 Ready for review 后再 `/merge`。" if lang == "zh" else "⚠️ This PR is still a Draft. Mark it Ready for review before running `/merge`."
+            client.create_comment(number, msg)
+            return False
+
+        title = str(pr_obj.get("title") or "")
+        title_valid, _, _ = check_conventional_title(title)
+        if not title_valid:
+            msg = (
+                "⚠️ PR 标题不符合 Conventional Commits 规范，请修正标题后再执行 `/merge`。"
+                if lang == "zh"
+                else "⚠️ PR title does not follow Conventional Commits. Fix the title before running `/merge`."
+            )
+            client.create_comment(number, msg)
+            return False
+
+        if pr_obj.get("mergeable") is False or str(pr_obj.get("mergeable_state") or "") == "dirty":
+            msg = "⚠️ 该 PR 存在合并冲突，请解决冲突后再执行 `/merge`。" if lang == "zh" else "⚠️ This PR has merge conflicts. Resolve conflicts before running `/merge`."
+            client.create_comment(number, msg)
+            return False
+
+        head_sha = str((pr_obj.get("head") or {}).get("sha") or "")
+        check_runs = [
+            r for r in client.list_commit_check_runs(head_sha)
+            if str(r.get("name") or "") not in BOT_SELF_CHECK_NAMES
+        ]
+        pending_or_failed = [
+            f"`{r.get('name')}` ({r.get('status')}/{r.get('conclusion') or 'pending'})"
+            for r in check_runs
+            if str(r.get("status") or "") != "completed"
+            or str(r.get("conclusion") or "") not in {"success", "neutral", "skipped"}
+        ]
+        if not check_runs:
+            msg = (
+                f"⚠️ 提交 `{head_sha[:7]}` 尚未产生 CI 检查结果，为安全起见暂不合并。"
+                if lang == "zh"
+                else f"⚠️ No CI check runs found for `{head_sha[:7]}`; refusing to merge."
+            )
+            client.create_comment(number, msg)
+            return False
+        if pending_or_failed:
+            joined = ", ".join(pending_or_failed)
+            msg = (
+                f"⚠️ 存在未通过或进行中的检查项：{joined}，请等待全部绿灯后再执行 `/merge`。"
+                if lang == "zh"
+                else f"⚠️ Refusing to merge while checks are failing or in progress: {joined}."
+            )
+            client.create_comment(number, msg)
+            return False
+
+        ok, detail = client.merge_pull_request(number, head_sha=head_sha, merge_method=method)
+        if not ok:
+            msg = (
+                f"⚠️ 合并失败：{detail}"
+                if lang == "zh"
+                else f"⚠️ Merge failed: {detail}"
+            )
+            client.create_comment(number, msg)
+            return False
+
+        short_merged = detail[:7] if detail else ""
+        msg = (
+            f"🎉 已通过机器人以 `{method}` 方式合并 PR #{number}" + (f"（`{short_merged}`）。" if short_merged else "。")
+            if lang == "zh"
+            else f"🎉 Merged PR #{number} via `{method}`" + (f" (`{short_merged}`)." if short_merged else ".")
+        )
+        client.create_comment(number, msg)
+        return True
+
     if name in {"help", "bot-help"}:
         help_text = (
             "### 🤖 WearBridge 维护者机器人指令\n\n"
@@ -1773,7 +1899,8 @@ def _execute_slash_command(
             "| `/reopen` | 重新打开并移除 `stale` 标签 |\n"
             "| `/label <标签...>` / `/unlabel <标签...>` | 添加或移除已有仓库标签（含空格请加引号） |\n"
             "| `/pin` / `/unpin` | 添加或移除 `pinned`（免于 Stale 自动关闭） |\n"
-            "| `/triage` | 重新执行自动打标与机器人摘要刷新 |"
+            "| `/triage` | 重新执行自动打标与机器人摘要刷新 |\n"
+            "| `/merge [squash\\|merge\\|rebase]` | 校验标题与全部 CI 绿灯后自动合并 PR（默认 `squash`） |"
             if lang == "zh"
             else "### 🤖 WearBridge Maintainer Bot Commands\n\n"
             "| Command | Action |\n"
@@ -1786,7 +1913,8 @@ def _execute_slash_command(
             "| `/reopen` | Reopen and remove `stale` |\n"
             "| `/label <labels...>` / `/unlabel <labels...>` | Add or remove repository labels |\n"
             "| `/pin` / `/unpin` | Toggle `pinned` (exempt from stale auto-close) |\n"
-            "| `/triage` | Re-run auto-labeling and refresh the bot summary comment |"
+            "| `/triage` | Re-run auto-labeling and refresh the bot summary comment |\n"
+            "| `/merge [squash\\|merge\\|rebase]` | Merge PR after verifying title & green CI checks (default `squash`) |"
         )
         client.create_comment(number, help_text)
         return True

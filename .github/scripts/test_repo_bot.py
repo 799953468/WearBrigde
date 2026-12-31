@@ -33,6 +33,7 @@ class FakeGitHubClient(repo_bot.GitHubClient):
         issues: dict[int, dict[str, Any]] | None = None,
         pulls: dict[int, dict[str, Any]] | None = None,
         run_artifacts: dict[int, list[dict[str, Any]]] | None = None,
+        commit_check_runs: dict[str, list[dict[str, Any]]] | None = None,
         reject_duplicate_reason: bool = False,
     ) -> None:
         super().__init__(repo=repo, token="fake-token")
@@ -43,6 +44,7 @@ class FakeGitHubClient(repo_bot.GitHubClient):
         self.issues = issues or {}
         self.pulls = pulls or {}
         self.run_artifacts = run_artifacts or {}
+        self.commit_check_runs = commit_check_runs or {}
         self.reject_duplicate_reason = reject_duplicate_reason
 
         self.added_labels: list[tuple[int, list[str]]] = []
@@ -51,6 +53,7 @@ class FakeGitHubClient(repo_bot.GitHubClient):
         self.reactions: list[tuple[int, str]] = []
         self.state_updates: list[tuple[int, str, str | None]] = []
         self.requested_reviewers: list[tuple[int, list[str]]] = []
+        self.merged_prs: list[tuple[int, str, str]] = []
         self._next_comment_id = 100
 
     def get_repo_labels_map(self) -> dict[str, str]:
@@ -77,6 +80,19 @@ class FakeGitHubClient(repo_bot.GitHubClient):
 
     def list_workflow_run_artifacts(self, run_id: int) -> list[dict[str, Any]]:
         return list(self.run_artifacts.get(run_id, []))
+
+    def list_commit_check_runs(self, sha: str) -> list[dict[str, Any]]:
+        return list(self.commit_check_runs.get(sha, []))
+
+    def merge_pull_request(
+        self,
+        pr_number: int,
+        *,
+        head_sha: str,
+        merge_method: str = "squash",
+    ) -> tuple[bool, str]:
+        self.merged_prs.append((pr_number, head_sha, merge_method))
+        return True, "deadbeef1234567890"
 
     def list_pr_files(self, pr_number: int) -> list[dict[str, Any]]:
         return list(self.pr_files.get(pr_number, []))
@@ -707,6 +723,75 @@ class SlashCommandTests(unittest.TestCase):
         self.assertIn((35, "open", None), client.state_updates)
         self.assertIn((35, "closed", "completed"), client.state_updates)
 
+    def test_maintainer_merge_command_gates_and_executes(self) -> None:
+        sha = "a0f2daac3863d4d28b1519b30c048dbc4d7f6750"
+        pr_obj = {
+            "number": 16,
+            "state": "open",
+            "merged": False,
+            "draft": False,
+            "mergeable": True,
+            "mergeable_state": "clean",
+            "title": "feat(coloros): remux watch .m4a recordings to .aac (#15)",
+            "body": "Closes #15",
+            "user": {"login": "Icarus-Alpha", "type": "User"},
+            "head": {"sha": sha},
+        }
+        client = FakeGitHubClient(
+            pulls={16: pr_obj},
+            commit_check_runs={
+                sha: [
+                    {"name": "Test & build", "status": "completed", "conclusion": "failure"},
+                    {"name": "Maintainer Commands", "status": "in_progress", "conclusion": None},
+                ]
+            },
+        )
+        issue_payload = {
+            "number": 16,
+            "title": pr_obj["title"],
+            "body": pr_obj["body"],
+            "user": pr_obj["user"],
+            "labels": [],
+            "pull_request": {"url": "https://api.github.com/repos/799953468/WearBrigde/pulls/16"},
+        }
+
+        def send_merge(cid: int, body: str, assoc: str = "OWNER") -> None:
+            repo_bot.handle_issue_comment(
+                client,
+                {
+                    "action": "created",
+                    "issue": issue_payload,
+                    "comment": {
+                        "id": cid,
+                        "body": body,
+                        "user": {"login": "799953468", "type": "User"},
+                        "author_association": assoc,
+                    },
+                },
+            )
+
+        # Non-maintainer ignored
+        send_merge(900, "/merge", assoc="NONE")
+        self.assertEqual(client.merged_prs, [])
+        self.assertEqual(client.reactions, [])
+
+        # Failing CI blocks merge
+        send_merge(901, "/merge")
+        self.assertEqual(client.merged_prs, [])
+        self.assertIn((901, "confused"), client.reactions)
+        self.assertIn("Test & build", client.comments[16][-1]["body"])
+
+        # Passing CI allows merge (and ignores self-check Maintainer Commands in_progress)
+        client.commit_check_runs[sha] = [
+            {"name": "Test & build", "status": "completed", "conclusion": "success"},
+            {"name": "Bot & Config Tests", "status": "completed", "conclusion": "success"},
+            {"name": "Maintainer Commands", "status": "in_progress", "conclusion": None},
+        ]
+        send_merge(902, "/merge squash")
+        self.assertEqual(client.merged_prs, [(16, sha, "squash")])
+        self.assertIn((902, "rocket"), client.reactions)
+        self.assertIn("deadbee", client.comments[16][-1]["body"])
+
     def test_bot_comment_never_triggers_loop(self) -> None:
         client = FakeGitHubClient()
         event = {
@@ -736,6 +821,10 @@ class WorkflowSecurityAndFormatTests(unittest.TestCase):
         self.assertIn("pull_request_target:", wf)
         # Must checkout default_branch, never PR head
         self.assertNotIn("pull_request.head", wf)
+        # Only the issue_comment commands job may hold contents: write (never triage on pull_request_target)
+        triage_part, commands_part = wf.split("  commands:", 1)
+        self.assertNotIn("contents: write", triage_part)
+        self.assertIn("contents: write", commands_part)
         # Must never shell-interpolate untrusted user strings
         for forbidden in (
             "github.event.issue.title",
