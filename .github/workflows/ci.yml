@@ -7,34 +7,144 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  bot-tests:
+    name: Bot & Config Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check & unit tests for automation scripts
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            .github/scripts/repo_bot.py \
+            .github/scripts/sync_labels.py \
+            .github/scripts/sync_lsposed_repo.py \
+            .github/scripts/test_repo_bot.py
+          python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+
+      - name: Validate .github YAML & JSON files
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          labels = json.loads(Path(".github/labels.json").read_text(encoding="utf-8"))
+          assert isinstance(labels, list) and len(labels) > 0
+          print(f"JSON OK: .github/labels.json ({len(labels)} labels)")
+          PY
+
+          for f in .github/*.yml .github/ISSUE_TEMPLATE/*.yml .github/workflows/*.yml; do
+            [ -f "$f" ] || continue
+            ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$f"
+            echo "YAML OK: $f"
+          done
+
   build:
     name: Test & build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Android build scope
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "run_android=true" >> "$GITHUB_OUTPUT"
+            echo "Manual dispatch: running full Android build & tests."
+            exit 0
+          fi
+
+          CHANGED_FILES=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "${PR_BASE_SHA:-}" ]; then
+            CHANGED_FILES="$(git diff --name-only "${PR_BASE_SHA}...HEAD" || true)"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "${PUSH_BEFORE:-}" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED_FILES="$(git diff --name-only "${PUSH_BEFORE}..HEAD" || true)"
+            fi
+          fi
+
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "run_android=true" >> "$GITHUB_OUTPUT"
+            echo "Unable to narrow diff scope; running full Android build & tests."
+            exit 0
+          fi
+
+          RUN_ANDROID="false"
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              *.md | LICENSE | docs/* \
+              | .github/ISSUE_TEMPLATE/* \
+              | .github/PULL_REQUEST_TEMPLATE.md \
+              | .github/CODEOWNERS \
+              | .github/labels.json \
+              | .github/release.yml \
+              | .github/dependabot.yml \
+              | .github/scripts/* \
+              | .github/workflows/issue-pr-bot.yml \
+              | .github/workflows/sync-labels.yml \
+              | .github/workflows/stale.yml \
+              | .github/workflows/sync-lsposed-repo.yml)
+                ;;
+              *)
+                RUN_ANDROID="true"
+                break
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          echo "run_android=${RUN_ANDROID}" >> "$GITHUB_OUTPUT"
+          if [ "$RUN_ANDROID" = "false" ]; then
+            echo "Only docs/bot/repo-meta files changed; skipping Gradle build (passing check cleanly)."
+            echo "### Android Build Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Only documentation or repository automation files changed; Gradle tests/build skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Android/Gradle/CI changes detected; running full Android build & tests."
+          fi
 
       - uses: actions/setup-java@v4
+        if: steps.changes.outputs.run_android == 'true'
         with:
           distribution: temurin
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.changes.outputs.run_android == 'true'
 
       - name: Unit tests
+        if: steps.changes.outputs.run_android == 'true'
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Lint
+        if: steps.changes.outputs.run_android == 'true'
         run: ./gradlew --no-daemon lintDebug
 
       - name: Build APKs
+        if: steps.changes.outputs.run_android == 'true'
         run: ./gradlew --no-daemon assembleDebug assembleRelease
 
       - name: Upload APKs
+        if: steps.changes.outputs.run_android == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: WearBridge-${{ github.sha }}
@@ -42,7 +152,7 @@ jobs:
           retention-days: 14
 
       - name: Upload reports
-        if: failure()
+        if: failure() && steps.changes.outputs.run_android == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: reports-${{ github.sha }}

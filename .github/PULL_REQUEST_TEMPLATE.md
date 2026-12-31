@@ -1,3 +1,5 @@
+> 提交前请阅读 [贡献指南 / Contributing Guide](CONTRIBUTING.md)。
+
 ## 变更摘要 / Summary
 
 <!-- 请简明说明本次 PR 解决了什么问题或新增了什么能力 / Briefly explain what this PR changes and why. -->

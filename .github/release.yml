@@ -1,0 +1,28 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: "📱 机型与宿主适配 / Compatibility & Adaptation"
+      labels:
+        - compat
+        - rom/coloros
+        - rom/hyperos
+        - rom/other
+    - title: "✨ 新功能与体验增强 / Features & Enhancements"
+      labels:
+        - enhancement
+    - title: "🐛 问题修复 / Bug Fixes"
+      labels:
+        - bug
+    - title: "📚 文档 / Documentation"
+      labels:
+        - documentation
+    - title: "🔧 构建与工程维护 / Build & Maintenance"
+      labels:
+        - area/ci-build
+    - title: "🧩 其他变更 / Other Changes"
+      labels:
+        - "*"

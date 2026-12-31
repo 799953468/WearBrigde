@@ -30,6 +30,7 @@ class FakeGitHubClient(repo_bot.GitHubClient):
         pr_files: dict[int, list[dict[str, Any]]] | None = None,
         issues: dict[int, dict[str, Any]] | None = None,
         pulls: dict[int, dict[str, Any]] | None = None,
+        run_artifacts: dict[int, list[dict[str, Any]]] | None = None,
         reject_duplicate_reason: bool = False,
     ) -> None:
         super().__init__(repo=repo, token="fake-token")
@@ -39,6 +40,7 @@ class FakeGitHubClient(repo_bot.GitHubClient):
         self.pr_files = pr_files or {}
         self.issues = issues or {}
         self.pulls = pulls or {}
+        self.run_artifacts = run_artifacts or {}
         self.reject_duplicate_reason = reject_duplicate_reason
 
         self.added_labels: list[tuple[int, list[str]]] = []
@@ -57,6 +59,22 @@ class FakeGitHubClient(repo_bot.GitHubClient):
 
     def get_pull(self, number: int) -> dict[str, Any]:
         return self.pulls[number]
+
+    def list_open_pulls(self, *, head: str | None = None) -> list[dict[str, Any]]:
+        open_prs = [pr for pr in self.pulls.values() if pr.get("state", "open") == "open"]
+        if not head:
+            return open_prs
+        owner, _, branch = head.partition(":")
+        return [
+            pr
+            for pr in open_prs
+            if str((pr.get("head") or {}).get("ref") or "") == branch
+            and str((((pr.get("head") or {}).get("repo") or {}).get("owner") or {}).get("login") or "").casefold()
+            == owner.casefold()
+        ]
+
+    def list_workflow_run_artifacts(self, run_id: int) -> list[dict[str, Any]]:
+        return list(self.run_artifacts.get(run_id, []))
 
     def list_pr_files(self, pr_number: int) -> list[dict[str, Any]]:
         return list(self.pr_files.get(pr_number, []))
@@ -396,6 +414,161 @@ class PullRequestBotTests(unittest.TestCase):
             0,
         )
 
+    def test_workflow_run_fork_pr_apk_link_preservation_and_invalidation(self) -> None:
+        head_sha = "a0f2daac3863d4d28b1519b30c048dbc4d7f6750"
+        pr = {
+            "number": 16,
+            "state": "open",
+            "title": "feat(coloros): losslessly remux watch .m4a recordings (#15)",
+            "body": "Closes #15\n\n支持 ColorOS 录音机转文字",
+            "draft": False,
+            "user": {"login": "Icarus-Alpha", "type": "User"},
+            "labels": [],
+            "requested_reviewers": [],
+            "head": {
+                "ref": "feat/coloros-m4a-to-aac-adts",
+                "sha": head_sha,
+                "repo": {"owner": {"login": "Icarus-Alpha"}},
+            },
+        }
+        files = [
+            {
+                "filename": "app/src/main/java/com/alfred/wearbridge/data/recorder/VoiceRecorderBridge.kt",
+                "additions": 80,
+                "deletions": 5,
+            }
+        ]
+        client = FakeGitHubClient(
+            pr_files={16: files},
+            pulls={16: pr},
+            run_artifacts={
+                9001: [
+                    {
+                        "id": 777111,
+                        "name": f"WearBridge-{head_sha}",
+                        "size_in_bytes": 6501171,
+                        "expired": False,
+                    }
+                ],
+                9002: [
+                    {
+                        "id": 777222,
+                        "name": f"reports-{head_sha}",
+                        "size_in_bytes": 49152,
+                        "expired": False,
+                    }
+                ],
+            },
+        )
+
+        # 1. Fork PR workflow_run arrives BEFORE any summary comment exists (empty pull_requests[])
+        wf_success = {
+            "action": "completed",
+            "workflow_run": {
+                "id": 9001,
+                "event": "pull_request",
+                "conclusion": "success",
+                "head_sha": head_sha,
+                "head_branch": "feat/coloros-m4a-to-aac-adts",
+                "head_repository": {"owner": {"login": "Icarus-Alpha"}},
+                "html_url": "https://github.com/799953468/WearBrigde/actions/runs/9001",
+                "pull_requests": [],
+            },
+        }
+        repo_bot.dispatch_event(client, "workflow_run", wf_success)
+        self.assertEqual(len(client.comments[16]), 1)
+        body_after_ci = client.comments[16][0]["body"]
+        self.assertIn(repo_bot.PR_SUMMARY_MARKER, body_after_ci)
+        self.assertIn("https://github.com/799953468/WearBrigde/actions/runs/9001/artifacts/777111", body_after_ci)
+        self.assertIn("6.2 MB", body_after_ci)
+
+        # 2. PR title edited on SAME SHA -> preserves existing CI/APK download block
+        pr["title"] = "feat(coloros): remux watch .m4a recordings to .aac (#15)"
+        repo_bot.handle_pr_triage(client, pr, action="edited")
+        self.assertEqual(len(client.comments[16]), 1)
+        self.assertIn("artifacts/777111", client.comments[16][0]["body"])
+
+        # 3. Failure run on SAME SHA updates CI block in-place with failure + reports link
+        wf_fail = {
+            "action": "completed",
+            "workflow_run": {
+                "id": 9002,
+                "event": "pull_request",
+                "conclusion": "failure",
+                "head_sha": head_sha,
+                "head_branch": "feat/coloros-m4a-to-aac-adts",
+                "head_repository": {"owner": {"login": "Icarus-Alpha"}},
+                "html_url": "https://github.com/799953468/WearBrigde/actions/runs/9002",
+                "pull_requests": [],
+            },
+        }
+        repo_bot.dispatch_event(client, "workflow_run", wf_fail)
+        self.assertEqual(len(client.comments[16]), 1)
+        self.assertIn("artifacts/777222", client.comments[16][0]["body"])
+        self.assertNotIn("artifacts/777111", client.comments[16][0]["body"])
+
+        # 4. New commit pushed (synchronize with new SHA) clears stale CI block
+        pr["head"]["sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        repo_bot.handle_pr_triage(client, pr, action="synchronize")
+        self.assertEqual(len(client.comments[16]), 1)
+        self.assertNotIn(repo_bot.CI_STATUS_START, client.comments[16][0]["body"])
+
+    def test_workflow_run_ignores_push_and_cancelled_and_handles_docs_skip(self) -> None:
+        sha = "1111222233334444555566667777888899990000"
+        pr = {
+            "number": 17,
+            "state": "open",
+            "title": "docs: update contributing guide",
+            "body": "Docs only change",
+            "draft": False,
+            "user": {"login": "alice", "type": "User"},
+            "labels": [],
+            "requested_reviewers": [],
+            "head": {"ref": "docs-update", "sha": sha, "repo": {"owner": {"login": "alice"}}},
+        }
+        client = FakeGitHubClient(
+            pr_files={17: [{"filename": "CONTRIBUTING.md", "additions": 10, "deletions": 2}]},
+            pulls={17: pr},
+            run_artifacts={9100: []},
+        )
+
+        # Push event ignored
+        repo_bot.dispatch_event(
+            client,
+            "workflow_run",
+            {"action": "completed", "workflow_run": {"id": 9100, "event": "push", "conclusion": "success", "head_sha": sha}},
+        )
+        self.assertEqual(client.comments, {})
+
+        # Cancelled PR run ignored
+        repo_bot.dispatch_event(
+            client,
+            "workflow_run",
+            {"action": "completed", "workflow_run": {"id": 9100, "event": "pull_request", "conclusion": "cancelled", "head_sha": sha}},
+        )
+        self.assertEqual(client.comments, {})
+
+        # Success with no APK artifact renders skipped note cleanly
+        repo_bot.dispatch_event(
+            client,
+            "workflow_run",
+            {
+                "action": "completed",
+                "workflow_run": {
+                    "id": 9100,
+                    "event": "pull_request",
+                    "conclusion": "success",
+                    "head_sha": sha,
+                    "head_branch": "docs-update",
+                    "head_repository": {"owner": {"login": "alice"}},
+                    "html_url": "https://github.com/799953468/WearBrigde/actions/runs/9100",
+                    "pull_requests": [{"number": 17}],
+                },
+            },
+        )
+        self.assertEqual(len(client.comments[17]), 1)
+        self.assertIn("APK build skipped", client.comments[17][0]["body"])
+
 
 class SlashCommandTests(unittest.TestCase):
     def test_parse_ignores_code_blocks_and_quotes(self) -> None:
@@ -571,15 +744,29 @@ class WorkflowSecurityAndFormatTests(unittest.TestCase):
             self.skipTest("PyYAML not installed in local Python")
 
         yaml_paths = [
+            *sorted((REPO_ROOT / ".github").glob("*.yml")),
             *sorted((REPO_ROOT / ".github/ISSUE_TEMPLATE").glob("*.yml")),
-            REPO_ROOT / ".github/workflows/issue-pr-bot.yml",
-            REPO_ROOT / ".github/workflows/sync-labels.yml",
-            REPO_ROOT / ".github/workflows/stale.yml",
+            *sorted((REPO_ROOT / ".github/workflows").glob("*.yml")),
         ]
         for path in yaml_paths:
             with self.subTest(path=path.name):
                 parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
                 self.assertIsInstance(parsed, dict)
+
+    def test_governance_and_release_files_exist(self) -> None:
+        for rel in (
+            ".github/release.yml",
+            ".github/dependabot.yml",
+            ".github/CODEOWNERS",
+            "SECURITY.md",
+            "CONTRIBUTING.md",
+        ):
+            path = REPO_ROOT / rel
+            self.assertTrue(path.is_file(), f"Missing {rel}")
+            self.assertGreater(path.stat().st_size, 10, f"Empty {rel}")
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("bot-tests:", ci_text)
+        self.assertIn("Detect Android build scope", ci_text)
 
     def test_cli_check_pr_title_entrypoint(self) -> None:
         payload = {"pull_request": {"title": "docs(bot): add automation guide", "draft": False}}

@@ -27,6 +27,8 @@ MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 ISSUE_TRIAGE_MARKER = "<!-- wearbridge-bot:issue-triage -->"
 PR_SUMMARY_MARKER = "<!-- wearbridge-bot:pr-summary -->"
+CI_STATUS_START = "<!-- wearbridge-bot:ci-status:start -->"
+CI_STATUS_END = "<!-- wearbridge-bot:ci-status:end -->"
 
 TYPE_LABELS = frozenset({"bug", "enhancement", "compat", "documentation", "question"})
 SIZE_LABELS = ("size/XS", "size/S", "size/M", "size/L", "size/XL")
@@ -469,6 +471,19 @@ class GitHubClient:
     def get_pull(self, number: int) -> dict[str, Any]:
         _, data = self.request("GET", f"/repos/{self.repo}/pulls/{number}")
         return data
+
+    def list_open_pulls(self, *, head: str | None = None) -> list[dict[str, Any]]:
+        query = "state=open&per_page=100"
+        if head:
+            query += f"&head={urllib.parse.quote(head, safe=':')}"
+        _, data = self.request("GET", f"/repos/{self.repo}/pulls?{query}")
+        return list(data or [])
+
+    def list_workflow_run_artifacts(self, run_id: int) -> list[dict[str, Any]]:
+        _, data = self.request("GET", f"/repos/{self.repo}/actions/runs/{run_id}/artifacts?per_page=100")
+        if isinstance(data, dict):
+            return list(data.get("artifacts") or [])
+        return []
 
     def list_pr_files(self, pr_number: int) -> list[dict[str, Any]]:
         files: list[dict[str, Any]] = []
@@ -1263,11 +1278,158 @@ def handle_issue_triage(
         client.upsert_marked_comment(number, ISSUE_TRIAGE_MARKER, comment_body)
 
 
+def format_bytes(num_bytes: int) -> str:
+    size = max(0, int(num_bytes))
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    if size >= 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size} B"
+
+
+def render_ci_status_block(
+    *,
+    lang: str,
+    repo: str,
+    head_sha: str,
+    conclusion: str,
+    run_id: int,
+    run_url: str,
+    artifacts: list[dict[str, Any]],
+) -> str:
+    short_sha = (head_sha or "")[:7]
+    active = [a for a in artifacts if not a.get("expired")]
+    apk_artifact = next((a for a in active if str(a.get("name") or "").startswith("WearBridge-")), None)
+    report_artifact = next((a for a in active if str(a.get("name") or "").startswith("reports-")), None)
+
+    def artifact_url(artifact: dict[str, Any]) -> str:
+        return f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact['id']}"
+
+    if conclusion == "success":
+        if apk_artifact:
+            apk_name = str(apk_artifact["name"])
+            apk_size = format_bytes(int(apk_artifact.get("size_in_bytes") or 0))
+            apk_link = artifact_url(apk_artifact)
+            line = (
+                f"**CI 构建与测试包**（`{short_sha}`）：✅ 通过 · "
+                f"📦 [下载测试 APK (`{apk_name}`, {apk_size})]({apk_link}) · "
+                f"[查看构建日志]({run_url}) *(需登录 GitHub 下载)*"
+                if lang == "zh"
+                else f"**CI & Test APK** (`{short_sha}`): ✅ Passed · "
+                f"📦 [Download test APK (`{apk_name}`, {apk_size})]({apk_link}) · "
+                f"[View run]({run_url}) *(GitHub login required)*"
+            )
+        else:
+            line = (
+                f"**CI 构建与测试包**（`{short_sha}`）：✅ 通过（本次无需构建 APK）· [查看构建日志]({run_url})"
+                if lang == "zh"
+                else f"**CI & Test APK** (`{short_sha}`): ✅ Passed (APK build skipped for non-app changes) · [View run]({run_url})"
+            )
+    elif conclusion in {"failure", "timed_out", "action_required"}:
+        report_part = ""
+        if report_artifact:
+            rep_link = artifact_url(report_artifact)
+            report_part = (
+                f" · [下载测试/Lint 报告]({rep_link})"
+                if lang == "zh"
+                else f" · [Download test/lint reports]({rep_link})"
+            )
+        line = (
+            f"**CI 构建与测试包**（`{short_sha}`）：❌ 失败（`{conclusion}`）· [查看失败日志]({run_url}){report_part}"
+            if lang == "zh"
+            else f"**CI & Test APK** (`{short_sha}`): ❌ Failed (`{conclusion}`) · [View failure logs]({run_url}){report_part}"
+        )
+    else:
+        line = (
+            f"**CI 构建与测试包**（`{short_sha}`）：ℹ️ 状态 `{conclusion}` · [查看构建日志]({run_url})"
+            if lang == "zh"
+            else f"**CI & Test APK** (`{short_sha}`): ℹ️ Status `{conclusion}` · [View run]({run_url})"
+        )
+
+    return "\n".join(
+        [
+            CI_STATUS_START,
+            f"<!-- wearbridge-bot:ci-sha:{head_sha} -->",
+            line,
+            CI_STATUS_END,
+        ]
+    )
+
+
+def extract_matching_ci_status_block(comment_body: str, expected_head_sha: str) -> str | None:
+    if not expected_head_sha:
+        return None
+    m = re.search(
+        rf"{re.escape(CI_STATUS_START)}.*?{re.escape(CI_STATUS_END)}",
+        comment_body or "",
+        flags=re.DOTALL,
+    )
+    if not m:
+        return None
+    block = m.group(0)
+    if f"<!-- wearbridge-bot:ci-sha:{expected_head_sha} -->" not in block:
+        return None
+    return block
+
+
+def inject_ci_status_block(summary_body: str, ci_block: str) -> str:
+    pattern = re.compile(
+        rf"{re.escape(CI_STATUS_START)}.*?{re.escape(CI_STATUS_END)}",
+        flags=re.DOTALL,
+    )
+    if pattern.search(summary_body):
+        return pattern.sub(lambda _: ci_block, summary_body, count=1)
+    if "\n<details>" in summary_body:
+        return summary_body.replace("\n<details>", f"\n\n{ci_block}\n\n<details>", 1)
+    return f"{summary_body.rstrip()}\n\n{ci_block}"
+
+
+def resolve_prs_for_workflow_run(client: GitHubClient, workflow_run: dict[str, Any]) -> list[dict[str, Any]]:
+    head_sha = str(workflow_run.get("head_sha") or "")
+    direct_prs = workflow_run.get("pull_requests") or []
+    resolved: list[dict[str, Any]] = []
+    seen_numbers: set[int] = set()
+
+    for ref in direct_prs:
+        num = int(ref["number"])
+        if num in seen_numbers:
+            continue
+        pr_obj = client.get_pull(num)
+        if str(pr_obj.get("state") or "") == "open" and (
+            not head_sha or str((pr_obj.get("head") or {}).get("sha") or "") == head_sha
+        ):
+            resolved.append(pr_obj)
+            seen_numbers.add(num)
+
+    if resolved or not head_sha:
+        return resolved
+
+    # Fork PRs leave workflow_run.pull_requests empty on GitHub; resolve via head owner:branch + SHA
+    head_branch = str(workflow_run.get("head_branch") or "")
+    head_owner = str(((workflow_run.get("head_repository") or {}).get("owner") or {}).get("login") or "")
+    candidates: list[dict[str, Any]] = []
+    if head_owner and head_branch:
+        candidates = client.list_open_pulls(head=f"{head_owner}:{head_branch}")
+    if not candidates:
+        candidates = client.list_open_pulls()
+
+    for pr_obj in candidates:
+        num = int(pr_obj["number"])
+        if num in seen_numbers:
+            continue
+        if str((pr_obj.get("head") or {}).get("sha") or "") == head_sha:
+            resolved.append(pr_obj)
+            seen_numbers.add(num)
+
+    return resolved
+
+
 def handle_pr_triage(
     client: GitHubClient,
     pr: dict[str, Any],
     *,
     action: str,
+    ci_status_block: str | None = None,
 ) -> None:
     if is_bot_user(pr.get("user")):
         return
@@ -1277,6 +1439,7 @@ def handle_pr_triage(
     body = str(pr.get("body") or "")
     author = str(pr["user"]["login"])
     draft = bool(pr.get("draft"))
+    head_sha = str((pr.get("head") or {}).get("sha") or "")
     existing_labels = {str(lbl["name"]) for lbl in (pr.get("labels") or [])}
 
     files = client.list_pr_files(number)
@@ -1324,7 +1487,66 @@ def handle_pr_triage(
         mentioned_issues=mentioned_issues,
         files=files,
     )
+
+    # Preserve same-SHA CI status block on non-synchronize edits, or inject freshly supplied block
+    effective_ci_block = ci_status_block
+    if effective_ci_block is None and head_sha:
+        for comment in client.list_comments(number):
+            existing_body = str(comment.get("body") or "")
+            if PR_SUMMARY_MARKER in existing_body:
+                effective_ci_block = extract_matching_ci_status_block(existing_body, head_sha)
+                break
+    if effective_ci_block:
+        summary_body = inject_ci_status_block(summary_body, effective_ci_block)
+
     client.upsert_marked_comment(number, PR_SUMMARY_MARKER, summary_body)
+
+
+def handle_workflow_run(client: GitHubClient, event: dict[str, Any]) -> None:
+    if str(event.get("action") or "") != "completed":
+        return
+    workflow_run = event.get("workflow_run") or {}
+    if str(workflow_run.get("event") or "") != "pull_request":
+        return
+
+    conclusion = str(workflow_run.get("conclusion") or "")
+    if conclusion in {"", "cancelled", "skipped", "neutral"}:
+        return
+
+    run_id = int(workflow_run["id"])
+    run_url = str(workflow_run.get("html_url") or f"https://github.com/{client.repo}/actions/runs/{run_id}")
+    head_sha = str(workflow_run.get("head_sha") or "")
+
+    prs = resolve_prs_for_workflow_run(client, workflow_run)
+    if not prs:
+        return
+
+    artifacts = client.list_workflow_run_artifacts(run_id)
+    for pr_obj in prs:
+        if is_bot_user(pr_obj.get("user")):
+            continue
+        number = int(pr_obj["number"])
+        lang = detect_language(str(pr_obj.get("title") or ""), str(pr_obj.get("body") or ""))
+        ci_block = render_ci_status_block(
+            lang=lang,
+            repo=client.repo,
+            head_sha=head_sha,
+            conclusion=conclusion,
+            run_id=run_id,
+            run_url=run_url,
+            artifacts=artifacts,
+        )
+
+        existing_comment = next(
+            (c for c in client.list_comments(number) if PR_SUMMARY_MARKER in str(c.get("body") or "")),
+            None,
+        )
+        if existing_comment is not None:
+            updated = inject_ci_status_block(str(existing_comment.get("body") or ""), ci_block)
+            if updated.strip() != str(existing_comment.get("body") or "").strip():
+                client.update_comment(int(existing_comment["id"]), updated)
+        else:
+            handle_pr_triage(client, pr_obj, action="synchronize", ci_status_block=ci_block)
 
 
 def handle_issue_comment(client: GitHubClient, event: dict[str, Any]) -> None:
@@ -1618,6 +1840,8 @@ def dispatch_event(client: GitHubClient, event_name: str, event: dict[str, Any])
     elif event_name == "issue_comment":
         if action == "created":
             handle_issue_comment(client, event)
+    elif event_name == "workflow_run":
+        handle_workflow_run(client, event)
     else:
         print(f"Ignoring unsupported event: {event_name} ({action})")
 
