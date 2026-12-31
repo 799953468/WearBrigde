@@ -233,7 +233,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # Optional: set repo secrets SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD,
       # SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD to sign with a stable release key.
