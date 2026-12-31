@@ -817,11 +817,13 @@ class SlashCommandTests(unittest.TestCase):
 
 class WorkflowSecurityAndFormatTests(unittest.TestCase):
     def test_issue_pr_bot_workflow_fork_safety(self) -> None:
-        wf = (REPO_ROOT / ".github/workflows/issue-pr-bot.yml").read_text(encoding="utf-8")
-        self.assertIn("pull_request_target:", wf)
-        # Must checkout default_branch, never PR head
+        wf_raw = (REPO_ROOT / ".github/workflows/issue-pr-bot.yml").read_text(encoding="utf-8")
+        wf = "\n".join(line for line in wf_raw.splitlines() if not line.lstrip().startswith("#"))
+        # Avoid pull_request_target (blocked by GitHub's default public-repo policy); use workflow_run instead
+        self.assertNotIn("pull_request_target:", wf)
+        self.assertIn("workflow_run:", wf)
         self.assertNotIn("pull_request.head", wf)
-        # Only the issue_comment commands job may hold contents: write (never triage on pull_request_target)
+        # Only the issue_comment commands job may hold contents: write
         triage_part, commands_part = wf.split("  commands:", 1)
         self.assertNotIn("contents: write", triage_part)
         self.assertIn("contents: write", commands_part)
@@ -834,6 +836,49 @@ class WorkflowSecurityAndFormatTests(unittest.TestCase):
             "github.event.comment.body",
         ):
             self.assertNotIn(forbidden, wf)
+
+        title_wf = (REPO_ROOT / ".github/workflows/pr-title-check.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions: {}", title_wf)
+        self.assertIn("pull_request:", title_wf)
+        self.assertNotIn("pull_request_target:", title_wf)
+
+    def test_workflow_run_pr_title_check_triages_even_on_bad_title(self) -> None:
+        sha = "ccccdddd11112222333344445555666677778888"
+        pr = {
+            "number": 40,
+            "state": "open",
+            "title": "Bad non-conventional title",
+            "body": "Body text",
+            "draft": False,
+            "user": {"login": "contrib", "type": "User"},
+            "labels": [],
+            "requested_reviewers": [],
+            "head": {"ref": "patch-1", "sha": sha, "repo": {"owner": {"login": "contrib"}}},
+        }
+        client = FakeGitHubClient(
+            pr_files={40: [{"filename": "README.md", "additions": 5, "deletions": 1}]},
+            pulls={40: pr},
+        )
+        repo_bot.dispatch_event(
+            client,
+            "workflow_run",
+            {
+                "action": "completed",
+                "workflow_run": {
+                    "id": 9999,
+                    "name": "PR Title Check",
+                    "event": "pull_request",
+                    "conclusion": "failure",
+                    "head_sha": sha,
+                    "head_branch": "patch-1",
+                    "head_repository": {"owner": {"login": "contrib"}},
+                    "pull_requests": [],
+                },
+            },
+        )
+        self.assertEqual(len(client.comments[40]), 1)
+        self.assertIn("Please use `type(scope): summary`", client.comments[40][0]["body"])
+        self.assertNotIn(repo_bot.CI_STATUS_START, client.comments[40][0]["body"])
 
     def test_yaml_files_parse_cleanly_if_pyyaml_available(self) -> None:
         try:

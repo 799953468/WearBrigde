@@ -102,6 +102,7 @@ jobs:
               | .github/dependabot.yml \
               | .github/scripts/* \
               | .github/workflows/issue-pr-bot.yml \
+              | .github/workflows/pr-title-check.yml \
               | .github/workflows/sync-labels.yml \
               | .github/workflows/stale.yml \
               | .github/workflows/sync-lsposed-repo.yml)

@@ -1,0 +1,73 @@
+name: PR Title Check
+
+# Validates Conventional Commits PR title on standard `pull_request` (read-only, zero permissions).
+# Upon completion, `.github/workflows/issue-pr-bot.yml` wakes via `workflow_run` on the default branch
+# to apply labels and update the PR summary comment safely without requiring `pull_request_target`.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title-check:
+    name: PR Title Check (Conventional Commits)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR title
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          pr = event.get("pull_request") or {}
+          title = str(pr.get("title") or "").strip()
+          draft = bool(pr.get("draft"))
+
+          pattern = re.compile(
+              r"^(?P<type>feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
+              r"(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?"
+              r"(?P<breaking>!)?: (?P<subject>.+)$"
+          )
+          m = pattern.match(title)
+          valid = bool(m and len(m.group("subject").strip()) >= 3)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+          if valid:
+              scope = f"({m.group('scope')})" if m.group("scope") else ""
+              msg = f"PR title matches Conventional Commits: `{m.group('type')}{scope}` — `{title}`"
+              print(msg)
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write(f"### PR Title Check\n- ✅ {msg}\n")
+              sys.exit(0)
+
+          guidance = (
+              f"PR title '{title}' does not follow Conventional Commits "
+              "(expected: `feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert(optional-scope): description`, "
+              "e.g. `fix(apk): support watch7plugin BT fallback`)."
+          )
+          if draft:
+              print(f"::warning::{guidance} (allowed while PR is Draft)")
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write(f"### PR Title Check\n- ⚠️ {guidance}\n- Allowed while PR is in **Draft** status.\n")
+              sys.exit(0)
+
+          print(f"::error::{guidance}")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"### PR Title Check\n- ❌ {guidance}\n")
+          sys.exit(1)
+          PY

@@ -505,11 +505,13 @@ class GitHubClient:
                 "sha": head_sha,
                 "merge_method": merge_method,
             },
-            allow_statuses=(405, 409, 422),
+            allow_statuses=(403, 405, 409, 422),
         )
         if status == 200 and isinstance(data, dict) and data.get("merged"):
             return True, str(data.get("sha") or "")
         msg = data.get("message") if isinstance(data, dict) else str(data)
+        if status == 403:
+            return False, f"HTTP 403: {msg or 'Resource not accessible by integration'}"
         return False, str(msg or f"HTTP {status}")
 
     def list_pr_files(self, pr_number: int) -> list[dict[str, Any]]:
@@ -1545,7 +1547,16 @@ def handle_workflow_run(client: GitHubClient, event: dict[str, Any]) -> None:
     if str(workflow_run.get("event") or "") != "pull_request":
         return
 
+    workflow_name = str(workflow_run.get("name") or "")
     conclusion = str(workflow_run.get("conclusion") or "")
+    if workflow_name == "PR Title Check":
+        if conclusion == "cancelled":
+            return
+        prs = resolve_prs_for_workflow_run(client, workflow_run)
+        for pr_obj in prs:
+            handle_pr_triage(client, pr_obj, action="opened")
+        return
+
     if conclusion in {"", "cancelled", "skipped", "neutral"}:
         return
 
@@ -1869,11 +1880,18 @@ def _execute_slash_command(
 
         ok, detail = client.merge_pull_request(number, head_sha=head_sha, merge_method=method)
         if not ok:
-            msg = (
-                f"⚠️ 合并失败：{detail}"
-                if lang == "zh"
-                else f"⚠️ Merge failed: {detail}"
-            )
+            if detail.startswith("HTTP 403"):
+                msg = (
+                    f"⚠️ 合并被 GitHub 拒绝（`{detail}`）：当 Fork PR 修改了 `.github/workflows/` 或落后于目标分支的新工作流变更时，内置 `GITHUB_TOKEN` 无 `workflows` 权限。请先点击 **Update branch**（合并最新 `master` 到 PR 分支）后再 `/merge`，或在网页端手动合并。"
+                    if lang == "zh"
+                    else f"⚠️ GitHub rejected the merge (`{detail}`): `GITHUB_TOKEN` cannot merge a fork PR when `.github/workflows/` differs between base and head. Click **Update branch** (or rebase onto `master`) and re-run `/merge`, or merge via the GitHub UI."
+                )
+            else:
+                msg = (
+                    f"⚠️ 合并失败：{detail}"
+                    if lang == "zh"
+                    else f"⚠️ Merge failed: {detail}"
+                )
             client.create_comment(number, msg)
             return False
 
