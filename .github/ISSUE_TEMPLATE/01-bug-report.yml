@@ -1,0 +1,96 @@
+name: "Bug 反馈 / Bug Report"
+description: "报告功能异常、Hook 失效、闪退或同步问题 / Report a bug, hook failure, crash, or sync issue"
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填写完整环境信息与日志，以便快速定位问题。
+        Thanks for reporting! Complete environment details and logs help us diagnose issues much faster.
+
+  - type: input
+    id: wearbridge_version
+    attributes:
+      label: "WearBridge 版本 / WearBridge Version"
+      placeholder: "例如 / e.g. v0.12.0-beta.1 或 v0.11.0"
+    validations:
+      required: true
+
+  - type: input
+    id: device_rom
+    attributes:
+      label: "手机型号与系统版本 / Phone Model & ROM Version"
+      placeholder: "例如 / e.g. Xiaomi 15 / HyperOS 2.0 (Android 15) 或 OnePlus 13 / ColorOS 17"
+    validations:
+      required: true
+
+  - type: input
+    id: root_lsposed
+    attributes:
+      label: "Root 方案与 LSPosed 版本 / Root & LSPosed Version"
+      placeholder: "例如 / e.g. KernelSU Next + LSPosed Vector (libxposed API 102+)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: watch_plugin
+    attributes:
+      label: "手表型号与插件包名 / Watch Model & Plugin Package"
+      options:
+        - "com.samsung.wearable.watchuniteplugin (Galaxy Watch8 / Ultra)"
+        - "com.samsung.wearable.watch7plugin (Galaxy Watch7)"
+        - "com.samsung.wearable.watch6plugin (Galaxy Watch6)"
+        - "com.samsung.android.heartplugin (Galaxy Watch5 / 5 Pro)"
+        - "com.samsung.android.waterplugin (Galaxy Watch4 / FE)"
+        - "其他 / Other (请在下方说明)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: "涉及功能模块 / Affected Feature Area"
+      options:
+        - "勿扰 / 睡眠 / 影院 / 戴表静音 (DND & Modes)"
+        - "闹钟 / 倒计时 / 世界时钟 / 日历 (Clock & Calendar)"
+        - "健康数据桥接 (Health Bridge)"
+        - "三星生态解锁 (Wearable / SHM / SHealth / Pay)"
+        - "手表录音 / 遥控相机 (Recorder & Camera)"
+        - "无线 APK 安装 / WatchLink 插件 (APK Push & WatchLink)"
+        - "电量遥测 / 蓝牙公告 / 焦点通知 (Telemetry & BT)"
+        - "兼容扫描 / 保活 / Wi-Fi 同步 / 系统设置 (Compat & System)"
+        - "伴侣 App 界面 / 更新器 (App UI & Updater)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "问题描述与复现步骤 / Description & Steps to Reproduce"
+      description: "请说明预期行为、实际现象以及稳定复现的步骤 / Describe expected vs actual behavior and steps to reproduce."
+      placeholder: |
+        1. ...
+        2. ...
+        实际现象 / Actual:
+        预期行为 / Expected:
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "LSPosed 日志或应用内诊断导出 / LSPosed Logs or Diagnostic Dump"
+      description: "建议在 WearBridge「系统 → 运行环境与兼容诊断」导出诊断信息，或粘贴含 [WearBridge] 的 LSPosed 日志（注意隐去个人敏感信息）。"
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "提交前确认 / Pre-submission Checklist"
+      options:
+        - label: "已在 LSPosed 中勾选对应宿主应用包名，并重启了宿主应用或手机 / Enabled target host scopes in LSPosed and restarted host apps or device"
+          required: true
+        - label: "已搜索现有 Issues，确认不是重复问题 / Searched existing issues and confirmed this is not a duplicate"
+          required: true

@@ -1,0 +1,167 @@
+[
+  {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something isn't working / 功能异常、Hook 失效或闪退"
+  },
+  {
+    "name": "enhancement",
+    "color": "a2eeef",
+    "description": "New feature or request / 新功能或体验改进"
+  },
+  {
+    "name": "compat",
+    "color": "f9d0c4",
+    "description": "Device, ROM, watch plugin, or host app version adaptation / 机型与宿主适配"
+  },
+  {
+    "name": "documentation",
+    "color": "0075ca",
+    "description": "Improvements or additions to documentation / 文档完善"
+  },
+  {
+    "name": "question",
+    "color": "d876e3",
+    "description": "Usage question or troubleshooting / 使用咨询或排查"
+  },
+  {
+    "name": "needs-triage",
+    "color": "ededed",
+    "description": "Awaiting maintainer review and triage / 待维护者分诊"
+  },
+  {
+    "name": "needs-more-info",
+    "color": "fbca04",
+    "description": "Missing logs, device info, or reproduction steps / 缺少日志或环境信息"
+  },
+  {
+    "name": "stale",
+    "color": "cccccc",
+    "description": "No recent activity / 长期无响应"
+  },
+  {
+    "name": "pinned",
+    "color": "0e8a16",
+    "description": "Exempt from stale auto-close / 长期跟踪，免于自动关闭"
+  },
+  {
+    "name": "duplicate",
+    "color": "cfd3d7",
+    "description": "This issue or pull request already exists / 重复提交"
+  },
+  {
+    "name": "invalid",
+    "color": "e4e669",
+    "description": "This doesn't seem right / 无效反馈"
+  },
+  {
+    "name": "wontfix",
+    "color": "ffffff",
+    "description": "This will not be worked on / 暂不计划支持或修复"
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "Extra attention or community PR welcome / 欢迎社区贡献"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057ff",
+    "description": "Good for newcomers / 适合新手参与"
+  },
+  {
+    "name": "accessibility",
+    "color": "f143ab",
+    "description": "Barrier affecting people with disabilities / 无障碍相关"
+  },
+  {
+    "name": "area/dnd-sync",
+    "color": "1d76db",
+    "description": "DND, sleep mode, theater mode, and wearing mute / 勿扰睡眠与影院模式"
+  },
+  {
+    "name": "area/clock-alarm",
+    "color": "0052cc",
+    "description": "Alarm, timer, world clock, and calendar sync / 闹钟倒计时世界时钟与日历"
+  },
+  {
+    "name": "area/health",
+    "color": "2cbe4e",
+    "description": "Samsung Health to Mi Health bridge / 21 类健康数据桥接"
+  },
+  {
+    "name": "area/unlock",
+    "color": "5319e7",
+    "description": "Wearable, SHM, Samsung Health, and Pay unlocks / 三星生态解锁"
+  },
+  {
+    "name": "area/camera-recorder",
+    "color": "b60205",
+    "description": "Watch camera controller, live preview, and voice recorder / 相机与录音"
+  },
+  {
+    "name": "area/apk-watchlink",
+    "color": "d93f0b",
+    "description": "Wireless APK push and WatchLink v2 plugin toolkit / APK 推送与特权工具箱"
+  },
+  {
+    "name": "area/telemetry-bt",
+    "color": "006b75",
+    "description": "Watch battery telemetry, BT battery, MiLink, and focus notifications / 遥测与蓝牙"
+  },
+  {
+    "name": "area/compat-platform",
+    "color": "c5def5",
+    "description": "DexKit compat scan, ROM adapters, keep-alive, Wi-Fi sync / 兼容扫描与系统能力"
+  },
+  {
+    "name": "area/ui",
+    "color": "c2e0c6",
+    "description": "Companion app Compose/miuix UI, themes, and updater / 伴侣界面与更新"
+  },
+  {
+    "name": "area/ci-build",
+    "color": "bfd4f2",
+    "description": "Gradle build, GitHub Actions, bots, and LSPosed sync / 构建与工作流"
+  },
+  {
+    "name": "rom/hyperos",
+    "color": "ff7a00",
+    "description": "Xiaomi HyperOS / MIUI specific behavior / 小米澎湃 OS 适配"
+  },
+  {
+    "name": "rom/coloros",
+    "color": "16a34a",
+    "description": "OPPO ColorOS / OnePlus / realme UI specific behavior / ColorOS 适配"
+  },
+  {
+    "name": "rom/other",
+    "color": "8b5cf6",
+    "description": "Pixel / AOSP / other non-Samsung Android ROMs / 其他非三星 ROM"
+  },
+  {
+    "name": "size/XS",
+    "color": "3cbf00",
+    "description": "Pull request with fewer than 20 changed lines"
+  },
+  {
+    "name": "size/S",
+    "color": "5d9801",
+    "description": "Pull request with 20-99 changed lines"
+  },
+  {
+    "name": "size/M",
+    "color": "7f7203",
+    "description": "Pull request with 100-399 changed lines"
+  },
+  {
+    "name": "size/L",
+    "color": "a14c05",
+    "description": "Pull request with 400-999 changed lines"
+  },
+  {
+    "name": "size/XL",
+    "color": "c32607",
+    "description": "Pull request with 1000+ changed lines"
+  }
+]
