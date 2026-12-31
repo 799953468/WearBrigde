@@ -1,0 +1,27 @@
+name: "使用咨询 / Question"
+description: "配置方法、权限排查或使用疑问 / Ask a setup, permission, or usage question"
+labels: ["question", "needs-triage"]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: "设备与版本信息 / Environment"
+      placeholder: "WearBridge 版本 / 手机 ROM / 手表型号"
+    validations:
+      required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: "咨询内容 / Question"
+      description: "请清楚描述你遇到的疑问以及已经尝试过的步骤 / Describe your question and what you have already tried."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: faq_checked
+    attributes:
+      label: "确认项 / Checklist"
+      options:
+        - label: "已阅读 README 安装说明与常见问题排查 / Read the README setup guide and FAQ"
+          required: true

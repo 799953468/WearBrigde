@@ -26,3 +26,8 @@ keystore.properties
 tmp/
 _re/
 *.dex
+
+# Local tooling & Python script caches
+.serena/
+__pycache__/
+*.py[cod]

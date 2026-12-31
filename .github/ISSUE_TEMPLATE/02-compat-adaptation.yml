@@ -1,0 +1,50 @@
+name: "机型与宿主适配 / Device & Host App Adaptation"
+description: "请求适配新机型 ROM、手表插件包名或宿主 App 新版本 / Request compatibility for a ROM, watch plugin, or host app version"
+labels: ["compat", "needs-triage"]
+body:
+  - type: dropdown
+    id: target_type
+    attributes:
+      label: "适配类型 / Adaptation Type"
+      options:
+        - "手表插件包名 / Watch Plugin Package"
+        - "宿主 App 新版本 (SHM / Samsung Health / Wearable / Pay)"
+        - "手机 ROM 适配 (ColorOS / Pixel / OriginOS / Flyme 等)"
+        - "其他 / Other"
+    validations:
+      required: true
+
+  - type: input
+    id: device_rom
+    attributes:
+      label: "手机型号与 ROM 版本 / Phone Model & ROM"
+      placeholder: "例如 / e.g. Pixel 9 Pro / Android 16 或 OPPO Find X8 / ColorOS 15"
+    validations:
+      required: true
+
+  - type: input
+    id: watch_info
+    attributes:
+      label: "手表型号与插件包名及版本 / Watch Model & Plugin Package/Version"
+      placeholder: "例如 / e.g. Galaxy Watch7 / com.samsung.wearable.watch7plugin 2.2.15.xxx"
+    validations:
+      required: true
+
+  - type: textarea
+    id: host_app_versions
+    attributes:
+      label: "宿主 App 包名、版本与地区 / Host App Package, Version & Region"
+      description: "请列出受影响的宿主应用包名、版本号及渠道（国行/国际版/欧洲版等）/ List affected package names, versions, and region variants."
+      placeholder: |
+        - com.samsung.android.shealthmonitor: 1.5.4.xxx (EU/Global)
+        - com.sec.android.app.shealth: 6.30.x
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "现状、期望行为与诊断信息 / Current Behavior, Expected Behavior & Diagnostics"
+      description: "如有 WearBridge 应用内「运行环境与兼容诊断」导出结果或 DexKit 扫描日志，请一并贴出。"
+    validations:
+      required: true

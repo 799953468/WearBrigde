@@ -1,0 +1,44 @@
+name: "功能建议 / Feature Request"
+description: "提出新功能或现有体验改进建议 / Suggest a new feature or enhancement"
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: "所属功能模块 / Related Area"
+      options:
+        - "勿扰 / 睡眠 / 影院 / 戴表静音 (DND & Modes)"
+        - "闹钟 / 倒计时 / 世界时钟 / 日历 (Clock & Calendar)"
+        - "健康数据桥接 (Health Bridge)"
+        - "三星生态解锁 (Wearable / SHM / SHealth / Pay)"
+        - "手表录音 / 遥控相机 (Recorder & Camera)"
+        - "无线 APK 安装 / WatchLink 插件 (APK Push & WatchLink)"
+        - "电量遥测 / 蓝牙公告 / 焦点通知 (Telemetry & BT)"
+        - "兼容扫描 / 保活 / Wi-Fi 同步 / 系统设置 (Compat & System)"
+        - "伴侣 App 界面 / 更新器 (App UI & Updater)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "使用场景与痛点 / Use Case & Problem"
+      description: "你想解决什么问题或改善什么体验？/ What problem or workflow would this solve?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "期望方案 / Proposed Solution"
+      description: "描述你期望的交互、配置或实现方式 / Describe the behavior or design you envision."
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: "补充信息 / Additional Context"
+      description: "涉及的设备型号、ROM 或参考项目等（可选）/ Relevant devices, ROMs, or references (optional)."
+    validations:
+      required: false

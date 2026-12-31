@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "02:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 3
+    labels:
+      - "area/ci-build"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    ignore:
+      # gradle/actions v6 moved caching to a proprietary license component; keep on v4/v5 until reviewed
+      - dependency-name: "gradle/actions"
+        versions: [">= 6.0.0"]
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

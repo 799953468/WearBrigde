@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 常见问题排查 / FAQ & Troubleshooting
+    url: https://github.com/799953468/WearBrigde#%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98%E6%8E%92%E6%9F%A5
+    about: 提交问题前请先查阅 README 常见问题排查 / Check the README FAQ before opening an issue
+  - name: 下载最新版本 / Releases (Stable & Beta)
+    url: https://github.com/799953468/WearBrigde/releases
+    about: 请确认问题在最新版本中仍可复现 / Verify if the issue still reproduces on the latest release
