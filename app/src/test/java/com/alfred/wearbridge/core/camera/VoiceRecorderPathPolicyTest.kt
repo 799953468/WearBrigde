@@ -155,5 +155,37 @@ class VoiceRecorderPathPolicyTest {
                 "chmod 0664 '/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a'",
             watchCmd,
         )
+
+        assertEquals("audio/mp4", VoiceRecorderPathPolicy.mimeTypeForExtension("m4a"))
+        assertEquals("audio/aac", VoiceRecorderPathPolicy.mimeTypeForExtension("aac"))
+        assertTrue(VoiceRecorderPathPolicy.isM4aExtension("/sdcard/Recordings/Watch/Voice 001.M4A"))
+        assertEquals(
+            "/sdcard/Music/Recordings/Standard Recordings/Voice 001.aac",
+            VoiceRecorderPathPolicy.replaceExtensionWithAac(
+                "/sdcard/Music/Recordings/Standard Recordings/Voice 001.m4a",
+            ),
+        )
+        assertEquals(
+            "/sdcard/Music/Recordings/Standard Recordings/Voice 001.mp3",
+            VoiceRecorderPathPolicy.replaceExtensionWithAac(
+                "/sdcard/Music/Recordings/Standard Recordings/Voice 001.mp3",
+            ),
+        )
+
+        var rejectedBadMode = false
+        try {
+            VoiceRecorderPathPolicy.buildRootCopyFileCommand("/tmp/a.aac", "/sdcard/a.aac", "0664; id")
+        } catch (_: IllegalArgumentException) {
+            rejectedBadMode = true
+        }
+        assertTrue(rejectedBadMode)
+
+        var rejectedNegUid = false
+        try {
+            VoiceRecorderPathPolicy.buildRootStageToCacheCommand("/sdcard/a.m4a", "/data/cache/a.m4a", -1)
+        } catch (_: IllegalArgumentException) {
+            rejectedNegUid = true
+        }
+        assertTrue(rejectedNegUid)
     }
 }
