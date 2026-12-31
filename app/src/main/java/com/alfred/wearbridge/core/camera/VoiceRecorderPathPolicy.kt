@@ -193,12 +193,15 @@ object VoiceRecorderPathPolicy {
     fun buildRootCopyCommand(valid: ValidationResult.Valid): String =
         buildRootCopyFileCommand(valid.normalizedSourcePath, valid.destinationPath)
 
+    private val OCTAL_MODE_REGEX = Regex("^[0-7]{3,4}$")
+
     /** Builds a safely single-quoted Root command to copy any validated local file into [destPath]. */
     fun buildRootCopyFileCommand(
         sourcePath: String,
         destPath: String,
         chmodMode: String = "0664",
     ): String {
+        require(OCTAL_MODE_REGEX.matches(chmodMode)) { "Invalid octal chmod mode: $chmodMode" }
         val targetDir = destPath.substringBeforeLast('/')
         return "mkdir -p ${shellSingleQuote(targetDir)} && " +
             "cp -f ${shellSingleQuote(sourcePath)} ${shellSingleQuote(destPath)} && " +
@@ -210,10 +213,12 @@ object VoiceRecorderPathPolicy {
         sourcePath: String,
         cacheFilePath: String,
         appUid: Int,
-    ): String =
-        "cp -f ${shellSingleQuote(sourcePath)} ${shellSingleQuote(cacheFilePath)} && " +
+    ): String {
+        require(appUid >= 0) { "Invalid appUid: $appUid" }
+        return "cp -f ${shellSingleQuote(sourcePath)} ${shellSingleQuote(cacheFilePath)} && " +
             "chown $appUid:$appUid ${shellSingleQuote(cacheFilePath)} && " +
             "chmod 0600 ${shellSingleQuote(cacheFilePath)}"
+    }
 
     /** Returns `true` when [pathOrName] ends with `.m4a` (case-insensitive). */
     fun isM4aExtension(pathOrName: String): Boolean {
@@ -223,6 +228,7 @@ object VoiceRecorderPathPolicy {
 
     /** Replaces a trailing `.m4a` extension (case-insensitive) with `.aac`. */
     fun replaceExtensionWithAac(pathOrName: String): String {
+        if (!isM4aExtension(pathOrName)) return pathOrName
         val slashIdx = pathOrName.lastIndexOf('/')
         val dotIdx = pathOrName.lastIndexOf('.')
         if (dotIdx <= slashIdx + 1) return pathOrName

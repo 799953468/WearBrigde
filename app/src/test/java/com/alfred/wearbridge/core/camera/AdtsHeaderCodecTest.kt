@@ -51,6 +51,13 @@ class AdtsHeaderCodecTest {
             header,
         )
 
+        // Verify ISO/IEC 14496-3 Table 1.19 channel count mapping (8ch -> config 7; 7ch invalid).
+        assertEquals(
+            AdtsHeaderCodec.AacConfig(2, 3, 7),
+            AdtsHeaderCodec.fromTrackParameters(sampleRateHz = 48_000, channelCount = 8),
+        )
+        assertNull(AdtsHeaderCodec.fromTrackParameters(sampleRateHz = 48_000, channelCount = 7))
+
         // Verify maximum frame length boundary and invalid frame sizes.
         assertNotNull(AdtsHeaderCodec.buildAdtsHeader(AdtsHeaderCodec.MAX_RAW_FRAME_LENGTH, config))
         assertNull(AdtsHeaderCodec.buildAdtsHeader(0, config))

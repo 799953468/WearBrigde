@@ -100,7 +100,7 @@ class VoiceRecorderBridge internal constructor(
             if (result.imported) {
                 logger(
                     "archived ${result.destinationPath} " +
-                        "(rootFallback=${result.usedRootFallback})",
+                        "(rootFallback=${result.usedRootFallback}, remuxedToAac=${result.remuxedToAac})",
                 )
             } else {
                 logger("archive skipped/failed: ${result.skippedReason}")
@@ -230,16 +230,25 @@ class VoiceRecorderBridge internal constructor(
                 remuxedToAac = true,
             )
         }
-        if (remuxM4aToAac(sourceFile, aacDestFile)) {
-            mediaScanner(aacDestPath, aacMimeType)
-            return RecordingImportResult(
-                imported = true,
-                destinationPath = aacDestPath,
-                usedRootFallback = false,
-                remuxedToAac = true,
-            )
+        val aacParent = aacDestFile.parentFile
+        val directDirWritable = aacParent != null &&
+            (aacParent.exists() || aacParent.mkdirs()) &&
+            aacParent.canWrite()
+        if (directDirWritable) {
+            if (remuxM4aToAac(sourceFile, aacDestFile)) {
+                mediaScanner(aacDestPath, aacMimeType)
+                return RecordingImportResult(
+                    imported = true,
+                    destinationPath = aacDestPath,
+                    usedRootFallback = false,
+                    remuxedToAac = true,
+                )
+            }
+            // Target directory is directly writable, so remux failed on the input stream itself
+            // (e.g. non-AAC); skip redundant cache staging and fall back to original .m4a copy.
+            return null
         }
-        // Source is readable but target dir may be restricted by scoped storage: remux into cache
+        // Source is readable but target dir is restricted by scoped storage: remux into cache
         // and copy out via Root fallback.
         val cacheDir = cacheDirProvider() ?: return null
         val stagedAac = File(cacheDir, ".wb_remux_${System.nanoTime()}.aac")

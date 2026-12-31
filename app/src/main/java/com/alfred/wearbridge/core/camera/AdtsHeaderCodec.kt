@@ -75,11 +75,16 @@ object AdtsHeaderCodec {
         val freqIdx = samplingFrequencyIndex(sampleRateHz)
         if (freqIdx < 0) return null
         if (aacProfile !in 1..4) return null
-        if (channelCount !in 1..7) return null
+        // ISO/IEC 14496-3 Table 1.19: 1..6 map 1:1, 8 channels (7.1) maps to channelConfig 7.
+        val channelConfig = when (channelCount) {
+            in 1..6 -> channelCount
+            8 -> 7
+            else -> return null
+        }
         return AacConfig(
             audioObjectType = aacProfile,
             sampleRateIndex = freqIdx,
-            channelConfig = channelCount,
+            channelConfig = channelConfig,
         )
     }
 

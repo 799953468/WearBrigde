@@ -243,8 +243,11 @@ class VoiceRecorderBridgeTest {
         assertTrue(shellCalls.isEmpty())
         assertEquals(listOf(expectedAac.absolutePath to "audio/aac"), scanned)
 
-        // When remux returns false (e.g. non-AAC stream), fall back cleanly to copying the original .m4a.
+        // When remux returns false (e.g. non-AAC stream) in a writable target dir, fall back cleanly
+        // to copying the original .m4a without retrying a redundant second remux in cacheDir.
         val fallbackDir = File(tempFolder.root, "Music/Recordings/FallbackDir")
+        val fallbackCache = tempFolder.newFolder("FallbackCache")
+        var remuxAttempts = 0
         scanned.clear()
         val fallbackBridge = VoiceRecorderBridge(
             context = null,
@@ -255,7 +258,11 @@ class VoiceRecorderBridgeTest {
             mediaScanner = { path, mime -> scanned.add(path to mime) },
             logger = {},
             shouldRemuxM4aToAac = { true },
-            remuxM4aToAac = { _, _ -> false },
+            remuxM4aToAac = { _, _ ->
+                remuxAttempts++
+                false
+            },
+            cacheDirProvider = { fallbackCache },
         )
         val fallbackRes = fallbackBridge.importRecordingSync(
             sourcePath = sourceFile.absolutePath,
@@ -265,6 +272,7 @@ class VoiceRecorderBridgeTest {
         val expectedM4a = File(fallbackDir, "语音 001.m4a")
         assertTrue(fallbackRes.imported)
         assertFalse(fallbackRes.remuxedToAac)
+        assertEquals(1, remuxAttempts)
         assertEquals(expectedM4a.absolutePath, fallbackRes.destinationPath)
         assertTrue(expectedM4a.isFile)
         assertEquals(listOf(expectedM4a.absolutePath to "audio/mp4"), scanned)

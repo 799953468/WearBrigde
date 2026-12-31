@@ -20,6 +20,7 @@ import java.nio.ByteBuffer
 object M4aToAacAdtsRemuxer {
 
     private const val MIN_SAMPLE_BUFFER_BYTES = 64 * 1024
+    private const val MAX_SAMPLE_BUFFER_BYTES = 256 * 1024
     private const val OUTPUT_STREAM_BUFFER_BYTES = 64 * 1024
 
     fun remux(sourceFile: File, destFile: File): Boolean {
@@ -49,10 +50,11 @@ object M4aToAacAdtsRemuxer {
             } else {
                 0
             }
-            val bufferCapacity = maxOf(maxInputSize, MIN_SAMPLE_BUFFER_BYTES)
+            val bufferCapacity = maxInputSize.coerceIn(MIN_SAMPLE_BUFFER_BYTES, MAX_SAMPLE_BUFFER_BYTES)
             val sampleBuffer = ByteBuffer.allocate(bufferCapacity)
             val adtsHeader = ByteArray(AdtsHeaderCodec.ADTS_HEADER_SIZE)
             var frameCount = 0
+            var invalidFrame = false
 
             BufferedOutputStream(FileOutputStream(tempFile), OUTPUT_STREAM_BUFFER_BYTES).use { out ->
                 while (true) {
@@ -60,7 +62,7 @@ object M4aToAacAdtsRemuxer {
                     val sampleSize = extractor.readSampleData(sampleBuffer, 0)
                     if (sampleSize < 0) break
                     if (sampleSize == 0) {
-                        extractor.advance()
+                        if (!extractor.advance()) break
                         continue
                     }
                     if (!AdtsHeaderCodec.writeAdtsHeader(adtsHeader, sampleSize, aacConfig)) {
@@ -68,27 +70,31 @@ object M4aToAacAdtsRemuxer {
                             PackageNames.LOG_TAG,
                             "M4aToAacAdtsRemuxer: frame size $sampleSize exceeds ADTS limit",
                         )
-                        tempFile.delete()
-                        return false
+                        invalidFrame = true
+                        break
                     }
                     out.write(adtsHeader, 0, AdtsHeaderCodec.ADTS_HEADER_SIZE)
                     out.write(sampleBuffer.array(), sampleBuffer.arrayOffset(), sampleSize)
                     frameCount++
-                    extractor.advance()
+                    if (!extractor.advance()) break
                 }
-                out.flush()
+                if (!invalidFrame) {
+                    out.flush()
+                }
             }
 
-            if (frameCount <= 0 || tempFile.length() <= 0L) {
+            if (invalidFrame || frameCount <= 0 || tempFile.length() <= 0L) {
                 tempFile.delete()
                 return false
             }
-            if (destFile.exists()) {
-                destFile.delete()
-            }
             if (!tempFile.renameTo(destFile)) {
-                tempFile.copyTo(destFile, overwrite = true)
-                tempFile.delete()
+                if (destFile.exists()) {
+                    destFile.delete()
+                }
+                if (!tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
+                }
             }
             return destFile.exists() && destFile.length() > 0L
         } catch (t: Throwable) {
