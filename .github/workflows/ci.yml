@@ -93,7 +93,7 @@ jobs:
           while IFS= read -r path; do
             [ -z "$path" ] && continue
             case "$path" in
-              *.md | LICENSE | docs/* \
+              *.md | LICENSE | .editorconfig | .gitignore | docs/* \
               | .github/ISSUE_TEMPLATE/* \
               | .github/PULL_REQUEST_TEMPLATE.md \
               | .github/CODEOWNERS \
@@ -130,18 +130,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         if: steps.changes.outputs.run_android == 'true'
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
-      - name: Unit tests
+      - name: Test, lint & build APKs
         if: steps.changes.outputs.run_android == 'true'
-        run: ./gradlew --no-daemon testDebugUnitTest
-
-      - name: Lint
-        if: steps.changes.outputs.run_android == 'true'
-        run: ./gradlew --no-daemon lintDebug
-
-      - name: Build APKs
-        if: steps.changes.outputs.run_android == 'true'
-        run: ./gradlew --no-daemon assembleDebug assembleRelease
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       - name: Upload APKs
         if: steps.changes.outputs.run_android == 'true'

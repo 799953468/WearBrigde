@@ -236,8 +236,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # Optional: set repo secrets SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD,
-      # SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD to sign with a stable release key.
-      # Without them the APK is signed with a throwaway debug key.
+      # SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD, and WATCHLINK_SECRET to sign with a stable
+      # release key and bind WatchLink v2 HMAC authentication.
+      # Without signing secrets, the APK is signed with a throwaway debug key.
       - name: Decode signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -249,14 +250,12 @@ jobs:
             echo "::warning::No signing secrets set; release APK will be signed with a debug key."
           fi
 
-      - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
-
-      - name: Build release APK
+      - name: Unit tests & build release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          WATCHLINK_SECRET: ${{ secrets.WATCHLINK_SECRET }}
           TAG: ${{ steps.meta.outputs.tag }}
           APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
@@ -267,7 +266,7 @@ jobs:
             GRADLE_ARGS+=("-PappVersionCode=${APP_VERSION_CODE}")
           fi
 
-          ./gradlew --no-daemon "${GRADLE_ARGS[@]}" assembleRelease
+          ./gradlew --no-daemon "${GRADLE_ARGS[@]}" testDebugUnitTest assembleRelease
 
           METADATA_FILE="app/build/outputs/apk/release/output-metadata.json"
           if [ -f "$METADATA_FILE" ]; then
@@ -280,6 +279,20 @@ jobs:
 
           APK_NAME="WearBridge-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
+          sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+          {
+            echo ""
+            echo "### APK Checksum"
+            echo "\`$(cat "${APK_NAME}.sha256")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload R8 mapping artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: WearBridge-${{ steps.meta.outputs.tag }}-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Publish GitHub Release
         env:
@@ -302,9 +315,10 @@ jobs:
           }
 
           APK_NAME="WearBridge-${TAG}.apk"
+          SHA_NAME="${APK_NAME}.sha256"
 
           if [ "$RELEASE_EXISTS" = "true" ]; then
-            gh release upload "$TAG" "$APK_NAME" --clobber
+            gh release upload "$TAG" "$APK_NAME" "$SHA_NAME" --clobber
             exit 0
           fi
 
@@ -329,6 +343,7 @@ jobs:
           CREATE_ARGS=(
             "$TAG"
             "$APK_NAME"
+            "$SHA_NAME"
             --title "$RELEASE_TITLE"
             --generate-notes
           )

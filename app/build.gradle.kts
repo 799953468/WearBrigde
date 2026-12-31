@@ -6,8 +6,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 data class WatchLinkBuildIdentity(
@@ -168,19 +168,19 @@ android {
 
 dependencies {
     // libxposed API 102 is provided at runtime by the framework (LSPosed/Vector).
-    compileOnly("io.github.libxposed:api:102.0.0")
+    compileOnly(libs.libxposed.api)
     // Module-app side of the framework service: publishes the switches as remote preferences.
-    implementation("io.github.libxposed:service:102.0.0")
+    implementation(libs.libxposed.service)
     // Companion-only static DEX scanner (never loaded inside hooked target processes).
-    implementation("org.luckypray:dexkit:2.0.2")
+    implementation(libs.dexkit)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
 
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.4")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.icons)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     // Wear OS Data Layer link to the DirtyFrag watch plugin (same applicationId).
-    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    implementation(libs.play.services.wearable)
 }
