@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Handle stale needs-more-info issues
-        uses: actions/stale@v9
+        uses: actions/stale@v11
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           debug-only: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
@@ -51,7 +51,7 @@ jobs:
             / Automatically closed due to missing requested information. Feel free to comment with logs to reopen.
 
       - name: Handle generally inactive issues and PRs
-        uses: actions/stale@v9
+        uses: actions/stale@v11
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           debug-only: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
