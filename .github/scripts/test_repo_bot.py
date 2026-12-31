@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import sys
@@ -401,18 +403,25 @@ class PullRequestBotTests(unittest.TestCase):
         self.assertIn("size/L", client.comments[16][0]["body"])
 
     def test_pr_title_check_modes(self) -> None:
-        self.assertEqual(
-            repo_bot.run_pr_title_check({"pull_request": {"title": "fix(apk): handle watch7plugin BT", "draft": False}}),
-            0,
-        )
-        self.assertEqual(
-            repo_bot.run_pr_title_check({"pull_request": {"title": "Update stuff", "draft": False}}),
-            1,
-        )
-        self.assertEqual(
-            repo_bot.run_pr_title_check({"pull_request": {"title": "WIP: hacky draft", "draft": True}}),
-            0,
-        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(
+                repo_bot.run_pr_title_check(
+                    {"pull_request": {"title": "fix(apk): handle watch7plugin BT", "draft": False}}
+                ),
+                0,
+            )
+            self.assertEqual(
+                repo_bot.run_pr_title_check({"pull_request": {"title": "Update stuff", "draft": False}}),
+                1,
+            )
+            self.assertEqual(
+                repo_bot.run_pr_title_check({"pull_request": {"title": "WIP: hacky draft", "draft": True}}),
+                0,
+            )
+        output = buf.getvalue()
+        self.assertIn("::error::", output)
+        self.assertIn("::warning::", output)
 
     def test_workflow_run_fork_pr_apk_link_preservation_and_invalidation(self) -> None:
         head_sha = "a0f2daac3863d4d28b1519b30c048dbc4d7f6750"
@@ -774,7 +783,8 @@ class WorkflowSecurityAndFormatTests(unittest.TestCase):
             json.dump(payload, tmp)
             tmp_path = Path(tmp.name)
         try:
-            rc = repo_bot.main(["--check-pr-title", "--event-path", str(tmp_path)])
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = repo_bot.main(["--check-pr-title", "--event-path", str(tmp_path)])
             self.assertEqual(rc, 0)
         finally:
             tmp_path.unlink(missing_ok=True)
