@@ -19,6 +19,7 @@ import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.alfred.wearbridge.data.update.UpdateDownloader
@@ -828,7 +829,7 @@ class WatchApkRepository(
                 putExtra(BridgeActions.EXTRA_APK_PUSH_ID, pushId)
                 putExtra(BridgeActions.EXTRA_TIME, nowMs())
             }
-            ctx.sendBroadcast(intent)
+            BridgeBroadcasts.send(ctx, intent)
             true
         } catch (_: Throwable) {
             false

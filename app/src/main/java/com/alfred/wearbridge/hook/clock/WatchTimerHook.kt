@@ -295,7 +295,6 @@ internal object WatchTimerHook {
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_STARTED)
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED)
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_MUTED)
-            addAction(ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL)
         }
         val registered = HookDsl.registerExportedReceiverHandle(
             context = app,
@@ -327,10 +326,26 @@ internal object WatchTimerHook {
 
                 ClockBridgeContract.ACTION_TIMER_ALERT_MUTED ->
                     onDeskClockTimerMuted(ctx, cl, intent, receiver.goAsync())
-
-                ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL ->
-                    onWatchTimerControl(ctx, intent, receiver.goAsync())
             }
+        }
+        val controlReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL) {
+                    return
+                }
+                val ctx = context?.applicationContext ?: app
+                if (!isBridgeActive(ctx)) {
+                    return
+                }
+                onWatchTimerControl(ctx, intent, goAsync())
+            }
+        }
+        safely("register watch timer notification control receiver") {
+            app.registerReceiver(
+                controlReceiver,
+                IntentFilter(ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
         }
         if (registered == null) {
             receiverRegistered.set(false)

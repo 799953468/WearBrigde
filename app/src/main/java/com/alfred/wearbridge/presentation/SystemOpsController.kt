@@ -7,6 +7,7 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.data.AppContainer
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
@@ -482,7 +483,8 @@ internal class SystemOpsController(
     private fun notifyWatchCameraOobeSync() {
         for (pkg in PackageNames.PLUGIN_PACKAGES) {
             try {
-                appContext.sendBroadcast(
+                BridgeBroadcasts.send(
+                    appContext,
                     Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
                         setPackage(pkg)
                         putExtra(MediaBridgeContract.EXTRA_COMMAND, MediaBridgeContract.EVT_ENABLE_WATCH_APP)

@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.wifi.WifiConfigPayloadBuilder
 import com.alfred.wearbridge.core.wifi.WifiConfigStoreParser
 import com.alfred.wearbridge.core.wifi.WifiSyncPayload
@@ -141,7 +142,8 @@ class WifiSyncRepository(
     ): Boolean {
         val ctx = context?.applicationContext ?: return false
         return try {
-            ctx.sendBroadcast(
+            BridgeBroadcasts.send(
+                ctx,
                 Intent(BridgeActions.WIFI_SYNC_PUSH).apply {
                     setPackage(pluginPkg)
                     putExtra(BridgeActions.EXTRA_WIFI_PAYLOAD_JSON, payload.json)

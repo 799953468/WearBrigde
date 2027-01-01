@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -308,7 +309,8 @@ internal object WatchVoiceRecorderHook {
         }
 
         try {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(MediaBridgeContract.ACTION_RECORDER_FILE_RECEIVED).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

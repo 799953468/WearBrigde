@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Message
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -171,7 +172,8 @@ internal object WatchTelemetryHook {
             val connected = connectionType != 3 && level in 0..100
             val isCharging = connected && (charging == 2 || charging == 4 || charging == 5 || isProtectedFull)
             safely("direct publish watch battery to Bluetooth") {
-                appContext.sendBroadcast(
+                BridgeBroadcasts.send(
+                    appContext,
                     Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
                         setPackage(PackageNames.BLUETOOTH)
                         addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
@@ -338,7 +340,8 @@ internal object WatchTelemetryHook {
 
     private fun sendToBridge(context: Context, action: String, fill: Intent.() -> Unit) {
         try {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(action).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

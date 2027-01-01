@@ -285,6 +285,86 @@ class CameraBridgeControllerTest {
         assertEquals(listOf("input tap 604 1312"), shellCommands)
     }
 
+    @Test
+    fun prefersRootLaunchOverBackgroundStartActivityAndRetriesOnAmStartErrorOutput() {
+        val shellCommands = mutableListOf<String>()
+        var intentCalled = false
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                val cmd = cmds.firstOrNull().orEmpty()
+                shellCommands.add(cmd)
+                if (cmd.contains("STILL_IMAGE_CAMERA")) {
+                    // Simulate `am start` returning exit code 0 while printing an Error line.
+                    ShellResult(0, "Starting: Intent\nError: Activity not started, unable to resolve Intent")
+                } else {
+                    ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }")
+                }
+            },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ ->
+                intentCalled = true
+                true
+            },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, _, _ -> },
+            sleepMs = {},
+            nowMs = { 40_000L },
+            logger = {},
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+        )
+
+        controller.executeCommandSync(
+            MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            "",
+            PackageNames.PLUGIN,
+        )
+
+        assertFalse("Background launch should not stop at silently BAL-blocked startActivity", intentCalled)
+        assertEquals(2, shellCommands.size)
+        assertTrue(shellCommands[0].contains("STILL_IMAGE_CAMERA"))
+        assertEquals(CameraBridgeController.CMD_LAUNCH_XIAOMI_CAMERA_COMPONENT, shellCommands[1])
+    }
+
+    @Test
+    fun fallsBackToIntentLaunchWhenBackgroundRootCommandsFail() {
+        val shellCommands = mutableListOf<String>()
+        val launched = mutableListOf<Pair<String, Boolean>>()
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(1, "Permission denied")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { mode, front ->
+                launched.add(mode to front)
+                true
+            },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, _, _ -> },
+            sleepMs = {},
+            nowMs = { 50_000L },
+            logger = {},
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+        )
+
+        controller.executeCommandSync(
+            MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+            "",
+            PackageNames.PLUGIN,
+        )
+
+        assertTrue(shellCommands.isNotEmpty())
+        assertEquals(listOf("Photo" to false), launched)
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {

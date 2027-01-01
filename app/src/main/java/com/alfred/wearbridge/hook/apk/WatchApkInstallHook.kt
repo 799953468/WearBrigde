@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -820,7 +821,8 @@ internal object WatchApkInstallHook {
         pushId: String = "",
     ) {
         ignoreErrors {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(BridgeActions.WATCH_APK_INSTALL_RESULT).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

@@ -7,6 +7,7 @@ import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.platform.CapabilityId
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.platform.EffectiveConfig
@@ -102,7 +103,7 @@ class WatchExternalPublishers(
                 putExtra(BridgeActions.EXTRA_CHARGING, payload.charging)
                 putExtra(BridgeActions.EXTRA_CONNECTED, payload.connected)
             }
-            appContext.sendBroadcast(intent)
+            BridgeBroadcasts.send(appContext, intent)
         } catch (t: Throwable) {
             Log.w(PackageNames.LOG_TAG, "failed to publish watch BT battery broadcast to $targetPackage", t)
         }
@@ -135,7 +136,7 @@ class WatchExternalPublishers(
                 putExtra(HealthBridgeContract.EXTRA_DC_CHARGING, payload.charging)
                 putExtra(HealthBridgeContract.EXTRA_DC_CONNECTED, payload.connected)
             }
-            appContext.sendBroadcast(intent)
+            BridgeBroadcasts.send(appContext, intent)
         } catch (t: Throwable) {
             Log.w(PackageNames.LOG_TAG, "failed to send device center fallback broadcast", t)
         }

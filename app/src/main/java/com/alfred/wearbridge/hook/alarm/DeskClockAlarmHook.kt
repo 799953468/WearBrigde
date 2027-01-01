@@ -13,6 +13,7 @@ import com.alfred.wearbridge.core.alarm.AlarmJsonCodec
 import com.alfred.wearbridge.core.alarm.BridgeAlarm
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -580,7 +581,7 @@ internal object DeskClockAlarmHook {
                     }
                     extras()
                 }
-                context.sendBroadcast(intent)
+                BridgeBroadcasts.send(context, intent)
             }
         }
     }

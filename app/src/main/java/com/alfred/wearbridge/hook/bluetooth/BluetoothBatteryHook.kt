@@ -174,6 +174,7 @@ internal object BluetoothBatteryHook {
             context = context,
             action = BridgeActions.BLUETOOTH_BATTERY_PUBLISH,
             logLabel = "BT watch battery publish",
+            allowedPackages = setOf(PackageNames.MODULE) + PackageNames.PLUGIN_PACKAGES,
         ) { _, intent ->
             if (intent != null) handlePublishIntent(intent)
         }

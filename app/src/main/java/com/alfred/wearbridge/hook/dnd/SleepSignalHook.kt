@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.dnd.DndApplyResult
 import com.alfred.wearbridge.core.dnd.DndController
 import com.alfred.wearbridge.core.dnd.SleepSignalReducer
 import com.alfred.wearbridge.core.dnd.WatchChannel
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -227,7 +228,8 @@ internal object SleepSignalHook {
 
     private fun sendDirect(context: Context, action: String, fill: Intent.() -> Unit) {
         try {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(action).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

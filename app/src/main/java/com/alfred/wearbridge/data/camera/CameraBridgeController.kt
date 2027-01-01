@@ -13,15 +13,18 @@ import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import com.alfred.wearbridge.WearBridgeApp
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.LiteMirroringProtocol
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.data.platform.CameraAdapterRegistry
 import com.alfred.wearbridge.data.platform.CameraLaunchAdapter
 import com.alfred.wearbridge.data.platform.DefaultSystemCameraAdapter
 import com.alfred.wearbridge.data.shell.ShellExecutor
+import com.alfred.wearbridge.data.shell.ShellResult
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -70,6 +73,7 @@ class CameraBridgeController internal constructor(
     private val previewStreamer: CameraPreviewStreamer = NoOpCameraPreviewStreamer,
     private val isScreenInteractive: () -> Boolean = { true },
     private val isKeyguardLocked: () -> Boolean = { false },
+    private val isAppInForeground: () -> Boolean = { true },
     private val resolveDisplaySize: () -> Pair<Int, Int> = {
         DEFAULT_DISPLAY_WIDTH to DEFAULT_DISPLAY_HEIGHT
     },
@@ -123,6 +127,7 @@ class CameraBridgeController internal constructor(
         ),
         isScreenInteractive = { isDeviceInteractive(context.applicationContext) },
         isKeyguardLocked = { isDeviceKeyguardLocked(context.applicationContext) },
+        isAppInForeground = { WearBridgeApp.isForegroundActivityResumed() },
         resolveDisplaySize = { queryActiveDisplaySize(context.applicationContext) },
         cameraAdapterProvider = {
             CameraAdapterRegistry.resolve(
@@ -411,9 +416,29 @@ class CameraBridgeController internal constructor(
     }
 
     private fun launchCameraWithFallback(mode: String, frontLens: Boolean) {
+        // Android 14+ BAL and OEM background-popup restrictions silently abort `startActivity()`
+        // without throwing when WearBridge has no resumed foreground activity (or on lockscreen).
+        // Prefer Root `am start` first in background/locked state so the camera reliably launches,
+        // and fall back to intent launch only if Root fails.
+        val preferRootFirst = !isAppInForeground() || isKeyguardLocked()
+        if (preferRootFirst) {
+            if (launchCameraViaRoot(mode, frontLens)) {
+                return
+            }
+            if (!launchCameraIntent(mode, frontLens)) {
+                logger("camera launch failed via both root and intent (mode=$mode, frontLens=$frontLens)")
+            }
+            return
+        }
         if (launchCameraIntent(mode, frontLens)) {
             return
         }
+        if (!launchCameraViaRoot(mode, frontLens)) {
+            logger("camera launch failed via both intent and root (mode=$mode, frontLens=$frontLens)")
+        }
+    }
+
+    private fun launchCameraViaRoot(mode: String, frontLens: Boolean): Boolean {
         val adapter = cameraAdapterProvider()
         val commands = adapter.buildRootLaunchCommands(
             mode = mode,
@@ -422,8 +447,12 @@ class CameraBridgeController internal constructor(
         )
         for (cmd in commands) {
             val result = shell.exec(cmd, timeoutSec = 10L)
-            if (result.ok) return
+            if (isAmStartSucceeded(result)) {
+                return true
+            }
+            logger("root camera launch failed for '$cmd': code=${result.code} out=${result.text.take(120)}")
         }
+        return false
     }
 
     private fun triggerShutterKeyEvent(): Boolean {
@@ -523,6 +552,19 @@ class CameraBridgeController internal constructor(
             frontLens = frontLens,
             secureLockscreen = secureLockscreen,
         ).first()
+
+        internal fun isAmStartSucceeded(result: ShellResult): Boolean {
+            if (!result.ok) {
+                return false
+            }
+            val output = result.text
+            if (output.contains("Error:", ignoreCase = true) ||
+                output.contains("Exception", ignoreCase = true)
+            ) {
+                return false
+            }
+            return true
+        }
 
         private fun launchCameraViaAdapterIntents(
             context: Context,
@@ -681,7 +723,8 @@ class CameraBridgeController internal constructor(
             thumbnail: CapturedThumbnail,
         ) {
             try {
-                context.sendBroadcast(
+                BridgeBroadcasts.send(
+                    context,
                     Intent(MediaBridgeContract.ACTION_CAMERA_THUMBNAIL).apply {
                         setPackage(pluginPackage)
                         putExtra(MediaBridgeContract.EXTRA_THUMBNAIL_BYTES, thumbnail.jpegBytes)
@@ -701,7 +744,8 @@ class CameraBridgeController internal constructor(
             value: String,
         ) {
             try {
-                context.sendBroadcast(
+                BridgeBroadcasts.send(
+                    context,
                     Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
                         setPackage(pluginPackage)
                         putExtra(MediaBridgeContract.EXTRA_COMMAND, command)

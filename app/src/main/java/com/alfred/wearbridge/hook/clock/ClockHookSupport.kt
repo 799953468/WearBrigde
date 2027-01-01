@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
@@ -99,7 +100,7 @@ internal object ClockHookSupport {
                     }
                     extras()
                 }
-                context.sendBroadcast(intent)
+                BridgeBroadcasts.send(context, intent)
             }
         }
     }

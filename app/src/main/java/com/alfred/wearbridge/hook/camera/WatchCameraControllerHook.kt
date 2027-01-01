@@ -17,6 +17,7 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.compat.ManagedHookModule
 import com.alfred.wearbridge.hook.compat.ResolvedHookContext
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -530,7 +531,8 @@ internal object WatchCameraControllerHook {
         }
         try {
             val watchBtMac = resolveWatchBluetoothMac(cl)
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(MediaBridgeContract.ACTION_CAMERA_COMMAND).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.os.Build
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -301,7 +302,8 @@ internal object WatchWifiSyncHook {
         detail: String,
     ) {
         try {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(BridgeActions.WIFI_SYNC_RESULT).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

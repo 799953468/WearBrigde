@@ -14,6 +14,7 @@ import com.alfred.wearbridge.core.compat.InstallSummaryUnit
 import com.alfred.wearbridge.core.compat.RuntimeFaultPayload
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.runtime.ignoreErrors
 import com.alfred.wearbridge.hook.runtime.runOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -45,7 +46,8 @@ internal object AndroidCompatBroadcastSender : CompatBroadcastSender {
     override fun send(context: Context?, report: PendingCompatReport, versionCode: Long) {
         val ctx = context ?: return
         ignoreErrors {
-            ctx.sendBroadcast(
+            BridgeBroadcasts.send(
+                ctx,
                 Intent(BridgeActions.HOOK_COMPAT_REPORT).apply {
                     component = receiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

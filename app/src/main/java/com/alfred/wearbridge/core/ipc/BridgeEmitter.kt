@@ -7,6 +7,7 @@ import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.contract.StatusKind
 
 /** Sends explicit broadcasts from any hooked process (or debug UI) to BridgeReceiver. */
@@ -18,7 +19,8 @@ object BridgeEmitter {
 
     private fun send(context: Context, action: String, fill: Intent.() -> Unit) {
         try {
-            context.sendBroadcast(
+            BridgeBroadcasts.send(
+                context,
                 Intent(action).apply {
                     component = receiver
                     // Module app may never have been opened (stopped state).
@@ -81,7 +83,8 @@ object BridgeEmitter {
         var sent = false
         for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
             try {
-                context.sendBroadcast(
+                BridgeBroadcasts.send(
+                    context,
                     Intent(AlarmBridgeContract.ACTION_ALARM_SYNC_NOW).apply {
                         setPackage(pluginPkg)
                     },

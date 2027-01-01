@@ -1,11 +1,13 @@
 package com.alfred.wearbridge.data.health
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.health.HealthQueueCodec
+import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.shell.RootShell
 import com.alfred.wearbridge.data.shell.ShellExecutor
@@ -222,6 +224,19 @@ class HealthBridgeRepository(
             status != HealthBridgeContract.STATUS_BUSY
         var broadcastDetail = ""
         if (needsFallbackBroadcast) {
+            if (context != null) {
+                try {
+                    BridgeBroadcasts.send(
+                        context.applicationContext,
+                        Intent(HealthBridgeContract.ACTION_DUMP).apply {
+                            setPackage(PackageNames.SHEALTH)
+                            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                            putExtra(HealthBridgeContract.EXTRA_DUMP_MODE, mode)
+                        },
+                    )
+                } catch (_: Throwable) {
+                }
+            }
             val broadcast = shell.exec(
                 "am broadcast -a ${HealthBridgeContract.ACTION_DUMP} " +
                     "-p ${PackageNames.SHEALTH} --receiver-foreground " +
@@ -353,6 +368,18 @@ class HealthBridgeRepository(
         var broadcastDetail = ""
 
         if (bundle.isEmpty()) {
+            if (context != null) {
+                try {
+                    BridgeBroadcasts.send(
+                        context.applicationContext,
+                        Intent(HealthBridgeContract.ACTION_IMPORT).apply {
+                            setPackage(miPkg)
+                            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                        },
+                    )
+                } catch (_: Throwable) {
+                }
+            }
             val broadcast = shell.exec(
                 "am broadcast -a ${HealthBridgeContract.ACTION_IMPORT} -p $miPkg --receiver-foreground",
             )
