@@ -1219,6 +1219,11 @@ BOT_SELF_CHECK_NAMES = frozenset(
         "Maintainer Commands",
     }
 )
+REQUIRED_MERGE_CHECKS: tuple[str, ...] = (
+    "Test & build",
+    "Bot & Config Tests",
+    "PR Title Check (Conventional Commits)",
+)
 ALLOWED_MERGE_METHODS = frozenset({"squash", "merge", "rebase"})
 
 
@@ -1854,6 +1859,8 @@ def _execute_slash_command(
             r for r in client.list_commit_check_runs(head_sha)
             if str(r.get("name") or "") not in BOT_SELF_CHECK_NAMES
         ]
+        present_check_names = {str(r.get("name") or "") for r in check_runs}
+        missing_required = [name for name in REQUIRED_MERGE_CHECKS if name not in present_check_names]
         pending_or_failed = [
             f"`{r.get('name')}` ({r.get('status')}/{r.get('conclusion') or 'pending'})"
             for r in check_runs
@@ -1874,6 +1881,15 @@ def _execute_slash_command(
                 f"⚠️ 存在未通过或进行中的检查项：{joined}，请等待全部绿灯后再执行 `/merge`。"
                 if lang == "zh"
                 else f"⚠️ Refusing to merge while checks are failing or in progress: {joined}."
+            )
+            client.create_comment(number, msg)
+            return False
+        if missing_required:
+            joined = ", ".join(f"`{name}`" for name in missing_required)
+            msg = (
+                f"⚠️ 提交 `{head_sha[:7]}` 缺少必需的 CI 检查项：{joined}，请等待全部必需检查注册并绿灯后再执行 `/merge`。"
+                if lang == "zh"
+                else f"⚠️ Missing required CI check(s) for `{head_sha[:7]}`: {joined}. Wait for all required checks to register and pass before running `/merge`."
             )
             client.create_comment(number, msg)
             return False

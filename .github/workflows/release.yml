@@ -235,22 +235,32 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      # Optional: set repo secrets SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD,
-      # SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD, and WATCHLINK_SECRET to sign with a stable
-      # release key and bind WatchLink v2 HMAC authentication.
-      # Without signing secrets, the APK is signed with a throwaway debug key.
+      # Required repo secrets: SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS
+      # (SIGNING_KEY_PASSWORD defaults to SIGNING_STORE_PASSWORD; WATCHLINK_SECRET optionally binds
+      # WatchLink v2 HMAC authentication). Fail fast rather than shipping a debug-signed release.
       - name: Decode signing keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No signing secrets set; release APK will be signed with a debug key."
+          set -euo pipefail
+          MISSING_SECRETS=()
+          [ -n "${SIGNING_KEYSTORE_BASE64:-}" ] || MISSING_SECRETS+=("SIGNING_KEYSTORE_BASE64")
+          [ -n "${SIGNING_STORE_PASSWORD:-}" ] || MISSING_SECRETS+=("SIGNING_STORE_PASSWORD")
+          [ -n "${SIGNING_KEY_ALIAS:-}" ] || MISSING_SECRETS+=("SIGNING_KEY_ALIAS")
+          if [ "${#MISSING_SECRETS[@]}" -gt 0 ]; then
+            echo "::error::Missing required release signing secret(s): ${MISSING_SECRETS[*]}. Refusing to build a debug-signed release APK."
+            exit 1
           fi
+          printf '%s\n' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          if [ ! -s "$RUNNER_TEMP/release.jks" ]; then
+            echo "::error::Decoded signing keystore at '$RUNNER_TEMP/release.jks' is empty."
+            exit 1
+          fi
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Unit tests & build release APK
+      - name: Unit tests, lint & build release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -259,23 +269,158 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_OVERWRITE: ${{ inputs.overwrite_existing }}
+          TAG_EXISTS: ${{ steps.meta.outputs.tag_exists }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
         run: |
           set -euo pipefail
-          GRADLE_ARGS=("-PappVersionName=${APP_VERSION_NAME}")
+          GRADLE_ARGS=(
+            "-PappVersionName=${APP_VERSION_NAME}"
+            "-PrequireReleaseSigning=true"
+          )
           if [ -n "${APP_VERSION_CODE}" ]; then
             GRADLE_ARGS+=("-PappVersionCode=${APP_VERSION_CODE}")
           fi
 
-          ./gradlew --no-daemon "${GRADLE_ARGS[@]}" testDebugUnitTest assembleRelease
+          ./gradlew --no-daemon "${GRADLE_ARGS[@]}" testDebugUnitTest lintDebug assembleRelease
 
-          METADATA_FILE="app/build/outputs/apk/release/output-metadata.json"
-          if [ -f "$METADATA_FILE" ]; then
-            if ! grep -Fq "\"versionName\": \"${APP_VERSION_NAME}\"" "$METADATA_FILE"; then
-              echo "::error::Built APK versionName in ${METADATA_FILE} does not match expected '${APP_VERSION_NAME}'."
-              cat "$METADATA_FILE"
-              exit 1
-            fi
-          fi
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          metadata_path = Path("app/build/outputs/apk/release/output-metadata.json")
+          if not metadata_path.is_file():
+              print(f"::error::Missing release APK metadata file: {metadata_path}")
+              sys.exit(1)
+
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          elements = metadata.get("elements") or []
+          if not elements:
+              print(f"::error::No APK elements found in {metadata_path}: {metadata}")
+              sys.exit(1)
+
+          element = elements[0]
+          expected_version_name = os.environ["APP_VERSION_NAME"]
+          built_version_name = str(element.get("versionName") or "")
+          built_version_code = element.get("versionCode")
+
+          if built_version_name != expected_version_name:
+              print(
+                  f"::error::Built APK versionName '{built_version_name}' in {metadata_path} "
+                  f"does not match expected '{expected_version_name}'."
+              )
+              print(metadata_path.read_text(encoding="utf-8"))
+              sys.exit(1)
+
+          if not isinstance(built_version_code, int) or built_version_code <= 0:
+              print(
+                  f"::error::Invalid built APK versionCode {built_version_code!r} in {metadata_path}."
+              )
+              sys.exit(1)
+
+          print(f"Verified APK metadata: versionName={built_version_name}, versionCode={built_version_code}")
+
+          tag = os.environ["TAG"]
+          event_name = os.environ.get("EVENT_NAME", "")
+          input_overwrite = os.environ.get("INPUT_OVERWRITE", "").lower() == "true"
+          tag_exists = os.environ.get("TAG_EXISTS", "").lower() == "true"
+          release_exists = os.environ.get("RELEASE_EXISTS", "").lower() == "true"
+
+          if input_overwrite or release_exists or (event_name == "workflow_dispatch" and tag_exists):
+              print(
+                  f"Skipping versionCode monotonicity check for '{tag}' "
+                  f"(overwrite={input_overwrite}, release_exists={release_exists}, "
+                  f"event={event_name}, tag_exists={tag_exists})."
+              )
+              sys.exit(0)
+
+          semver_re = re.compile(
+              r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$"
+          )
+
+          def semver_key(t):
+              m = semver_re.match(t)
+              if not m:
+                  return None
+              major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+              pre = m.group(4)
+              if pre is None:
+                  return (major, minor, patch, 1, ())
+              parts = tuple(
+                  (0, int(tok)) if tok.isdigit() else (1, tok)
+                  for tok in re.split(r"[.-]", pre)
+              )
+              return (major, minor, patch, 0, parts)
+
+          current_key = semver_key(tag)
+          tags_proc = subprocess.run(
+              ["git", "tag", "-l", "v*"],
+              text=True,
+              capture_output=True,
+              check=True,
+          )
+          prior_candidates = []
+          for line in tags_proc.stdout.splitlines():
+              cand = line.strip()
+              if not cand or cand == tag:
+                  continue
+              key = semver_key(cand)
+              if key is None:
+                  continue
+              if current_key is None or key < current_key:
+                  prior_candidates.append((key, cand))
+
+          if not prior_candidates:
+              print(f"No prior SemVer release tag found before '{tag}'; skipping versionCode monotonicity check.")
+              sys.exit(0)
+
+          prior_candidates.sort(key=lambda item: item[0])
+          latest_prior_tag = prior_candidates[-1][1]
+
+          gradle_proc = subprocess.run(
+              ["git", "show", f"{latest_prior_tag}:app/build.gradle.kts"],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          if gradle_proc.returncode != 0:
+              print(
+                  f"Unable to read app/build.gradle.kts at prior tag '{latest_prior_tag}'; "
+                  "skipping versionCode monotonicity check."
+              )
+              sys.exit(0)
+
+          vc_match = re.search(
+              r"^\s*versionCode\s*=\s*(?:[^#\n]*?\?:\s*)?(\d+)\b",
+              gradle_proc.stdout,
+              re.MULTILINE,
+          )
+          if not vc_match:
+              print(
+                  f"Unable to parse default versionCode from {latest_prior_tag}:app/build.gradle.kts; "
+                  "skipping versionCode monotonicity check."
+              )
+              sys.exit(0)
+
+          prev_version_code = int(vc_match.group(1))
+          if built_version_code <= prev_version_code:
+              print(
+                  f"::error::Built versionCode ({built_version_code}) for '{tag}' must be greater than "
+                  f"prior tag '{latest_prior_tag}' versionCode ({prev_version_code}). "
+                  "Bump versionCode in app/build.gradle.kts or pass a higher 'version_code' input."
+              )
+              sys.exit(1)
+
+          print(
+              f"versionCode monotonicity OK: {built_version_code} > {prev_version_code} "
+              f"(prior tag: {latest_prior_tag})."
+          )
+          PY
 
           APK_NAME="WearBridge-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"

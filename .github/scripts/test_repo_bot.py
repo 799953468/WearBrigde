@@ -785,12 +785,101 @@ class SlashCommandTests(unittest.TestCase):
         client.commit_check_runs[sha] = [
             {"name": "Test & build", "status": "completed", "conclusion": "success"},
             {"name": "Bot & Config Tests", "status": "completed", "conclusion": "success"},
+            {"name": "PR Title Check (Conventional Commits)", "status": "completed", "conclusion": "success"},
             {"name": "Maintainer Commands", "status": "in_progress", "conclusion": None},
         ]
         send_merge(902, "/merge squash")
         self.assertEqual(client.merged_prs, [(16, sha, "squash")])
         self.assertIn((902, "rocket"), client.reactions)
         self.assertIn("deadbee", client.comments[16][-1]["body"])
+
+    def test_maintainer_merge_refuses_when_required_checks_missing_and_allows_skipped(self) -> None:
+        sha = "b1c2d3e4f5a60718293a4b5c6d7e8f9012345678"
+        pr_en = {
+            "number": 24,
+            "state": "open",
+            "merged": False,
+            "draft": False,
+            "mergeable": True,
+            "mergeable_state": "clean",
+            "title": "docs(readme): clarify watchlink setup",
+            "body": "English documentation update.",
+            "user": {"login": "contrib", "type": "User"},
+            "head": {"sha": sha},
+        }
+        pr_zh = {
+            "number": 25,
+            "state": "open",
+            "merged": False,
+            "draft": False,
+            "mergeable": True,
+            "mergeable_state": "clean",
+            "title": "docs(readme): 补充 WatchLink 说明",
+            "body": "中文文档更新。",
+            "user": {"login": "contrib", "type": "User"},
+            "head": {"sha": sha},
+        }
+        client = FakeGitHubClient(
+            pulls={24: pr_en, 25: pr_zh},
+            commit_check_runs={
+                sha: [
+                    {"name": "PR Title Check (Conventional Commits)", "status": "completed", "conclusion": "success"},
+                    {"name": "Maintainer Commands", "status": "in_progress", "conclusion": None},
+                ]
+            },
+        )
+
+        def send_merge(pr_obj: dict[str, Any], cid: int) -> None:
+            repo_bot.handle_issue_comment(
+                client,
+                {
+                    "action": "created",
+                    "issue": {
+                        "number": pr_obj["number"],
+                        "title": pr_obj["title"],
+                        "body": pr_obj["body"],
+                        "user": pr_obj["user"],
+                        "labels": [],
+                        "pull_request": {
+                            "url": f"https://api.github.com/repos/799953468/WearBrigde/pulls/{pr_obj['number']}"
+                        },
+                    },
+                    "comment": {
+                        "id": cid,
+                        "body": "/merge",
+                        "user": {"login": "799953468", "type": "User"},
+                        "author_association": "OWNER",
+                    },
+                },
+            )
+
+        # (a) Only PR Title Check completed; Test & build and Bot & Config Tests not registered yet
+        send_merge(pr_en, 910)
+        self.assertEqual(client.merged_prs, [])
+        self.assertIn((910, "confused"), client.reactions)
+        en_msg = client.comments[24][-1]["body"]
+        self.assertIn("Missing required CI check", en_msg)
+        self.assertIn("Test & build", en_msg)
+        self.assertIn("Bot & Config Tests", en_msg)
+
+        send_merge(pr_zh, 911)
+        self.assertEqual(client.merged_prs, [])
+        self.assertIn((911, "confused"), client.reactions)
+        zh_msg = client.comments[25][-1]["body"]
+        self.assertIn("缺少必需的 CI 检查项", zh_msg)
+        self.assertIn("Test & build", zh_msg)
+        self.assertIn("Bot & Config Tests", zh_msg)
+
+        # (b) All required checks registered and completed (green or skipped) -> merge succeeds
+        client.commit_check_runs[sha] = [
+            {"name": "PR Title Check (Conventional Commits)", "status": "completed", "conclusion": "success"},
+            {"name": "Bot & Config Tests", "status": "completed", "conclusion": "success"},
+            {"name": "Test & build", "status": "completed", "conclusion": "skipped"},
+            {"name": "Maintainer Commands", "status": "in_progress", "conclusion": None},
+        ]
+        send_merge(pr_en, 912)
+        self.assertEqual(client.merged_prs, [(24, sha, "squash")])
+        self.assertIn((912, "rocket"), client.reactions)
 
     def test_bot_comment_never_triggers_loop(self) -> None:
         client = FakeGitHubClient()

@@ -57,7 +57,7 @@ val localProps = Properties().apply {
 }
 
 fun resolveSetting(envName: String, propName: String): String? =
-    System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }
+    providers.environmentVariable(envName).orNull?.trim()?.takeIf { it.isNotEmpty() }
         ?: providers.gradleProperty(propName).orNull?.trim()?.takeIf { it.isNotEmpty() }
         ?: localProps.getProperty(propName)?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -87,7 +87,7 @@ android {
             .orNull
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        versionCode = overrideVersionCode ?: 13
+        versionCode = overrideVersionCode ?: 14
         versionName = overrideVersionName ?: "0.11.0"
         ndk {
             abiFilters += "arm64-v8a"
@@ -123,6 +123,16 @@ android {
         extraSecret = watchLinkSecret,
     )
     val hasReleaseSigning = signingConfigs.findByName("release") != null
+    val requireReleaseSigning = providers.gradleProperty("requireReleaseSigning")
+        .orElse(providers.environmentVariable("REQUIRE_RELEASE_SIGNING"))
+        .map { it.equals("true", ignoreCase = true) }
+        .getOrElse(false)
+    if (requireReleaseSigning && !hasReleaseSigning) {
+        throw org.gradle.api.GradleException(
+            "Release signing is required (-PrequireReleaseSigning=true) but signing secrets " +
+                "(SIGNING_STORE_FILE / SIGNING_STORE_PASSWORD / SIGNING_KEY_ALIAS) are missing or invalid.",
+        )
+    }
     val releaseIdentity = if (hasReleaseSigning) {
         deriveWatchLinkIdentity(
             storeFile = releaseStoreFile,
@@ -160,6 +170,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        warningsAsErrors = false
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
