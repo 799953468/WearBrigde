@@ -4,6 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Process
+import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.ipc.BridgeSenderValidator
+import com.alfred.wearbridge.core.ipc.SenderValidationResult
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -79,33 +83,94 @@ internal object HookDsl {
         }
     }
 
-    /** Registers a dynamically exported receiver (minSdk 34 always supports RECEIVER_EXPORTED). */
+    /** Registers a sender-authenticated dynamically exported receiver (minSdk 34+). */
     fun registerExportedReceiver(
         context: Context,
         action: String,
         logLabel: String,
+        allowedPackages: Set<String> = setOf(PackageNames.MODULE),
+        allowSelf: Boolean = false,
+        allowPrivilegedShell: Boolean = false,
         onReceive: (Context?, Intent?) -> Unit,
     ) {
-        registerExportedReceiverHandle(context, action, logLabel, onReceive)
+        registerExportedReceiverHandle(
+            context = context,
+            filter = IntentFilter(action),
+            logLabel = logLabel,
+            allowedPackages = allowedPackages,
+            allowSelf = allowSelf,
+            allowPrivilegedShell = allowPrivilegedShell,
+        ) { _, ctx, intent ->
+            onReceive(ctx, intent)
+        }
     }
 
     /**
-     * Registers a dynamically exported receiver and returns the [BroadcastReceiver] handle so
+     * Registers a sender-authenticated dynamically exported receiver and returns the handle so
      * managed hook units can unregister it cleanly upon circuit-breaker rollback.
      */
     fun registerExportedReceiverHandle(
         context: Context,
         action: String,
         logLabel: String,
+        allowedPackages: Set<String> = setOf(PackageNames.MODULE),
+        allowSelf: Boolean = false,
+        allowPrivilegedShell: Boolean = false,
         onReceive: (Context?, Intent?) -> Unit,
+    ): BroadcastReceiver? = registerExportedReceiverHandle(
+        context = context,
+        filter = IntentFilter(action),
+        logLabel = logLabel,
+        allowedPackages = allowedPackages,
+        allowSelf = allowSelf,
+        allowPrivilegedShell = allowPrivilegedShell,
+    ) { _, ctx, intent ->
+        onReceive(ctx, intent)
+    }
+
+    /**
+     * Multi-action / `goAsync()`-capable sender-authenticated dynamically exported receiver.
+     *
+     * Verifies `sentFromUid` / `sentFromPackage` synchronously inside `onReceive()` before
+     * invoking [onReceive].
+     */
+    fun registerExportedReceiverHandle(
+        context: Context,
+        filter: IntentFilter,
+        logLabel: String,
+        allowedPackages: Set<String> = setOf(PackageNames.MODULE),
+        allowSelf: Boolean = false,
+        allowPrivilegedShell: Boolean = false,
+        onReceive: (BroadcastReceiver, Context?, Intent?) -> Unit,
     ): BroadcastReceiver? {
+        val appContext = context.applicationContext ?: context
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                onReceive(ctx, intent)
+                val pm = (ctx?.applicationContext ?: appContext).packageManager
+                val verdict = BridgeSenderValidator.validate(
+                    sentFromUid = sentFromUid,
+                    sentFromPackage = sentFromPackage,
+                    allowedPackages = allowedPackages,
+                    resolvePackageUid = { pkg ->
+                        try {
+                            pm.getPackageUid(pkg, 0)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    },
+                    selfUid = Process.myUid(),
+                    allowSelf = allowSelf,
+                    allowPrivilegedShell = allowPrivilegedShell,
+                )
+                if (verdict is SenderValidationResult.Rejected) {
+                    HookLog.i("rejected $logLabel broadcast (${intent?.action}): ${verdict.reason}")
+                    return
+                }
+                onReceive(this, ctx, intent)
             }
         }
         return try {
-            context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_EXPORTED)
+            appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             receiver
         } catch (t: Throwable) {
             HookLog.e("register $logLabel receiver failed", t)

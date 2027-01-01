@@ -94,6 +94,9 @@ interface DexQuerySession : AutoCloseable {
         signature: ResolutionStrategy.DexStructuralSignature,
         anchorOwner: String?,
     ): List<DexFieldCandidate>
+
+    /** Returns `true` when [literal] appears as a string literal in DEX bytecode. */
+    fun hasStringLiteral(literal: String): Boolean = false
 }
 
 /** Summary of DEX entries discovered across a package's base and split APKs. */

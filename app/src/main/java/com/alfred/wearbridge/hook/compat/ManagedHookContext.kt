@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import com.alfred.wearbridge.core.compat.BreakerOutcome
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
 import com.alfred.wearbridge.core.compat.FailOpenMode
 import com.alfred.wearbridge.core.compat.HookUnitSpec
@@ -126,7 +128,22 @@ internal interface ResolvedHookContext {
         context: Context,
         action: String,
         logLabel: String,
+        allowedPackages: Set<String> = setOf(PackageNames.MODULE),
+        allowSelf: Boolean = false,
+        allowPrivilegedShell: Boolean = false,
         onReceive: (Context?, Intent?) -> Unit,
+    ): BroadcastReceiver?
+
+    /** Registers a multi-action exported receiver tracked for automatic unregistration on rollback. */
+    fun registerReceiver(
+        context: Context,
+        filter: IntentFilter,
+        logLabel: String,
+        allowedPackages: Set<String> = setOf(PackageNames.MODULE),
+        allowSelf: Boolean = false,
+        allowPrivilegedShell: Boolean = false,
+        onRollback: (() -> Unit)? = null,
+        onReceive: (BroadcastReceiver, Context?, Intent?) -> Unit,
     ): BroadcastReceiver?
 }
 
@@ -138,6 +155,7 @@ internal interface ResolvedHookContext {
 internal class UnitResourceTracker {
     private val handles = CopyOnWriteArrayList<ManagedHookHandle>()
     private val receivers = CopyOnWriteArrayList<Pair<Context, BroadcastReceiver>>()
+    private val rollbackCallbacks = CopyOnWriteArrayList<() -> Unit>()
     private val hookCount = AtomicInteger(0)
 
     val installedHookCount: Int
@@ -148,8 +166,11 @@ internal class UnitResourceTracker {
         hookCount.incrementAndGet()
     }
 
-    fun addReceiver(context: Context, receiver: BroadcastReceiver) {
+    fun addReceiver(context: Context, receiver: BroadcastReceiver, onRollback: (() -> Unit)? = null) {
         receivers.add(context to receiver)
+        if (onRollback != null) {
+            rollbackCallbacks.add(onRollback)
+        }
     }
 
     /** Unhooks all tracked handles and unregisters all tracked receivers idempotently. */
@@ -163,6 +184,11 @@ internal class UnitResourceTracker {
         receivers.clear()
         for ((ctx, receiver) in pendingReceivers) {
             ignoreErrors { ctx.unregisterReceiver(receiver) }
+        }
+        val pendingCallbacks = ArrayList(rollbackCallbacks)
+        rollbackCallbacks.clear()
+        for (cb in pendingCallbacks) {
+            ignoreErrors { cb() }
         }
     }
 }
@@ -276,11 +302,46 @@ internal class ManagedHookContextImpl(
         context: Context,
         action: String,
         logLabel: String,
+        allowedPackages: Set<String>,
+        allowSelf: Boolean,
+        allowPrivilegedShell: Boolean,
         onReceive: (Context?, Intent?) -> Unit,
     ): BroadcastReceiver? {
-        val receiver = HookDsl.registerExportedReceiverHandle(context, action, logLabel, onReceive)
-            ?: return null
-        resourceTracker.addReceiver(context, receiver)
+        val appCtx = context.applicationContext ?: context
+        val receiver = HookDsl.registerExportedReceiverHandle(
+            context = appCtx,
+            action = action,
+            logLabel = logLabel,
+            allowedPackages = allowedPackages,
+            allowSelf = allowSelf,
+            allowPrivilegedShell = allowPrivilegedShell,
+            onReceive = onReceive,
+        ) ?: return null
+        resourceTracker.addReceiver(appCtx, receiver)
+        return receiver
+    }
+
+    override fun registerReceiver(
+        context: Context,
+        filter: IntentFilter,
+        logLabel: String,
+        allowedPackages: Set<String>,
+        allowSelf: Boolean,
+        allowPrivilegedShell: Boolean,
+        onRollback: (() -> Unit)?,
+        onReceive: (BroadcastReceiver, Context?, Intent?) -> Unit,
+    ): BroadcastReceiver? {
+        val appCtx = context.applicationContext ?: context
+        val receiver = HookDsl.registerExportedReceiverHandle(
+            context = appCtx,
+            filter = filter,
+            logLabel = logLabel,
+            allowedPackages = allowedPackages,
+            allowSelf = allowSelf,
+            allowPrivilegedShell = allowPrivilegedShell,
+            onReceive = onReceive,
+        ) ?: return null
+        resourceTracker.addReceiver(appCtx, receiver, onRollback)
         return receiver
     }
 

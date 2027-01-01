@@ -176,6 +176,8 @@ internal object SHealthDumpHook {
                 context = application,
                 action = HealthBridgeContract.ACTION_DUMP,
                 logLabel = "SHealth dump",
+                allowedPackages = setOf(PackageNames.MODULE),
+                allowPrivilegedShell = true,
             ) { _, intent ->
                 if (!HookConfig.current().miHealthSync) {
                     HookLog.i("dump broadcast ignored (miHealthSync disabled)")
@@ -623,7 +625,7 @@ internal object SHealthDumpHook {
             HookLog.i("opened own secure database handle: $path")
             handle
         } finally {
-            openingSelf.set(false)
+            openingSelf.remove()
         }
     }
 
@@ -795,28 +797,16 @@ internal object SHealthDumpHook {
         src.delete()
     }
 
-    private fun publishQueue(context: Application, outDir: File) = safely("publish queue") {
-        val pubDir = context.getExternalFilesDir(HealthBridgeContract.DIR_NAME) ?: return@safely
-        pubDir.mkdirs()
-        // Publish queue & stats before `done` so readers observing `done` always see complete data.
-        val files = arrayOf(
-            HealthBridgeContract.QUEUE_FILE_NAME,
-            HealthBridgeContract.QUEUE_STATS_FILE_NAME,
-            HealthBridgeContract.DONE_FILE_NAME,
-        )
-        for (name in files) {
-            val src = File(outDir, name)
-            if (!src.exists()) continue
-            val dst = File(pubDir, name)
-            val tmp = File(pubDir, "$name.tmp")
-            src.copyTo(tmp, overwrite = true)
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
+    private fun publishQueue(context: Application, @Suppress("UNUSED_PARAMETER") outDir: File) =
+        safely("cleanup legacy external health queue") {
+            // Keep decrypted health data strictly in private internal storage (`outDir`) rather
+            // than mirroring plaintext health records to external storage (`/sdcard/Android/data`).
+            val legacyPubDir = context.getExternalFilesDir(HealthBridgeContract.DIR_NAME) ?: return@safely
+            if (legacyPubDir.exists()) {
+                legacyPubDir.deleteRecursively()
+                HookLog.i("removed legacy external health queue dir: ${legacyPubDir.absolutePath}")
             }
         }
-        HookLog.i("queue published: ${pubDir.absolutePath}")
-    }
 
     private fun exportTable(db: Any, rowsDir: File, table: String) {
         val file = File(rowsDir, table.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".jsonl")

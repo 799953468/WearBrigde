@@ -82,9 +82,8 @@ internal object WatchAlarmHook {
     @Volatile
     private var lastListReportAt = 0L
 
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchAlarm").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.worker
 
     private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
         if (!HookConfig.current().alarmSync) return null
@@ -385,28 +384,33 @@ internal object WatchAlarmHook {
             addAction(AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED)
             addAction(AlarmBridgeContract.ACTION_ALARM_SYNC_NOW)
         }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val action = intent?.action ?: return
-                val ctx = context?.applicationContext ?: app
-                if (!isBridgeActive(ctx)) return
-                when (action) {
-                    AlarmBridgeContract.ACTION_ALARM_LIST_CHANGED ->
-                        onDeskClockListChanged(ctx, cl, intent, goAsync())
+        val registered = HookDsl.registerExportedReceiverHandle(
+            context = app,
+            filter = filter,
+            logLabel = "watch alarm bridge",
+            allowedPackages = setOf(PackageNames.DESKCLOCK, PackageNames.MODULE),
+            allowPrivilegedShell = true,
+        ) { receiver, context, intent ->
+            val action = intent?.action ?: return@registerExportedReceiverHandle
+            val ctx = context?.applicationContext ?: app
+            if (!isBridgeActive(ctx)) return@registerExportedReceiverHandle
+            when (action) {
+                AlarmBridgeContract.ACTION_ALARM_LIST_CHANGED ->
+                    onDeskClockListChanged(ctx, cl, intent, receiver.goAsync())
 
-                    AlarmBridgeContract.ACTION_ALARM_ALERT_STARTED ->
-                        onDeskClockAlertStarted(ctx, cl, intent, goAsync())
+                AlarmBridgeContract.ACTION_ALARM_ALERT_STARTED ->
+                    onDeskClockAlertStarted(ctx, cl, intent, receiver.goAsync())
 
-                    AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED ->
-                        onDeskClockAlertStopped(ctx, cl, intent, goAsync())
+                AlarmBridgeContract.ACTION_ALARM_ALERT_STOPPED ->
+                    onDeskClockAlertStopped(ctx, cl, intent, receiver.goAsync())
 
-                    AlarmBridgeContract.ACTION_ALARM_SYNC_NOW ->
-                        onManualSyncRequested(ctx, cl, goAsync())
-                }
+                AlarmBridgeContract.ACTION_ALARM_SYNC_NOW ->
+                    onManualSyncRequested(ctx, cl, receiver.goAsync())
             }
         }
-        safely("register watch alarm receiver") {
-            app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        if (registered == null) {
+            receiverRegistered.set(false)
+        } else {
             HookLog.i("watch alarm bridge receiver registered")
         }
     }

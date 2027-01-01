@@ -57,9 +57,8 @@ internal object WatchWorldClockHook {
     private val receiverRegistered = AtomicBoolean(false)
     private val latestSnapshot = AtomicReference<List<BridgeWorldClockCity>?>(null)
 
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchWorldClock").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.worker
 
     private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
         if (!ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_WORLD_CLOCK_SYNC_ENABLED, true)) {
@@ -221,27 +220,32 @@ internal object WatchWorldClockHook {
             addAction(ClockBridgeContract.ACTION_WORLDCLOCK_LIST_CHANGED)
             addAction(ClockBridgeContract.ACTION_WORLDCLOCK_SYNC_NOW)
         }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val action = intent?.action ?: return
-                val ctx = context?.applicationContext ?: app
-                if (!isBridgeActive(ctx)) return
-                when (action) {
-                    ClockBridgeContract.ACTION_WORLDCLOCK_LIST_CHANGED -> {
-                        val json = intent.getStringExtra(ClockBridgeContract.EXTRA_WORLDCLOCKS_JSON)
-                        if (!json.isNullOrBlank()) {
-                            latestSnapshot.set(WorldClockCodec.decodeBridgeList(json))
-                        }
-                        triggerWorldClockSync(ctx, cl, goAsync(), "world clock list changed")
+        val registered = HookDsl.registerExportedReceiverHandle(
+            context = app,
+            filter = filter,
+            logLabel = "watch world clock bridge",
+            allowedPackages = setOf(PackageNames.DESKCLOCK, PackageNames.MODULE),
+            allowPrivilegedShell = true,
+        ) { receiver, context, intent ->
+            val action = intent?.action ?: return@registerExportedReceiverHandle
+            val ctx = context?.applicationContext ?: app
+            if (!isBridgeActive(ctx)) return@registerExportedReceiverHandle
+            when (action) {
+                ClockBridgeContract.ACTION_WORLDCLOCK_LIST_CHANGED -> {
+                    val json = intent.getStringExtra(ClockBridgeContract.EXTRA_WORLDCLOCKS_JSON)
+                    if (!json.isNullOrBlank()) {
+                        latestSnapshot.set(WorldClockCodec.decodeBridgeList(json))
                     }
-
-                    ClockBridgeContract.ACTION_WORLDCLOCK_SYNC_NOW ->
-                        triggerWorldClockSync(ctx, cl, goAsync(), "manual world clock sync")
+                    triggerWorldClockSync(ctx, cl, receiver.goAsync(), "world clock list changed")
                 }
+
+                ClockBridgeContract.ACTION_WORLDCLOCK_SYNC_NOW ->
+                    triggerWorldClockSync(ctx, cl, receiver.goAsync(), "manual world clock sync")
             }
         }
-        safely("register watch world clock receiver") {
-            app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        if (registered == null) {
+            receiverRegistered.set(false)
+        } else {
             HookLog.i("watch world clock bridge receiver registered")
         }
     }

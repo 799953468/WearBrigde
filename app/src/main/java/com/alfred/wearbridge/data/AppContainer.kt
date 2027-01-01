@@ -52,9 +52,13 @@ import com.alfred.wearbridge.data.watchlink.WatchPluginRepository
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -139,12 +143,15 @@ class AppContainer(
     val targetPackageCatalog: AndroidTargetPackageCatalog = AndroidTargetPackageCatalog(appContext)
     val adaptationCatalogRepository: AdaptationCatalogRepository = AdaptationCatalogRepository.create(appContext)
     val compatRemoteStore: CompatRemoteStore = CompatRemoteStore.create(appContext)
+    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val compatRepository: CompatRepository = CompatRepository(
         remoteStore = compatRemoteStore,
         packageCatalog = targetPackageCatalog,
         registryProvider = { WearBridgeHookCatalog.registry },
         configProvider = { configRepository.currentSyncConfig() },
         adaptationCatalogRepository = adaptationCatalogRepository,
+        deferInitialRebuild = true,
     )
     private val compatApkAccessProvider: DefaultApkAccessProvider = DefaultApkAccessProvider(
         stagingRootDir = File(appContext.cacheDir, "compat_scan"),
@@ -157,6 +164,14 @@ class AppContainer(
         apkAccessProvider = compatApkAccessProvider,
         moduleVersionCode = BuildConfig.VERSION_CODE,
         androidSdkInt = Build.VERSION.SDK_INT,
+        variantProbesProvider = { pkg ->
+            adaptationCatalogRepository.currentCatalog()
+                .appsByPackage(pkg)
+                .asSequence()
+                .flatMap { it.variants.asSequence() }
+                .flatMap { it.probes.asSequence() }
+                .toList()
+        },
     )
     val compatScanScheduler: CompatScanScheduler = CompatScanScheduler(appContext)
     val compatScanOrchestrator: CompatScanOrchestrator = CompatScanOrchestrator(
@@ -242,15 +257,18 @@ class AppContainer(
 
     private val packageChangeReceiver = PackageChangeReceiver(
         onScanPackage = { pkg ->
+            targetPackageCatalog.invalidate(pkg)
             compatScanOrchestrator.launchScanPackage(pkg, force = false)
         },
         onRemovePackage = { pkg ->
+            targetPackageCatalog.invalidate(pkg)
             compatRepository.recordPackageRemoved(pkg)
         },
     )
 
     /** Re-probes host ROM capabilities, pushes updated `cap_*` keys to hooks, and reconciles schedulers. */
     fun refreshDeviceCapabilities(): DeviceCapabilities {
+        targetPackageCatalog.invalidateAll()
         val next = deviceCapabilityProbe.refresh()
         RemoteConfigPublisher.pushNow()
         healthSyncScheduler.syncPeriodicSchedule(EffectiveConfig(configRepository.currentSyncConfig(), next))
@@ -277,14 +295,16 @@ class AppContainer(
             appContext.registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } catch (_: Throwable) {
         }
-        packageChangeReceiver.onInspectedPackageChanged = { _ ->
+        updateRepository.bindPreferences(appContext)
+        packageChangeReceiver.onInspectedPackageChanged = { pkg ->
+            targetPackageCatalog.invalidate(pkg)
             refreshDeviceCapabilities()
         }
         try {
             appContext.registerReceiver(
                 packageChangeReceiver,
                 PackageChangeReceiver.intentFilter(),
-                Context.RECEIVER_EXPORTED,
+                Context.RECEIVER_NOT_EXPORTED,
             )
         } catch (_: Throwable) {
         }
@@ -292,6 +312,9 @@ class AppContainer(
             SyncConfig.sharedPrefs(appContext)
                 .registerOnSharedPreferenceChangeListener(wearingMuteConfigListener)
         } catch (_: Throwable) {
+        }
+        appScope.launch {
+            compatRepository.refreshState(configRepository.currentSyncConfig())
         }
         RemoteConfigPublisher.setCapabilitySnapshotProvider { effectiveConfig().toCapabilitySnapshot() }
         RemoteConfigPublisher.addServiceObserver(compatServiceObserver)

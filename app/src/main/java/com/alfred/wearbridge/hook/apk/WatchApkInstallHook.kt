@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -83,9 +84,8 @@ internal object WatchApkInstallHook {
     private val activePush = AtomicReference<ActivePush?>(null)
     private val appRef = AtomicReference<Application?>(null)
 
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchApkPush").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.transferWorker
 
     private val bridgeReceiverComponent = ComponentName(
         PackageNames.MODULE,
@@ -184,76 +184,76 @@ internal object WatchApkInstallHook {
     private fun registerPushReceiver(app: Application, cl: ClassLoader) {
         if (!receiverRegistered.compareAndSet(false, true)) return
         val filter = IntentFilter(BridgeActions.WATCH_APK_PUSH)
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != BridgeActions.WATCH_APK_PUSH) return
-                val uriString = intent.getStringExtra(BridgeActions.EXTRA_APK_URI)?.trim().orEmpty()
-                val rawFileName = intent.getStringExtra(BridgeActions.EXTRA_APK_FILE_NAME)
-                val appName = intent.getStringExtra(BridgeActions.EXTRA_APK_APP_NAME)?.trim().orEmpty()
-                val packageName = intent.getStringExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME)?.trim().orEmpty()
-                val pushId = intent.getStringExtra(BridgeActions.EXTRA_APK_PUSH_ID)?.trim().orEmpty()
-                val preferWifiDirect = intent.getBooleanExtra(BridgeActions.EXTRA_APK_PREFER_WIFI_DIRECT, true)
-                val fileName = WatchApkFileNamePolicy.sanitizeFileName(rawFileName, packageName)
+        val registered = HookDsl.registerExportedReceiverHandle(
+            context = app,
+            filter = filter,
+            logLabel = "watch apk push",
+            allowedPackages = setOf(PackageNames.MODULE),
+        ) { receiver, _, intent ->
+            if (intent == null || intent.action != BridgeActions.WATCH_APK_PUSH) return@registerExportedReceiverHandle
+            val uriString = intent.getStringExtra(BridgeActions.EXTRA_APK_URI)?.trim().orEmpty()
+            val rawFileName = intent.getStringExtra(BridgeActions.EXTRA_APK_FILE_NAME)
+            val appName = intent.getStringExtra(BridgeActions.EXTRA_APK_APP_NAME)?.trim().orEmpty()
+            val packageName = intent.getStringExtra(BridgeActions.EXTRA_APK_PACKAGE_NAME)?.trim().orEmpty()
+            val pushId = intent.getStringExtra(BridgeActions.EXTRA_APK_PUSH_ID)?.trim().orEmpty()
+            val preferWifiDirect = intent.getBooleanExtra(BridgeActions.EXTRA_APK_PREFER_WIFI_DIRECT, true)
+            val fileName = WatchApkFileNamePolicy.sanitizeFileName(rawFileName, packageName)
 
-                HookLog.i("watch apk push received in ${app.packageName}: file=$fileName, preferWifi=$preferWifiDirect, pushId=$pushId")
+            HookLog.i("watch apk push received in ${app.packageName}: file=$fileName, preferWifi=$preferWifiDirect, pushId=$pushId")
 
-                if (uriString.isEmpty()) {
-                    HookLog.i("watch apk push rejected in ${app.packageName}: empty uri")
-                    reportResult(
-                        context = app,
-                        stage = WatchApkPushStage.FAILED,
-                        success = false,
-                        transport = WatchApkTransport.UNKNOWN,
-                        appName = appName,
-                        packageName = packageName,
-                        fileName = fileName,
-                        detail = "收到空的 APK 地址，无法推送",
-                        pushId = pushId,
-                    )
-                    return
-                }
+            if (uriString.isEmpty()) {
+                HookLog.i("watch apk push rejected in ${app.packageName}: empty uri")
+                reportResult(
+                    context = app,
+                    stage = WatchApkPushStage.FAILED,
+                    success = false,
+                    transport = WatchApkTransport.UNKNOWN,
+                    appName = appName,
+                    packageName = packageName,
+                    fileName = fileName,
+                    detail = "收到空的 APK 地址，无法推送",
+                    pushId = pushId,
+                )
+                return@registerExportedReceiverHandle
+            }
 
-                val pendingResult = goAsync()
-                try {
-                    worker.execute {
-                        try {
-                            handlePush(
-                                app = app,
-                                cl = cl,
-                                uriString = uriString,
-                                fileName = fileName,
-                                appName = appName,
-                                packageName = packageName,
-                                preferWifiDirect = preferWifiDirect,
-                                pushId = pushId,
-                            )
-                        } catch (t: Throwable) {
-                            HookLog.e("watch apk push failed ($fileName)", t)
-                            reportFinal(
-                                context = app,
-                                push = activePush.get(),
-                                success = false,
-                                transport = WatchApkTransport.UNKNOWN,
-                                detail = "手表插件推送 APK 失败：${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-                            )
-                        } finally {
-                            ignoreErrors { pendingResult.finish() }
-                        }
+            val pendingResult = receiver.goAsync()
+            try {
+                worker.execute {
+                    try {
+                        handlePush(
+                            app = app,
+                            cl = cl,
+                            uriString = uriString,
+                            fileName = fileName,
+                            appName = appName,
+                            packageName = packageName,
+                            preferWifiDirect = preferWifiDirect,
+                            pushId = pushId,
+                        )
+                    } catch (t: Throwable) {
+                        HookLog.e("watch apk push failed ($fileName)", t)
+                        reportFinal(
+                            context = app,
+                            push = activePush.get(),
+                            success = false,
+                            transport = WatchApkTransport.UNKNOWN,
+                            detail = "手表插件推送 APK 失败：${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+                        )
+                    } finally {
+                        ignoreErrors { pendingResult.finish() }
                     }
-                } catch (t: Throwable) {
-                    HookLog.e("watch apk worker rejected ($fileName)", t)
-                    ignoreErrors { pendingResult.finish() }
                 }
+            } catch (t: Throwable) {
+                HookLog.e("watch apk worker rejected ($fileName)", t)
+                ignoreErrors { pendingResult.finish() }
             }
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        if (registered == null) {
+            receiverRegistered.set(false)
         } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            app.registerReceiver(receiver, filter)
+            HookLog.i("watch apk push receiver registered")
         }
-        HookLog.i("watch apk push receiver registered")
     }
 
     private fun handlePush(

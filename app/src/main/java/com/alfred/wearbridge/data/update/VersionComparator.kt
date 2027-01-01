@@ -46,9 +46,6 @@ sealed interface UpdateCheckResult {
  * parsers. Contains zero Android framework or `org.json` runtime dependencies.
  */
 object VersionComparator {
-    private val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
-    private val linkRegex = Regex("""href="([^"]*/releases/tag/[^"]+)"""")
-    private val updatedRegex = Regex("<updated>([^<]+)</updated>")
 
     /**
      * SemVer-compatible comparison with pre-release precedence and build metadata ignored:
@@ -111,30 +108,22 @@ object VersionComparator {
         fallbackReleaseUrl: String = PackageNames.RELEASES_URL,
         channel: UpdateChannel = UpdateChannel.STABLE,
     ): UpdateCheckResult {
-        val entries = entryRegex.findAll(xml).toList()
-        if (entries.isEmpty()) return UpdateCheckResult.Failed("响应缺少版本条目")
+        val parsed = when (val result = AtomFeedParser.parseReleaseEntries(xml, fallbackReleaseUrl)) {
+            is AtomFeedParseResult.Failed -> return UpdateCheckResult.Failed(result.message)
+            is AtomFeedParseResult.Parsed -> result.entries
+        }
 
-        var sawValidTag = false
         var best: UpdateInfo? = null
-
-        for (match in entries) {
-            val entry = match.groupValues[1]
-            val link = linkRegex.find(entry)?.groupValues?.get(1)?.trim() ?: continue
-            val tag = link.substringAfterLast('/').trim()
-            if (tag.isEmpty()) continue
-            sawValidTag = true
-
-            val entryIsPrerelease = isPrerelease(tag)
+        for (entry in parsed) {
+            val entryIsPrerelease = isPrerelease(entry.tag)
             if (channel == UpdateChannel.STABLE && entryIsPrerelease) continue
 
-            val version = normalizeVersion(tag)
-            val updated = updatedRegex.find(entry)?.groupValues?.get(1).orEmpty().trim()
             val candidate = UpdateInfo(
-                tag = tag,
-                version = version,
-                releaseUrl = link.ifBlank { fallbackReleaseUrl },
+                tag = entry.tag,
+                version = normalizeVersion(entry.tag),
+                releaseUrl = entry.releaseUrl,
                 notes = "",
-                publishedAt = updated,
+                publishedAt = entry.publishedAt,
                 isPrerelease = entryIsPrerelease,
             )
 
@@ -144,7 +133,6 @@ object VersionComparator {
             }
         }
 
-        if (!sawValidTag) return UpdateCheckResult.Failed("响应缺少版本链接")
         val selected = best ?: return UpdateCheckResult.UpToDate
         return if (isNewer(selected.version, currentVersion)) {
             UpdateCheckResult.Available(selected)

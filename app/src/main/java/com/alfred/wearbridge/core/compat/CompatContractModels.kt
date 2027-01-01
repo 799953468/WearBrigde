@@ -275,6 +275,8 @@ data class PackageScanManifest(
     val scanFallbackReason: ScanFallbackReason? = null,
     val fingerprint: ApkFingerprint,
     val units: Map<String, ScannedUnitResult>,
+    val dexObservedClasses: Set<String> = emptySet(),
+    val dexObservedStrings: Set<String> = emptySet(),
 )
 
 /** Single unit entry in an [InstallSummaryPayload]. */

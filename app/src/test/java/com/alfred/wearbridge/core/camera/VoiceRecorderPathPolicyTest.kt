@@ -21,8 +21,11 @@ class VoiceRecorderPathPolicyTest {
 
         val cmd = VoiceRecorderPathPolicy.buildRootCopyCommand(valid)
         assertEquals(
-            "mkdir -p '/sdcard/MIUI/sound_recorder' && " +
-                "cp -f '/sdcard/Recordings/Sounds/Watch/Voice 001.m4a' " +
+            "[ -f '/sdcard/Recordings/Sounds/Watch/Voice 001.m4a' ] && " +
+                "[ ! -L '/sdcard/Recordings/Sounds/Watch/Voice 001.m4a' ] && " +
+                "mkdir -p '/sdcard/MIUI/sound_recorder' && " +
+                "[ ! -L '/sdcard/MIUI/sound_recorder/Voice 001.m4a' ] && " +
+                "cp -P -f '/sdcard/Recordings/Sounds/Watch/Voice 001.m4a' " +
                 "'/sdcard/MIUI/sound_recorder/Voice 001.m4a' && " +
                 "chmod 0664 '/sdcard/MIUI/sound_recorder/Voice 001.m4a'",
             cmd,
@@ -126,8 +129,11 @@ class VoiceRecorderPathPolicyTest {
             colorOsResult as VoiceRecorderPathPolicy.ValidationResult.Valid,
         )
         assertEquals(
-            "mkdir -p '/sdcard/Music/Recordings/Standard Recordings' && " +
-                "cp -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
+            "[ -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' ] && " +
+                "[ ! -L '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' ] && " +
+                "mkdir -p '/sdcard/Music/Recordings/Standard Recordings' && " +
+                "[ ! -L '/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a' ] && " +
+                "cp -P -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
                 "'/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a' && " +
                 "chmod 0664 '/sdcard/Music/Recordings/Standard Recordings/Memo 01.m4a'",
             cmd,
@@ -149,8 +155,11 @@ class VoiceRecorderPathPolicyTest {
             colorOsWatchResult as VoiceRecorderPathPolicy.ValidationResult.Valid,
         )
         assertEquals(
-            "mkdir -p '/sdcard/Music/Recordings/Watch Recordings' && " +
-                "cp -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
+            "[ -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' ] && " +
+                "[ ! -L '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' ] && " +
+                "mkdir -p '/sdcard/Music/Recordings/Watch Recordings' && " +
+                "[ ! -L '/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a' ] && " +
+                "cp -P -f '/sdcard/Recordings/Sounds/Watch/Memo 01.m4a' " +
                 "'/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a' && " +
                 "chmod 0664 '/sdcard/Music/Recordings/Watch Recordings/Memo 01.m4a'",
             watchCmd,

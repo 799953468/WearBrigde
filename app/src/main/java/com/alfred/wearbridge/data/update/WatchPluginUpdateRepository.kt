@@ -240,9 +240,6 @@ class WatchPluginUpdateRepository(
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 10_000
 
-        private val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
-        private val linkRegex = Regex("""href="([^"]*/releases/tag/[^"]+)"""")
-        private val updatedRegex = Regex("<updated>([^<]+)</updated>")
 
         fun defaultApkDownloadUrl(tag: String): String {
             val trimmed = tag.trim()
@@ -275,36 +272,24 @@ class WatchPluginUpdateRepository(
             known: KnownWatchPluginVersion = KnownWatchPluginVersion(),
             fallbackReleaseUrl: String = PackageNames.WATCH_PLUGIN_RELEASES_URL,
         ): WatchPluginUpdateCheckResult {
-            val entries = entryRegex.findAll(xml).toList()
-            if (entries.isEmpty()) {
-                return WatchPluginUpdateCheckResult.Failed("响应缺少版本条目")
+            val parsed = when (val result = AtomFeedParser.parseReleaseEntries(xml, fallbackReleaseUrl)) {
+                is AtomFeedParseResult.Failed -> return WatchPluginUpdateCheckResult.Failed(result.message)
+                is AtomFeedParseResult.Parsed -> result.entries
             }
-
-            val candidates = ArrayList<ReleaseCandidate>()
-            for (match in entries) {
-                val entry = match.groupValues[1]
-                val link = linkRegex.find(entry)?.groupValues?.get(1)?.trim() ?: continue
-                val tag = link.substringAfterLast('/').trim()
-                if (tag.isEmpty()) continue
-                val updated = updatedRegex.find(entry)?.groupValues?.get(1).orEmpty().trim()
-                candidates.add(
-                    ReleaseCandidate(
-                        tag = tag,
-                        htmlUrl = link.ifBlank { fallbackReleaseUrl },
-                        body = "",
-                        publishedAt = updated,
-                        draft = false,
-                        prerelease = VersionComparator.isPrerelease(tag),
-                        apkDownloadUrl = defaultApkDownloadUrl(tag),
-                        apkFileName = UpdateDownloader.apkFileNameForTag(
-                            tag = tag,
-                            filePrefix = UpdateDownloader.WATCH_PLUGIN_FILE_PREFIX,
-                        ),
+            val candidates = parsed.map { entry ->
+                ReleaseCandidate(
+                    tag = entry.tag,
+                    htmlUrl = entry.releaseUrl,
+                    body = "",
+                    publishedAt = entry.publishedAt,
+                    draft = false,
+                    prerelease = VersionComparator.isPrerelease(entry.tag),
+                    apkDownloadUrl = defaultApkDownloadUrl(entry.tag),
+                    apkFileName = UpdateDownloader.apkFileNameForTag(
+                        tag = entry.tag,
+                        filePrefix = UpdateDownloader.WATCH_PLUGIN_FILE_PREFIX,
                     ),
                 )
-            }
-            if (candidates.isEmpty()) {
-                return WatchPluginUpdateCheckResult.Failed("响应缺少版本链接")
             }
             return selectLatestRelease(
                 candidates = candidates,

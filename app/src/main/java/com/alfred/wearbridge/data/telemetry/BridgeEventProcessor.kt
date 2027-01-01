@@ -2,6 +2,8 @@ package com.alfred.wearbridge.data.telemetry
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.widget.Toast
@@ -607,10 +609,21 @@ class BridgeEventProcessor(
     }
 
     private fun showSyncToast(context: Context, message: String) {
-        try {
-            Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
-        } catch (_: Throwable) {
-            // Background toast may fail on restricted contexts; ignore silently.
+        val appContext = context.applicationContext
+        val show = Runnable {
+            try {
+                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+                // Background toast may fail on restricted contexts; ignore silently.
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            show.run()
+        } else {
+            try {
+                Handler(Looper.getMainLooper()).post(show)
+            } catch (_: Throwable) {
+            }
         }
     }
 }

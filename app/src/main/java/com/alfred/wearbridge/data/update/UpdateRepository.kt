@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.alfred.wearbridge.BuildConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.data.config.ConfigRepository
 import java.net.HttpURLConnection
 import java.net.URL
@@ -234,14 +235,14 @@ class UpdateRepository(
         }
 
         fun parseSingleReleaseJson(json: String): ReleaseCandidate {
-            val parsed = SimpleJsonParser(json).parseRoot()
+            val parsed = PureJson.parse(json)
             val obj = parsed as? Map<*, *>
                 ?: throw IllegalArgumentException("Expected JSON object for release")
             return mapToCandidate(obj)
         }
 
         fun parseReleasesListJson(json: String): List<ReleaseCandidate> {
-            val parsed = SimpleJsonParser(json).parseRoot()
+            val parsed = PureJson.parse(json)
             val array = parsed as? List<*>
                 ?: throw IllegalArgumentException("Expected JSON array for releases list")
             return array.mapNotNull { item ->
@@ -350,188 +351,3 @@ class UpdateRepository(
     }
 }
 
-/**
- * Minimal RFC 8259 compliant recursive-descent JSON parser with zero Android / `org.json`
- * runtime dependencies so GitHub Release JSON parsing runs identically on Android and pure JVM tests.
- */
-private class SimpleJsonParser(private val input: String) {
-    private var index: Int = 0
-
-    fun parseRoot(): Any? {
-        skipWhitespace()
-        val value = parseValue(depth = 0)
-        skipWhitespace()
-        if (index != input.length) {
-            throw IllegalArgumentException("Unexpected trailing character at $index")
-        }
-        return value
-    }
-
-    private fun parseValue(depth: Int): Any? {
-        if (depth > MAX_DEPTH) throw IllegalArgumentException("JSON nesting too deep")
-        skipWhitespace()
-        if (index >= input.length) throw IllegalArgumentException("Unexpected end of JSON")
-        return when (input[index]) {
-            '{' -> parseObject(depth + 1)
-            '[' -> parseArray(depth + 1)
-            '"' -> parseString()
-            't' -> parseLiteral("true", true)
-            'f' -> parseLiteral("false", false)
-            'n' -> parseLiteral("null", null)
-            '-', in '0'..'9' -> parseNumber()
-            else -> throw IllegalArgumentException("Unexpected character '${input[index]}' at $index")
-        }
-    }
-
-    private fun parseObject(depth: Int): Map<String, Any?> {
-        expect('{')
-        skipWhitespace()
-        val result = LinkedHashMap<String, Any?>()
-        if (peek('}')) {
-            index++
-            return result
-        }
-        while (true) {
-            skipWhitespace()
-            val key = parseString()
-            skipWhitespace()
-            expect(':')
-            val value = parseValue(depth)
-            result[key] = value
-            skipWhitespace()
-            when {
-                peek(',') -> index++
-                peek('}') -> {
-                    index++
-                    return result
-                }
-
-                else -> throw IllegalArgumentException("Expected ',' or '}' at $index")
-            }
-        }
-    }
-
-    private fun parseArray(depth: Int): List<Any?> {
-        expect('[')
-        skipWhitespace()
-        val result = ArrayList<Any?>()
-        if (peek(']')) {
-            index++
-            return result
-        }
-        while (true) {
-            result.add(parseValue(depth))
-            skipWhitespace()
-            when {
-                peek(',') -> index++
-                peek(']') -> {
-                    index++
-                    return result
-                }
-
-                else -> throw IllegalArgumentException("Expected ',' or ']' at $index")
-            }
-        }
-    }
-
-    private fun parseString(): String {
-        expect('"')
-        val sb = StringBuilder()
-        while (index < input.length) {
-            val ch = input[index++]
-            when (ch) {
-                '"' -> return sb.toString()
-                '\\' -> {
-                    if (index >= input.length) throw IllegalArgumentException("Unterminated escape")
-                    when (val esc = input[index++]) {
-                        '"' -> sb.append('"')
-                        '\\' -> sb.append('\\')
-                        '/' -> sb.append('/')
-                        'b' -> sb.append('\b')
-                        'f' -> sb.append('\u000C')
-                        'n' -> sb.append('\n')
-                        'r' -> sb.append('\r')
-                        't' -> sb.append('\t')
-                        'u' -> {
-                            if (index + 4 > input.length) {
-                                throw IllegalArgumentException("Incomplete unicode escape at $index")
-                            }
-                            val hex = input.substring(index, index + 4)
-                            val codeUnit = hex.toIntOrNull(16)
-                                ?: throw IllegalArgumentException("Invalid unicode escape \\u$hex")
-                            sb.append(codeUnit.toChar())
-                            index += 4
-                        }
-
-                        else -> throw IllegalArgumentException("Invalid escape '\\$esc' at ${index - 1}")
-                    }
-                }
-
-                else -> sb.append(ch)
-            }
-        }
-        throw IllegalArgumentException("Unterminated string literal")
-    }
-
-    private fun parseNumber(): Number {
-        val start = index
-        if (peek('-')) index++
-        var hasDigits = false
-        while (index < input.length && input[index] in '0'..'9') {
-            hasDigits = true
-            index++
-        }
-        if (!hasDigits) throw IllegalArgumentException("Invalid number at $start")
-        var isFloat = false
-        if (peek('.')) {
-            isFloat = true
-            index++
-            var fracDigits = false
-            while (index < input.length && input[index] in '0'..'9') {
-                fracDigits = true
-                index++
-            }
-            if (!fracDigits) throw IllegalArgumentException("Invalid fraction at $start")
-        }
-        if (peek('e') || peek('E')) {
-            isFloat = true
-            index++
-            if (peek('+') || peek('-')) index++
-            var expDigits = false
-            while (index < input.length && input[index] in '0'..'9') {
-                expDigits = true
-                index++
-            }
-            if (!expDigits) throw IllegalArgumentException("Invalid exponent at $start")
-        }
-        val token = input.substring(start, index)
-        return if (isFloat) token.toDouble() else (token.toLongOrNull() ?: token.toDouble())
-    }
-
-    private fun parseLiteral(expected: String, value: Any?): Any? {
-        if (!input.startsWith(expected, startIndex = index)) {
-            throw IllegalArgumentException("Expected '$expected' at $index")
-        }
-        index += expected.length
-        return value
-    }
-
-    private fun skipWhitespace() {
-        while (index < input.length && input[index] in " \t\r\n") {
-            index++
-        }
-    }
-
-    private fun peek(expected: Char): Boolean = index < input.length && input[index] == expected
-
-    private fun expect(expected: Char) {
-        if (!peek(expected)) {
-            throw IllegalArgumentException("Expected '$expected' at $index")
-        }
-        index++
-    }
-
-    companion object {
-        private const val MAX_DEPTH = 64
-    }
-}

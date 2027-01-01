@@ -158,10 +158,15 @@ class WatchExternalPublishers(
          */
         fun buildDeviceCenterContentCallCommand(payload: DeviceCenterPayload): String {
             val arg = if (payload.remove) "remove" else "upsert"
-            val compactMac = payload.macAddress.replace(":", "").replace("-", "")
+            val compactMac = payload.macAddress
+                .replace(":", "")
+                .replace("-", "")
+                .filter { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }
             val titleB64 = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(payload.title.toByteArray(StandardCharsets.UTF_8))
-            val safeId = payload.deviceId.replace(":", "_")
+            val safeId = payload.deviceId
+                .replace(":", "_")
+                .filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
             return buildString {
                 append("content call --uri ")
                 append(HealthBridgeContract.MI_MAIN_PROVIDER_URI)

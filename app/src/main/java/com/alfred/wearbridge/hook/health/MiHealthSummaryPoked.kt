@@ -31,9 +31,8 @@ internal object MiHealthSummaryPoked {
     private const val SAFETY_PULSE_DELAY_SEC = 3L
 
     private val lock = Any()
-    private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "WearBridge-SummaryPoke").apply { isDaemon = true }
-    }
+    private val scheduler
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.scheduler
     private var pendingSafetyPulse: ScheduledFuture<*>? = null
     private var activeGeneration: Long = 0L
 
@@ -44,6 +43,9 @@ internal object MiHealthSummaryPoked {
             context = application,
             action = HealthBridgeContract.ACTION_SUMMARY_POKE,
             logLabel = "summary poke",
+            allowedPackages = setOf(PackageNames.MODULE, PackageNames.MI_HEALTH),
+            allowSelf = true,
+            allowPrivilegedShell = true,
         ) { _, _ ->
             safely("summary poke in $processName") {
                 triggerNow(application)

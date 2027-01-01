@@ -90,6 +90,7 @@ class CompatScanOrchestrator(
      * installed package whose manifest is missing or stale (or all installed when [force] is true).
      */
     suspend fun scanStalePackages(force: Boolean = false): Map<String, PackageScanOutcome> {
+        packageCatalog.invalidateAll()
         val results = LinkedHashMap<String, PackageScanOutcome>()
         for (pkg in PackageNames.ALL_HOOK_SCOPES) {
             results[pkg] = scanPackage(pkg, force = force)
@@ -145,6 +146,7 @@ class CompatScanOrchestrator(
         packageName: String,
         force: Boolean,
     ): PackageScanOutcome {
+        packageCatalog.invalidate(packageName)
         val installed = packageCatalog.queryInstalled(packageName)
         if (installed == null) {
             if (repository.manifestFor(packageName) != null) {

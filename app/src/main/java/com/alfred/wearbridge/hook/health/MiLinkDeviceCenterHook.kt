@@ -73,6 +73,8 @@ internal object MiLinkDeviceCenterHook {
             context = application,
             action = HealthBridgeContract.ACTION_DEVICE_CENTER_SYNC,
             logLabel = "MiLink device center sync",
+            allowedPackages = setOf(PackageNames.MODULE),
+            allowPrivilegedShell = true,
         ) { _, intent ->
             val payload = intent?.let(::parsePayloadFromIntent) ?: return@registerExportedReceiver
             safely("apply device center sync broadcast") {

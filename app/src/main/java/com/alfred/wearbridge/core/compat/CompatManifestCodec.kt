@@ -20,6 +20,14 @@ object CompatManifestCodec {
         }
         PureJson.appendKey(this, "fingerprint"); appendFingerprint(this, manifest.fingerprint)
         PureJson.appendKey(this, "units"); appendUnits(this, manifest.units)
+        if (manifest.dexObservedClasses.isNotEmpty()) {
+            PureJson.appendKey(this, "dexObservedClasses")
+            appendStringList(this, manifest.dexObservedClasses.toList())
+        }
+        if (manifest.dexObservedStrings.isNotEmpty()) {
+            PureJson.appendKey(this, "dexObservedStrings")
+            appendStringList(this, manifest.dexObservedStrings.toList())
+        }
         append('}')
     }
 
@@ -58,6 +66,15 @@ object CompatManifestCodec {
             units[key] = decoded
         }
 
+        val dexObservedClasses = (root["dexObservedClasses"] as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?.toSet()
+            .orEmpty()
+        val dexObservedStrings = (root["dexObservedStrings"] as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?.toSet()
+            .orEmpty()
+
         return PackageScanManifest(
             schemaVersion = schemaVersion,
             generation = generation,
@@ -67,6 +84,8 @@ object CompatManifestCodec {
             scanFallbackReason = scanFallbackReason,
             fingerprint = fingerprint,
             units = units,
+            dexObservedClasses = dexObservedClasses,
+            dexObservedStrings = dexObservedStrings,
         )
     }
 

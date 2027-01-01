@@ -112,10 +112,8 @@ internal object WatchWifiDirectTurboHook {
     private val pendingP2pMessages = ConcurrentLinkedQueue<JSONObject>()
     private val flagTimerContext = ThreadLocal<FlagTimerContext?>()
 
-    private val watchdogExecutor: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "WearBridge-WifiDirectWatchdog").apply { isDaemon = true }
-        }
+    private val watchdogExecutor: ScheduledExecutorService
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.scheduler
 
     fun install(cl: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return

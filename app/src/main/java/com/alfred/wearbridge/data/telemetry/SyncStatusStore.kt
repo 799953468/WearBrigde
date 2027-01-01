@@ -70,15 +70,6 @@ class SyncStatusStore(context: Context) {
     private val _dailyBuckets = MutableStateFlow(loadBuckets())
     val dailyBuckets: StateFlow<Map<LocalDate, DailySyncBucket>> = _dailyBuckets.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _status.value = loadStatus()
-        _dailyBuckets.value = loadBuckets()
-    }
-
-    init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-    }
-
     @Synchronized
     fun updateFromHook(
         kind: StatusKind,

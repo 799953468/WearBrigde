@@ -203,9 +203,13 @@ object VoiceRecorderPathPolicy {
     ): String {
         require(OCTAL_MODE_REGEX.matches(chmodMode)) { "Invalid octal chmod mode: $chmodMode" }
         val targetDir = destPath.substringBeforeLast('/')
-        return "mkdir -p ${shellSingleQuote(targetDir)} && " +
-            "cp -f ${shellSingleQuote(sourcePath)} ${shellSingleQuote(destPath)} && " +
-            "chmod $chmodMode ${shellSingleQuote(destPath)}"
+        val qSrc = shellSingleQuote(sourcePath)
+        val qDst = shellSingleQuote(destPath)
+        val qDir = shellSingleQuote(targetDir)
+        return "[ -f $qSrc ] && [ ! -L $qSrc ] && " +
+            "mkdir -p $qDir && [ ! -L $qDst ] && " +
+            "cp -P -f $qSrc $qDst && " +
+            "chmod $chmodMode $qDst"
     }
 
     /** Builds a safely single-quoted Root command to stage [sourcePath] into app-private cache. */
@@ -215,9 +219,12 @@ object VoiceRecorderPathPolicy {
         appUid: Int,
     ): String {
         require(appUid >= 0) { "Invalid appUid: $appUid" }
-        return "cp -f ${shellSingleQuote(sourcePath)} ${shellSingleQuote(cacheFilePath)} && " +
-            "chown $appUid:$appUid ${shellSingleQuote(cacheFilePath)} && " +
-            "chmod 0600 ${shellSingleQuote(cacheFilePath)}"
+        val qSrc = shellSingleQuote(sourcePath)
+        val qCache = shellSingleQuote(cacheFilePath)
+        return "[ -f $qSrc ] && [ ! -L $qSrc ] && " +
+            "cp -P -f $qSrc $qCache && " +
+            "chown $appUid:$appUid $qCache && " +
+            "chmod 0600 $qCache"
     }
 
     /** Returns `true` when [pathOrName] ends with `.m4a` (case-insensitive). */

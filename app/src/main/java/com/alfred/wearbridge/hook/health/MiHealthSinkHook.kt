@@ -96,6 +96,8 @@ internal object MiHealthSinkHook {
                 context = application,
                 action = HealthBridgeContract.ACTION_IMPORT,
                 logLabel = "Mi Health import",
+                allowedPackages = setOf(PackageNames.MODULE),
+                allowPrivilegedShell = true,
             ) { _, _ ->
                 if (!HookConfig.current().miHealthSync) {
                     HookLog.i("import broadcast ignored (miHealthSync disabled)")

@@ -51,4 +51,13 @@ class CameraPreviewStreamerTest {
         assertTrue(script.contains("--crop-center-y=0.4750"))
         assertTrue(script.contains("= \"2000\""))
     }
+
+    @Test
+    fun isTrustedDaemonUidAcceptsOnlyRootAndShell() {
+        assertTrue(ProcessCameraPreviewStreamer.isTrustedDaemonUid(0))
+        assertTrue(ProcessCameraPreviewStreamer.isTrustedDaemonUid(2000))
+        assertFalse(ProcessCameraPreviewStreamer.isTrustedDaemonUid(-1))
+        assertFalse(ProcessCameraPreviewStreamer.isTrustedDaemonUid(1000))
+        assertFalse(ProcessCameraPreviewStreamer.isTrustedDaemonUid(10234))
+    }
 }

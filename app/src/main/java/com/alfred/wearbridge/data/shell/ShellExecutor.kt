@@ -32,6 +32,14 @@ object RootShell : ShellExecutor {
 
     override fun exec(vararg commands: String, timeoutSec: Long): ShellResult = try {
         val process = ProcessBuilder("su", "-M").redirectErrorStream(true).start()
+        val output = StringBuffer()
+        // Drain stdout/stderr concurrently BEFORE writing commands to stdin to avoid pipe deadlocks.
+        val pump = Thread({
+            drainStreamSafely(process.inputStream, output)
+        }, "WearBridge-RootShellPump").apply {
+            isDaemon = true
+            start()
+        }
         process.outputStream.bufferedWriter().use { writer ->
             for (cmd in commands) {
                 writer.write(cmd)
@@ -39,13 +47,6 @@ object RootShell : ShellExecutor {
             }
             writer.write("exit")
             writer.newLine()
-        }
-        val output = StringBuffer()
-        val pump = Thread({
-            drainStreamSafely(process.inputStream, output)
-        }, "WearBridge-RootShellPump").apply {
-            isDaemon = true
-            start()
         }
 
         if (!process.waitFor(timeoutSec, TimeUnit.SECONDS)) {

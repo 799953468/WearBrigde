@@ -93,7 +93,8 @@ class HealthBridgeRepository(
             "echo '$MARKER_SIZE'",
             "du -sh '$dumpDir' 2>/dev/null | awk '{print \$1}' || true",
             "echo '$MARKER_QUEUE_STATS'",
-            "cat '$pubDir/${HealthBridgeContract.QUEUE_STATS_FILE_NAME}' 2>/dev/null || true",
+            "cat '$dumpDir/${HealthBridgeContract.QUEUE_STATS_FILE_NAME}' 2>/dev/null || " +
+                "cat '$pubDir/${HealthBridgeContract.QUEUE_STATS_FILE_NAME}' 2>/dev/null || true",
             "echo '$MARKER_MI_RESULT'",
             "cat '$miResultPath' 2>/dev/null || true",
             timeoutSec = 20L,
@@ -283,12 +284,12 @@ class HealthBridgeRepository(
                 permanentFailure = true,
             )
         }
-        val pubDir = HealthBridgeContract.SHEALTH_PUBLIC_DIR
-        val queueSrc = "$pubDir/${HealthBridgeContract.QUEUE_FILE_NAME}"
+        val dumpQueueSrc = "${HealthBridgeContract.SHEALTH_DUMP_DIR}/${HealthBridgeContract.QUEUE_FILE_NAME}"
+        val legacyPubQueueSrc = "${HealthBridgeContract.SHEALTH_PUBLIC_DIR}/${HealthBridgeContract.QUEUE_FILE_NAME}"
         val miWorkDir = HealthBridgeContract.MI_WORK_DIR
         val miPkg = PackageNames.MI_HEALTH
 
-        val checkStats = shell.exec("test -s '$queueSrc'")
+        val checkStats = shell.exec("test -s '$dumpQueueSrc' || test -s '$legacyPubQueueSrc'")
         if (checkStats.code == ROOT_UNAVAILABLE_CODE) {
             return HealthActionResult(
                 ok = false,
@@ -309,7 +310,8 @@ class HealthBridgeRepository(
 
         val prep = shell.exec(
             "set -e; " +
-                "SRC='$queueSrc'; test -s \"\$SRC\"; " +
+                "if [ -s '$dumpQueueSrc' ]; then SRC='$dumpQueueSrc'; else SRC='$legacyPubQueueSrc'; fi; " +
+                "test -s \"\$SRC\"; " +
                 "D='$miWorkDir'; mkdir -p \"\$D\"; rm -f \"\$D/result.json\"; " +
                 "cp \"\$SRC\" \"\$D/queue.json\"; " +
                 "UID=\$(stat -c %u /data/data/$miPkg); GID=\$(stat -c %g /data/data/$miPkg); " +

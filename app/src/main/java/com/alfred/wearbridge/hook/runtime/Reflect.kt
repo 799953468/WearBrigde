@@ -4,12 +4,31 @@ import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Lightweight reflection helper for hook processes (libxposed API 102 ships no helper library).
  * Pure JVM compatible so lookup and overload resolution can be unit-tested directly.
  */
 internal object Reflect {
+
+    private const val MAX_CACHE_SIZE = 512
+
+    private object NullArgMarker
+
+    private data class FieldCacheKey(
+        val clazz: Class<*>,
+        val name: String,
+    )
+
+    private data class MethodCacheKey(
+        val clazz: Class<*>,
+        val name: String,
+        val argTypes: List<Class<*>>,
+    )
+
+    private val fieldCache = ConcurrentHashMap<FieldCacheKey, Field>()
+    private val methodCache = ConcurrentHashMap<MethodCacheKey, Method>()
 
     private val boxed: Map<Class<*>, Class<*>> = mapOf(
         Boolean::class.javaPrimitiveType!! to Boolean::class.javaObjectType,
@@ -116,10 +135,16 @@ internal object Reflect {
         type == Boolean::class.javaPrimitiveType || type == Boolean::class.javaObjectType
 
     private fun findField(clazz: Class<*>, name: String): Field {
+        val key = FieldCacheKey(clazz, name)
+        fieldCache[key]?.let { return it }
+
         var current: Class<*>? = clazz
         while (current != null) {
             try {
-                return current.getDeclaredField(name).apply { isAccessible = true }
+                val field = current.getDeclaredField(name).apply { isAccessible = true }
+                if (fieldCache.size >= MAX_CACHE_SIZE) fieldCache.clear()
+                fieldCache.putIfAbsent(key, field)
+                return field
             } catch (_: NoSuchFieldException) {
                 current = current.superclass
             }
@@ -128,6 +153,14 @@ internal object Reflect {
     }
 
     internal fun findBestMethod(clazz: Class<*>, name: String, args: Array<out Any?>): Method {
+        val argTypes = if (args.isEmpty()) {
+            emptyList()
+        } else {
+            List(args.size) { i -> args[i]?.javaClass ?: NullArgMarker::class.java }
+        }
+        val key = MethodCacheKey(clazz, name, argTypes)
+        methodCache[key]?.let { return it }
+
         var best: Method? = null
         var bestScore = -1
         var current: Class<*>? = clazz
@@ -144,9 +177,12 @@ internal object Reflect {
             }
             current = current.superclass
         }
-        return (best ?: throw NoSuchMethodException("${clazz.name}.$name")).apply {
+        val resolved = (best ?: throw NoSuchMethodException("${clazz.name}.$name")).apply {
             isAccessible = true
         }
+        if (methodCache.size >= MAX_CACHE_SIZE) methodCache.clear()
+        methodCache.putIfAbsent(key, resolved)
+        return resolved
     }
 
     internal fun scoreParameterMatch(types: Array<Class<*>>, args: Array<out Any?>): Int {

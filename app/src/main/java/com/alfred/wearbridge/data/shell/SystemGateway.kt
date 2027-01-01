@@ -157,25 +157,32 @@ class SystemGateway(
         }
 
         val appUid = appContext.applicationInfo.uid
-        val dbDir = "/data/data/$packageName/databases"
-        val dbPath = "$dbDir/spay.db"
         val cacheFile = File(appContext.cacheDir, "spay_init.db")
-        try {
-            if (cacheFile.exists()) cacheFile.delete()
-            cacheFile.createNewFile()
-        } catch (t: Throwable) {
-            return ShellResult(1, "无法创建临时文件：${t.message}")
+        val cacheWal = File(appContext.cacheDir, "spay_init.db-wal")
+        val cacheShm = File(appContext.cacheDir, "spay_init.db-shm")
+        val cacheJournal = File(appContext.cacheDir, "spay_init.db-journal")
+        val cleanupTempFiles: () -> Unit = {
+            cacheFile.delete()
+            cacheWal.delete()
+            cacheShm.delete()
+            cacheJournal.delete()
         }
+        cleanupTempFiles()
 
         val copyIn = shell.exec(
-            "am force-stop $packageName",
-            "cp $dbPath ${cacheFile.absolutePath}",
-            "chown $appUid:$appUid ${cacheFile.absolutePath}",
-            "chmod 600 ${cacheFile.absolutePath}",
+            buildGearDbCopyInCommand(
+                packageName = packageName,
+                cachePath = cacheFile.absolutePath,
+                appUid = appUid,
+            ),
         )
         if (!copyIn.ok) {
-            cacheFile.delete()
+            cleanupTempFiles()
             return ShellResult(copyIn.code, "复制数据库失败：${copyIn.text}")
+        }
+        if (!cacheFile.isFile || cacheFile.length() <= 0L) {
+            cleanupTempFiles()
+            return ShellResult(1, "复制数据库失败：源数据库不存在或为空，已中止以保护数据")
         }
 
         try {
@@ -189,20 +196,22 @@ class SystemGateway(
                         "_id INTEGER PRIMARY KEY, rcv_via_push INTEGER, rcv_via_inbox INTEGER, " +
                         "st_delete INTEGER, utms INTEGER)",
                 )
+                // Fold any copied WAL frames cleanly into the main DB file before copying back.
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
             }
         } catch (t: Throwable) {
-            cacheFile.delete()
+            cleanupTempFiles()
             return ShellResult(1, "初始化数据库失败：${t.message}")
         }
 
         val copyBack = shell.exec(
-            "rm -f $dbDir/spay.db-journal $dbDir/spay.db-wal $dbDir/spay.db-shm",
-            "cp ${cacheFile.absolutePath} $dbPath",
-            "chown ${gearInfo.uid}:${gearInfo.uid} $dbPath",
-            "chmod 660 $dbPath",
-            "restorecon $dbPath",
+            buildGearDbCopyBackCommand(
+                packageName = packageName,
+                cachePath = cacheFile.absolutePath,
+                gearUid = gearInfo.uid,
+            ),
         )
-        cacheFile.delete()
+        cleanupTempFiles()
         return if (copyBack.ok) {
             ShellResult(0, "已初始化三星智能卡数据库（inbox_message）")
         } else {
@@ -332,6 +341,78 @@ class SystemGateway(
                 !out.contains("unable to resolve Intent", ignoreCase = true) &&
                 !out.contains("Not allowed to start", ignoreCase = true)
         }
+
+        private val PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+        /**
+         * Builds a fail-fast (`set -e`) Root command that stops [packageName], verifies `spay.db`
+         * exists and is non-empty, copies `spay.db` plus any WAL/SHM sidecars into [cachePath],
+         * and transfers ownership to [appUid].
+         */
+        internal fun buildGearDbCopyInCommand(
+            packageName: String,
+            cachePath: String,
+            appUid: Int,
+        ): String {
+            require(PACKAGE_NAME_REGEX.matches(packageName)) { "Invalid package name: $packageName" }
+            require(appUid >= 0) { "Invalid appUid: $appUid" }
+            val dbDir = "/data/data/$packageName/databases"
+            val dbPath = "$dbDir/spay.db"
+            val qDb = shellSingleQuote(dbPath)
+            val qCache = shellSingleQuote(cachePath)
+            val qWalSrc = shellSingleQuote("$dbPath-wal")
+            val qShmSrc = shellSingleQuote("$dbPath-shm")
+            val qWalDst = shellSingleQuote("$cachePath-wal")
+            val qShmDst = shellSingleQuote("$cachePath-shm")
+            return buildString {
+                append("set -e; ")
+                append("am force-stop ").append(shellSingleQuote(packageName)).append("; ")
+                append("test -s ").append(qDb).append("; ")
+                append("cp ").append(qDb).append(' ').append(qCache).append("; ")
+                append("if [ -f ").append(qWalSrc).append(" ]; then cp ").append(qWalSrc).append(' ').append(qWalDst).append("; fi; ")
+                append("if [ -f ").append(qShmSrc).append(" ]; then cp ").append(qShmSrc).append(' ').append(qShmDst).append("; fi; ")
+                append("chown ").append(appUid).append(':').append(appUid).append(' ').append(qCache).append("; ")
+                append("chmod 600 ").append(qCache).append("; ")
+                append("if [ -f ").append(qWalDst).append(" ]; then chown ").append(appUid).append(':').append(appUid).append(' ').append(qWalDst).append(" && chmod 600 ").append(qWalDst).append("; fi; ")
+                append("if [ -f ").append(qShmDst).append(" ]; then chown ").append(appUid).append(':').append(appUid).append(' ').append(qShmDst).append(" && chmod 600 ").append(qShmDst).append("; fi")
+            }
+        }
+
+        /**
+         * Builds a fail-fast (`set -e`) Root command that backs up `spay.db` to `spay.db.bak`,
+         * removes stale WAL/SHM/journal sidecars (after checkpointing), restores the modified DB,
+         * and fixes owner/permissions/SELinux context.
+         */
+        internal fun buildGearDbCopyBackCommand(
+            packageName: String,
+            cachePath: String,
+            gearUid: Int,
+        ): String {
+            require(PACKAGE_NAME_REGEX.matches(packageName)) { "Invalid package name: $packageName" }
+            require(gearUid >= 0) { "Invalid gearUid: $gearUid" }
+            val dbDir = "/data/data/$packageName/databases"
+            val dbPath = "$dbDir/spay.db"
+            val bakPath = "$dbDir/spay.db.bak"
+            val qDb = shellSingleQuote(dbPath)
+            val qBak = shellSingleQuote(bakPath)
+            val qCache = shellSingleQuote(cachePath)
+            return buildString {
+                append("set -e; ")
+                append("test -s ").append(qCache).append("; ")
+                append("if [ -s ").append(qDb).append(" ]; then cp ").append(qDb).append(' ').append(qBak).append("; fi; ")
+                append("rm -f ")
+                    .append(shellSingleQuote("$dbDir/spay.db-journal")).append(' ')
+                    .append(shellSingleQuote("$dbDir/spay.db-wal")).append(' ')
+                    .append(shellSingleQuote("$dbDir/spay.db-shm")).append("; ")
+                append("cp ").append(qCache).append(' ').append(qDb).append("; ")
+                append("chown ").append(gearUid).append(':').append(gearUid).append(' ').append(qDb).append("; ")
+                append("chmod 660 ").append(qDb).append("; ")
+                append("restorecon ").append(qDb).append(" 2>/dev/null || true")
+            }
+        }
+
+        private fun shellSingleQuote(value: String): String =
+            "'" + value.replace("'", "'\"'\"'") + "'"
 
         /** Pure JVM-testable parser for the sectioned output of [collectBatchedRootChecks]. */
         fun parseBatchedRootChecks(output: String, pluginPackage: String): BatchedRootChecks =

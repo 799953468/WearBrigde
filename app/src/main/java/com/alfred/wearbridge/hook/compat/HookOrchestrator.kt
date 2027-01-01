@@ -346,12 +346,7 @@ internal class HookOrchestrator(
         }
 
         private fun defaultHookApplicationOnCreate(onReady: (Application) -> Unit) {
-            val onCreate = runOrNull { Application::class.java.getDeclaredMethod("onCreate") } ?: return
-            HookRuntime.hook(onCreate).intercept { chain ->
-                val result = chain.proceed()
-                (chain.thisObject as? Application)?.let(onReady)
-                result
-            }
+            com.alfred.wearbridge.hook.runtime.AppCreateBus.whenCreated(onReady)
         }
     }
 }

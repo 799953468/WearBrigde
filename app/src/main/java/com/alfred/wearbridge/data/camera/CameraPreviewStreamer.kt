@@ -95,6 +95,14 @@ class ProcessCameraPreviewStreamer(
                     LocalSocketAddress.Namespace.ABSTRACT,
                 ),
             )
+            val peerUid = runCatching { client.peerCredentials.uid }.getOrDefault(-1)
+            if (!isTrustedDaemonUid(peerUid)) {
+                Log.w(
+                    PackageNames.LOG_TAG,
+                    "CameraPreviewStreamer: rejected untrusted control socket peer uid=$peerUid",
+                )
+                return false
+            }
             client.soTimeout = 1_200
             client.outputStream.write("$command\n".toByteArray(StandardCharsets.UTF_8))
             client.outputStream.flush()
@@ -182,6 +190,8 @@ class ProcessCameraPreviewStreamer(
     }
 
     internal companion object {
+        internal fun isTrustedDaemonUid(uid: Int): Boolean = uid == 0 || uid == 2000
+
         internal const val STATUS_LINE_PREFIX = "@@STATUS@@ "
 
         /**

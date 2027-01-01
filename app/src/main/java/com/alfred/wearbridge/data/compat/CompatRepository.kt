@@ -54,7 +54,10 @@ data class InstalledPackageSnapshot(
         splitNames = splitNames,
     )
 
-    fun toInstalledAppFact(): InstalledAppFact = InstalledAppFact(
+    fun toInstalledAppFact(
+        dexObservedClasses: Set<String> = emptySet(),
+        dexObservedStrings: Set<String> = emptySet(),
+    ): InstalledAppFact = InstalledAppFact(
         installed = true,
         versionName = versionName,
         longVersionCode = longVersionCode,
@@ -62,12 +65,20 @@ data class InstalledPackageSnapshot(
         providerAuthorities = providerAuthorities,
         metaData = metaData,
         signingCertSha256s = signingCertSha256s,
+        dexObservedClasses = dexObservedClasses,
+        dexObservedStrings = dexObservedStrings,
     )
 }
 
 /** Abstraction over [PackageManager] queries so [CompatRepository] and orchestrator are pure-JVM testable. */
 interface TargetPackageCatalog {
     fun queryInstalled(packageName: String): InstalledPackageSnapshot?
+
+    /** Invalidates any cached snapshot for [packageName] (no-op for uncached fakes). */
+    fun invalidate(packageName: String) = Unit
+
+    /** Invalidates all cached snapshots (no-op for uncached fakes). */
+    fun invalidateAll() = Unit
 
     fun queryAllScopedInstalled(): Map<String, InstalledPackageSnapshot> {
         val result = LinkedHashMap<String, InstalledPackageSnapshot>()
@@ -86,13 +97,35 @@ interface TargetPackageCatalog {
     }
 }
 
-/** Production [TargetPackageCatalog] backed by Android [PackageManager]. */
+/**
+ * Production [TargetPackageCatalog] backed by Android [PackageManager] with an in-memory snapshot
+ * cache invalidated by `PackageChangeReceiver` and explicit refreshes so config toggles never
+ * trigger 12x Binder IPC + SHA-256 certificate hashing on the main thread.
+ */
 class AndroidTargetPackageCatalog(
     context: Context,
 ) : TargetPackageCatalog {
     private val pm: PackageManager = context.applicationContext.packageManager
 
-    override fun queryInstalled(packageName: String): InstalledPackageSnapshot? = try {
+    private data class CacheEntry(val snapshot: InstalledPackageSnapshot?)
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
+
+    override fun invalidate(packageName: String) {
+        cache.remove(packageName)
+    }
+
+    override fun invalidateAll() {
+        cache.clear()
+    }
+
+    override fun queryInstalled(packageName: String): InstalledPackageSnapshot? {
+        cache[packageName]?.let { return it.snapshot }
+        val queried = queryInstalledUncached(packageName)
+        cache[packageName] = CacheEntry(queried)
+        return queried
+    }
+
+    private fun queryInstalledUncached(packageName: String): InstalledPackageSnapshot? = try {
         val flags = (
             PackageManager.GET_PROVIDERS or
                 PackageManager.GET_META_DATA or
@@ -189,6 +222,7 @@ class CompatRepository(
     private val configProvider: () -> SyncConfig = { SyncConfig() },
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val adaptationCatalogRepository: AdaptationCatalogRepository? = null,
+    deferInitialRebuild: Boolean = false,
 ) {
     private val lock = Any()
 
@@ -212,7 +246,9 @@ class CompatRepository(
             unitOverrides.putAll(remoteStore.loadAllOverrides())
             resetGens.putAll(remoteStore.loadAllResetGens())
         }
-        rebuildState()
+        if (!deferInitialRebuild) {
+            rebuildState()
+        }
     }
 
     fun manifestFor(packageName: String): PackageScanManifest? = synchronized(lock) {
@@ -418,12 +454,18 @@ class CompatRepository(
             ?: AdaptationCatalog.EMPTY
         val inspected = packageCatalog.queryAllInspectedInstalled()
         val gmsAvailable = PackageNames.GMS in inspected
-        val installedFacts = inspected.mapValues { (_, snap) -> snap.toInstalledAppFact() }
 
         val staticScanByPackage = LinkedHashMap<String, StaticScanFact>()
         val runtimeByPackage = LinkedHashMap<String, RuntimeTelemetryFact>()
+        val dexObservationsByPackage = LinkedHashMap<String, Pair<Set<String>, Set<String>>>()
 
         synchronized(lock) {
+            for ((pkg, manifest) in manifests) {
+                if (manifest.dexObservedClasses.isNotEmpty() || manifest.dexObservedStrings.isNotEmpty()) {
+                    dexObservationsByPackage[pkg] =
+                        manifest.dexObservedClasses to manifest.dexObservedStrings
+                }
+            }
             val scopeSnapshot = lspScope
             val effectiveModuleActive = moduleActive || scopeSnapshot != null
             for (pkg in PackageNames.ALL_HOOK_SCOPES) {
@@ -482,6 +524,14 @@ class CompatRepository(
                 lastKnownVersion = watchPluginInstalledVersion,
             ),
         )
+
+        val installedFacts = inspected.mapValues { (pkg, snap) ->
+            val dexObs = dexObservationsByPackage[pkg]
+            snap.toInstalledAppFact(
+                dexObservedClasses = dexObs?.first.orEmpty(),
+                dexObservedStrings = dexObs?.second.orEmpty(),
+            )
+        }
 
         val evaluations = AppAdaptationEvaluator.evaluateCatalog(
             catalog = resolvedCatalog,

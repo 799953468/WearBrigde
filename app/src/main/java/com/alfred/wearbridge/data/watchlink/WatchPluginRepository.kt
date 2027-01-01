@@ -113,11 +113,22 @@ class WatchPluginRepository(
     private var localIntegrity: ApkSignatureVerifier.VerificationResult? = null
     private val pendingAfterIntegrity = ArrayList<() -> Unit>()
 
+    @Volatile
     private var lastNodeId: String? = null
+
+    @Volatile
     private var lastSeenAtMs: Long = 0L
+
+    @Volatile
     private var commandSentAtMs: Long = 0L
+
+    @Volatile
     private var phoneNonce: String = nonceGenerator()
+
+    @Volatile
     private var sessionWatchNonce: String = ""
+
+    @Volatile
     private var sessionKey: ByteArray? = null
 
     private val completedCommandIds = ArrayDeque<String>()
@@ -213,7 +224,6 @@ class WatchPluginRepository(
             return "请先在手表上打开手表插件并完成连接"
         }
 
-        val (fileName, fileSize) = queryUriMeta(ctx, uri)
         val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
         val channelPath = WatchLinkProtocol.PATH_APK_CHANNEL_PREFIX + transferId
 
@@ -221,89 +231,106 @@ class WatchPluginRepository(
             it.copy(
                 silentApkUploading = true,
                 silentApkUploadProgress = 0f,
-                silentApkFileName = fileName,
-                progressLines = listOf("正在通过 Data Layer 传输 $fileName 到手表…"),
+                silentApkFileName = "app.apk",
+                progressLines = listOf("正在读取安装包元数据…"),
                 lastResult = null,
-                statusText = "正在传输 APK 到手表：$fileName",
+                statusText = "正在准备向手表传输 APK…",
             )
         }
 
-        transport.streamFileToChannel(
-            nodeId = knownNode,
-            path = channelPath,
-            openInputStream = {
-                ctx.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("无法读取所选 APK 文件")
-            },
-            totalBytes = fileSize,
-            onProgress = { progress ->
-                dispatcher.post {
-                    _state.update { state ->
-                        if (!state.silentApkUploading) state else state.copy(silentApkUploadProgress = progress)
-                    }
-                }
-            },
-            onSuccess = { sha256 ->
-                dispatcher.post {
-                    _state.update {
-                        it.copy(
-                            silentApkUploading = false,
-                            silentApkUploadProgress = null,
+        // Resolve ContentResolver metadata off the caller/UI thread before opening Data Layer channel.
+        integrityRunner {
+            val (fileName, fileSize) = queryUriMeta(ctx, uri)
+            dispatcher.post {
+                _state.update { state ->
+                    if (!state.silentApkUploading) {
+                        state
+                    } else {
+                        state.copy(
+                            silentApkFileName = fileName,
+                            progressLines = listOf("正在通过 Data Layer 传输 $fileName 到手表…"),
+                            statusText = "正在传输 APK 到手表：$fileName",
                         )
                     }
-                    val argsJson = buildString(192) {
-                        append('{')
-                        PureJson.appendKey(this, "transferId", first = true)
-                        PureJson.appendString(this, transferId)
-                        PureJson.appendKey(this, "sha256")
-                        PureJson.appendString(this, sha256)
-                        PureJson.appendKey(this, "fileName")
-                        PureJson.appendString(this, fileName)
-                        PureJson.appendKey(this, "downgrade")
-                        append(downgrade)
-                        PureJson.appendKey(this, "grantAll")
-                        append(grantAll)
-                        append('}')
+                }
+            }
+            transport.streamFileToChannel(
+                nodeId = knownNode,
+                path = channelPath,
+                openInputStream = {
+                    ctx.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("无法读取所选 APK 文件")
+                },
+                totalBytes = fileSize,
+                onProgress = { progress ->
+                    dispatcher.post {
+                        _state.update { state ->
+                            if (!state.silentApkUploading) state else state.copy(silentApkUploadProgress = progress)
+                        }
                     }
-                    val err = sendCommand(WatchPluginCommand.SILENT_INSTALL_APK, argsJson)
-                    if (err != null) {
+                },
+                onSuccess = { sha256 ->
+                    dispatcher.post {
                         _state.update {
                             it.copy(
-                                statusText = err,
+                                silentApkUploading = false,
+                                silentApkUploadProgress = null,
+                            )
+                        }
+                        val argsJson = buildString(192) {
+                            append('{')
+                            PureJson.appendKey(this, "transferId", first = true)
+                            PureJson.appendString(this, transferId)
+                            PureJson.appendKey(this, "sha256")
+                            PureJson.appendString(this, sha256)
+                            PureJson.appendKey(this, "fileName")
+                            PureJson.appendString(this, fileName)
+                            PureJson.appendKey(this, "downgrade")
+                            append(downgrade)
+                            PureJson.appendKey(this, "grantAll")
+                            append(grantAll)
+                            append('}')
+                        }
+                        val err = sendCommand(WatchPluginCommand.SILENT_INSTALL_APK, argsJson)
+                        if (err != null) {
+                            _state.update {
+                                it.copy(
+                                    statusText = err,
+                                    lastResult = WatchPluginResult(
+                                        command = WatchPluginCommand.SILENT_INSTALL_APK,
+                                        ok = false,
+                                        title = "静默安装启动失败",
+                                        summary = err,
+                                        text = err,
+                                        receivedAtMs = nowMs(),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    dispatcher.post {
+                        val msg = error.message ?: error.javaClass.simpleName
+                        _state.update {
+                            it.copy(
+                                silentApkUploading = false,
+                                silentApkUploadProgress = null,
+                                statusText = "APK 传输失败：$msg",
                                 lastResult = WatchPluginResult(
                                     command = WatchPluginCommand.SILENT_INSTALL_APK,
                                     ok = false,
-                                    title = "静默安装启动失败",
-                                    summary = err,
-                                    text = err,
+                                    title = "APK 传输失败",
+                                    summary = msg,
+                                    text = msg,
                                     receivedAtMs = nowMs(),
                                 ),
                             )
                         }
                     }
-                }
-            },
-            onFailure = { error ->
-                dispatcher.post {
-                    val msg = error.message ?: error.javaClass.simpleName
-                    _state.update {
-                        it.copy(
-                            silentApkUploading = false,
-                            silentApkUploadProgress = null,
-                            statusText = "APK 传输失败：$msg",
-                            lastResult = WatchPluginResult(
-                                command = WatchPluginCommand.SILENT_INSTALL_APK,
-                                ok = false,
-                                title = "APK 传输失败",
-                                summary = msg,
-                                text = msg,
-                                receivedAtMs = nowMs(),
-                            ),
-                        )
-                    }
-                }
-            },
-        )
+                },
+            )
+        }
         return null
     }
 

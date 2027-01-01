@@ -20,14 +20,19 @@ class CompatScanScheduler(context: Context) {
     private val jobScheduler: JobScheduler? = appContext.getSystemService(JobScheduler::class.java)
     private val serviceComponent = ComponentName(appContext, CompatScanJobService::class.java)
 
-    /** Schedules an immediate one-shot scan for a single [packageName] (e.g. on `CACHE_MISS`). */
+    /**
+     * Schedules an immediate one-shot scan for a single [packageName] (e.g. on `CACHE_MISS`).
+     *
+     * Uses a deterministic per-package job ID in `[JOB_ID_COMPAT_PACKAGE_BASE, JOB_ID_COMPAT_PACKAGE_MAX]`
+     * so concurrent `CACHE_MISS` reports from multiple hooked processes never clobber one another.
+     */
     fun schedulePackageScan(packageName: String, force: Boolean = false) {
         val scheduler = jobScheduler ?: return
         val extras = PersistableBundle().apply {
             putString(EXTRA_TARGET_PACKAGE, packageName)
             putBoolean(EXTRA_FORCE, force)
         }
-        val job = JobInfo.Builder(JOB_ID_COMPAT_SCAN, serviceComponent)
+        val job = JobInfo.Builder(jobIdForPackage(packageName), serviceComponent)
             .setExtras(extras)
             .setOverrideDeadline(IMMEDIATE_DEADLINE_MS)
             .build()
@@ -65,6 +70,27 @@ class CompatScanScheduler(context: Context) {
     companion object {
         const val JOB_ID_COMPAT_SCAN = 4301
         const val JOB_ID_COMPAT_PERIODIC = 4302
+        const val JOB_ID_COMPAT_PACKAGE_BASE = 4310
+        const val JOB_ID_COMPAT_PACKAGE_SLOTS = 64
+        const val JOB_ID_COMPAT_PACKAGE_MAX =
+            JOB_ID_COMPAT_PACKAGE_BASE + JOB_ID_COMPAT_PACKAGE_SLOTS - 1
+
+        /** Returns a deterministic per-package job ID that never collides with 4301/4302. */
+        fun jobIdForPackage(packageName: String): Int {
+            val scopeIdx = com.alfred.wearbridge.core.contract.PackageNames.ALL_HOOK_SCOPES
+                .indexOf(packageName)
+            val slot = if (scopeIdx >= 0) {
+                scopeIdx
+            } else {
+                val baseOffset = com.alfred.wearbridge.core.contract.PackageNames.ALL_HOOK_SCOPES.size
+                val remaining = (JOB_ID_COMPAT_PACKAGE_SLOTS - baseOffset).coerceAtLeast(1)
+                baseOffset + ((packageName.hashCode() and 0x7fffffff) % remaining)
+            }
+            return JOB_ID_COMPAT_PACKAGE_BASE + slot
+        }
+
+        fun isPackageScanJobId(jobId: Int): Boolean =
+            jobId in JOB_ID_COMPAT_PACKAGE_BASE..JOB_ID_COMPAT_PACKAGE_MAX
 
         const val EXTRA_TARGET_PACKAGE = "target_package"
         const val EXTRA_FORCE = "force"

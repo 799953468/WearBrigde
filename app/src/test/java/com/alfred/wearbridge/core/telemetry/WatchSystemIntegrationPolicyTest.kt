@@ -149,4 +149,23 @@ class WatchSystemIntegrationPolicyTest {
             }
         }
     }
+
+    @Test
+    fun deviceCenterShellCommandStripsShellMetacharactersFromIdAndMac() {
+        val hostile = DeviceCenterPayload(
+            deviceId = "wearbridge_watch_1; rm -rf / \$(id)",
+            title = "Watch \$(id) `whoami`",
+            macAddress = "AA:BB;id|sh",
+            batteryLevel = 50,
+            charging = false,
+            connected = true,
+            remove = false,
+        )
+        val cmd = WatchExternalPublishers.buildDeviceCenterContentCallCommand(hostile)
+        assertFalse(cmd.contains(';'))
+        assertFalse(cmd.contains('$'))
+        assertFalse(cmd.contains('`'))
+        assertFalse(cmd.contains('|'))
+        assertTrue(cmd.contains("--extra dc_mac:s:AABB"))
+    }
 }

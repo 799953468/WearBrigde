@@ -7,6 +7,8 @@ package com.alfred.wearbridge.core.health
  */
 internal object PureJson {
 
+    private const val MAX_DEPTH = 64
+
     fun parse(json: String): Any? = Parser(json).parseRoot()
 
     fun appendString(sb: StringBuilder, value: String) {
@@ -41,16 +43,22 @@ internal object PureJson {
 
         fun parseRoot(): Any? {
             skipWs()
-            val v = parseValue()
+            val v = parseValue(depth = 0)
             skipWs()
+            if (pos != text.length) {
+                throw IllegalArgumentException("Unexpected trailing character '${text[pos]}' at $pos")
+            }
             return v
         }
 
-        private fun parseValue(): Any? {
+        private fun parseValue(depth: Int = 0): Any? {
+            if (depth > MAX_DEPTH) {
+                throw IllegalArgumentException("JSON nesting too deep")
+            }
             skipWs()
             return when (val ch = peek() ?: throw IllegalArgumentException("Unexpected EOF")) {
-                '{' -> parseObject()
-                '[' -> parseArray()
+                '{' -> parseObject(depth + 1)
+                '[' -> parseArray(depth + 1)
                 '"' -> parseString()
                 '-', in '0'..'9' -> parseNumber()
                 't' -> {
@@ -69,7 +77,7 @@ internal object PureJson {
             }
         }
 
-        private fun parseObject(): Map<String, Any?> {
+        private fun parseObject(depth: Int): Map<String, Any?> {
             expect('{')
             val map = LinkedHashMap<String, Any?>()
             skipWs()
@@ -82,7 +90,7 @@ internal object PureJson {
                 val key = parseString()
                 skipWs()
                 expect(':')
-                val value = parseValue()
+                val value = parseValue(depth)
                 map[key] = value
                 skipWs()
                 when (peek()) {
@@ -96,7 +104,7 @@ internal object PureJson {
             }
         }
 
-        private fun parseArray(): List<Any?> {
+        private fun parseArray(depth: Int): List<Any?> {
             expect('[')
             val list = ArrayList<Any?>()
             skipWs()
@@ -105,7 +113,7 @@ internal object PureJson {
                 return list
             }
             while (true) {
-                list.add(parseValue())
+                list.add(parseValue(depth))
                 skipWs()
                 when (peek()) {
                     ',' -> pos++

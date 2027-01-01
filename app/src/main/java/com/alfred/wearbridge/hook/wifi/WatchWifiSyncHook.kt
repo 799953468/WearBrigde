@@ -10,6 +10,7 @@ import android.os.Build
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.runtime.HookConfig
+import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -57,9 +58,8 @@ internal object WatchWifiSyncHook {
     private val stagedPayloadJson = AtomicReference<String?>(null)
     private val stagedNetworkCount = AtomicInteger(0)
 
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchWifiSync").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.worker
 
     private val bridgeReceiverComponent = ComponentName(
         PackageNames.MODULE,
@@ -164,57 +164,57 @@ internal object WatchWifiSyncHook {
     private fun registerSyncReceiver(app: Application, cl: ClassLoader) {
         if (!receiverRegistered.compareAndSet(false, true)) return
         val filter = IntentFilter(BridgeActions.WIFI_SYNC_PUSH)
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != BridgeActions.WIFI_SYNC_PUSH) return
-                if (!isEnabled) {
-                    HookLog.i("wifi sync push ignored: feature disabled in config")
-                    return
-                }
-                val payloadJson = intent.getStringExtra(BridgeActions.EXTRA_WIFI_PAYLOAD_JSON)
-                val networkCount = intent.getIntExtra(BridgeActions.EXTRA_WIFI_NETWORK_COUNT, 0)
-                val force = intent.getBooleanExtra(BridgeActions.EXTRA_WIFI_FORCE, true)
-                if (payloadJson.isNullOrBlank() || networkCount <= 0) {
-                    reportResult(
-                        context = app,
-                        success = false,
-                        networkCount = 0,
-                        detail = "收到空的 Wi-Fi 同步数据，已忽略",
-                    )
-                    return
-                }
+        val registered = HookDsl.registerExportedReceiverHandle(
+            context = app,
+            filter = filter,
+            logLabel = "watch wifi sync",
+            allowedPackages = setOf(PackageNames.MODULE),
+        ) { receiver, _, intent ->
+            if (intent == null || intent.action != BridgeActions.WIFI_SYNC_PUSH) return@registerExportedReceiverHandle
+            if (!isEnabled) {
+                HookLog.i("wifi sync push ignored: feature disabled in config")
+                return@registerExportedReceiverHandle
+            }
+            val payloadJson = intent.getStringExtra(BridgeActions.EXTRA_WIFI_PAYLOAD_JSON)
+            val networkCount = intent.getIntExtra(BridgeActions.EXTRA_WIFI_NETWORK_COUNT, 0)
+            val force = intent.getBooleanExtra(BridgeActions.EXTRA_WIFI_FORCE, true)
+            if (payloadJson.isNullOrBlank() || networkCount <= 0) {
+                reportResult(
+                    context = app,
+                    success = false,
+                    networkCount = 0,
+                    detail = "收到空的 Wi-Fi 同步数据，已忽略",
+                )
+                return@registerExportedReceiverHandle
+            }
 
-                val pendingResult = goAsync()
-                try {
-                    worker.execute {
-                        try {
-                            handlePush(app, cl, payloadJson, networkCount, force)
-                        } catch (t: Throwable) {
-                            HookLog.e("wifi sync push failed (count=$networkCount)", t)
-                            reportResult(
-                                context = app,
-                                success = false,
-                                networkCount = networkCount,
-                                detail = "手表插件推送 Wi-Fi 配置失败：${t.javaClass.simpleName}",
-                            )
-                        } finally {
-                            ignoreErrors { pendingResult.finish() }
-                        }
+            val pendingResult = receiver.goAsync()
+            try {
+                worker.execute {
+                    try {
+                        handlePush(app, cl, payloadJson, networkCount, force)
+                    } catch (t: Throwable) {
+                        HookLog.e("wifi sync push failed (count=$networkCount)", t)
+                        reportResult(
+                            context = app,
+                            success = false,
+                            networkCount = networkCount,
+                            detail = "手表插件推送 Wi-Fi 配置失败：${t.javaClass.simpleName}",
+                        )
+                    } finally {
+                        ignoreErrors { pendingResult.finish() }
                     }
-                } catch (t: Throwable) {
-                    HookLog.e("wifi sync worker rejected (count=$networkCount)", t)
-                    ignoreErrors { pendingResult.finish() }
                 }
+            } catch (t: Throwable) {
+                HookLog.e("wifi sync worker rejected (count=$networkCount)", t)
+                ignoreErrors { pendingResult.finish() }
             }
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        if (registered == null) {
+            receiverRegistered.set(false)
         } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            app.registerReceiver(receiver, filter)
+            HookLog.i("watch wifi sync receiver registered")
         }
-        HookLog.i("watch wifi sync receiver registered")
     }
 
     private fun handlePush(

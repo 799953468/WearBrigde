@@ -32,14 +32,6 @@ class EventLogStore(context: Context) {
     private val _events = MutableStateFlow(load())
     val events: StateFlow<List<EventRecord>> = _events.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _events.value = load()
-    }
-
-    init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-    }
-
     @Synchronized
     fun add(
         message: String,
@@ -47,9 +39,9 @@ class EventLogStore(context: Context) {
         kind: StatusKind? = null,
         time: Long = System.currentTimeMillis(),
     ) {
-        val updated = ArrayList<EventRecord>(MAX_EVENTS)
+        val existing = _events.value
+        val updated = ArrayList<EventRecord>(minOf(existing.size + 1, MAX_EVENTS))
         updated.add(EventRecord(time = time, direction = direction, kind = kind, message = message))
-        val existing = load()
         for (item in existing) {
             if (updated.size >= MAX_EVENTS) break
             updated.add(item)

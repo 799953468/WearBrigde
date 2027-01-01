@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.data.compat
 
 import com.alfred.wearbridge.core.compat.ApkFileStat
+import com.alfred.wearbridge.core.compat.adaptation.VariantProbeRule
 import com.alfred.wearbridge.core.compat.ApkFingerprint
 import com.alfred.wearbridge.core.compat.ApkFingerprintCalculator
 import com.alfred.wearbridge.core.compat.CompatIndexKeys
@@ -217,6 +218,7 @@ class ApkScannerEngine(
     private val moduleVersionCode: Int,
     private val androidSdkInt: Int,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val variantProbesProvider: (packageName: String) -> List<VariantProbeRule> = { emptyList() },
 ) {
 
     fun scanPackage(input: InstalledPackageInput, generation: Long): PackageScanManifest {
@@ -272,6 +274,10 @@ class ApkScannerEngine(
                                     versionName = input.versionName,
                                     session = session,
                                 )
+                                val (observedClasses, observedStrings) = evaluateDexVariantProbes(
+                                    packageName = input.packageName,
+                                    session = session,
+                                )
                                 PackageScanManifest(
                                     schemaVersion = CompatIndexKeys.SCHEMA_VERSION,
                                     generation = generation,
@@ -281,6 +287,8 @@ class ApkScannerEngine(
                                     scanFallbackReason = null,
                                     fingerprint = fingerprint,
                                     units = scannedUnits,
+                                    dexObservedClasses = observedClasses,
+                                    dexObservedStrings = observedStrings,
                                 )
                             }
                         }
@@ -293,6 +301,28 @@ class ApkScannerEngine(
                 }
             }
         }
+    }
+
+    private fun evaluateDexVariantProbes(
+        packageName: String,
+        session: DexQuerySession,
+    ): Pair<Set<String>, Set<String>> {
+        val probes = variantProbesProvider(packageName)
+            .filterIsInstance<VariantProbeRule.DexClassOrStringExists>()
+        if (probes.isEmpty()) return emptySet<String>() to emptySet()
+        val observedClasses = LinkedHashSet<String>()
+        val observedStrings = LinkedHashSet<String>()
+        for (probe in probes) {
+            val className = probe.className?.trim()?.takeIf { it.isNotEmpty() }
+            if (className != null && session.findExactClass(className) != null) {
+                observedClasses.add(className)
+            }
+            val stringLiteral = probe.stringLiteral?.trim()?.takeIf { it.isNotEmpty() }
+            if (stringLiteral != null && session.hasStringLiteral(stringLiteral)) {
+                observedStrings.add(stringLiteral)
+            }
+        }
+        return observedClasses to observedStrings
     }
 
     private fun buildFingerprint(

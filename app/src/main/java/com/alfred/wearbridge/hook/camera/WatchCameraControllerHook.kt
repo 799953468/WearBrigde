@@ -69,8 +69,6 @@ internal object WatchCameraControllerHook {
         "com.samsung.android.companionapps.cameracontroller.datalayer.ServiceConnection"
     private const val NODE_MANAGER_CLASS =
         "com.samsung.android.companionapps.cameracontroller.datalayer.NodeManager"
-    private const val COMPANION_CLASS =
-        "com.samsung.android.companionapps.cameracontroller.CameraControllerCompanion"
     private const val PROVIDER_SERVICE_IMPL_CLASS =
         "com.samsung.android.companionapps.cameracontroller.connections.ProviderServiceImpl"
     private const val COMPANION_APPS_APP_CLASS =
@@ -84,7 +82,6 @@ internal object WatchCameraControllerHook {
         val fallbackTask: ScheduledFuture<*>?,
     )
 
-    private val installed = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
     private val cachedContextRef = AtomicReference<Context?>(null)
     private val serviceConnectionRef = AtomicReference<Any?>(null)
@@ -103,9 +100,8 @@ internal object WatchCameraControllerHook {
         }
     }
 
-    private val worker = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchCamCtrl").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.scheduler
 
     private val bridgeReceiverComponent = ComponentName(
         PackageNames.MODULE,
@@ -119,24 +115,6 @@ internal object WatchCameraControllerHook {
         )
     } ?: MediaBridgeContract.DEFAULT_CAMERA_CONTROLLER_ENABLED
 
-    fun install(target: HookTarget) {
-        if (!PackageNames.isWatchPlugin(target.packageName)) return
-        if (target.processName != target.packageName) return
-        if (!installed.compareAndSet(false, true)) return
-
-        hostPackageName = target.packageName
-        val cl = target.classLoader
-
-        hookSupportApi(cl)
-        hookEnableSender(cl)
-        hookCameraControllerCompanion(cl)
-        hookServiceConnection(cl)
-
-        resolveContext(cl)?.let { ctx ->
-            ensureReceiverRegistered(ctx, cl)
-        }
-        HookLog.i("watch camera controller hooks installed in ${target.processName}")
-    }
 
     /**
      * Declarative managed install backed by [ResolvedHookContext] and DexKit-resolved
@@ -196,7 +174,7 @@ internal object WatchCameraControllerHook {
                 val ctx = chain.args.getOrNull(0) as? Context
                 if (ctx != null) {
                     captureContext(ctx)
-                    ensureReceiverRegistered(ctx, cl)
+                    ensureReceiverRegistered(context, ctx, cl)
                 }
                 if (isEnabled()) {
                     applySupportApiOneUiVersion(cl)
@@ -236,7 +214,7 @@ internal object WatchCameraControllerHook {
                     val ctx = chain.args.getOrNull(0) as? Context
                     if (ctx != null) {
                         captureContext(ctx)
-                        ensureReceiverRegistered(ctx, cl)
+                        ensureReceiverRegistered(context, ctx, cl)
                     }
                     if (isEnabled()) {
                         applySupportApiOneUiVersion(cl)
@@ -256,7 +234,7 @@ internal object WatchCameraControllerHook {
                         serviceConnectionRef.set(sc)
                         (runOrNull { Reflect.callMethod(sc, "getMContext") as? Context })?.let { ctx ->
                             captureContext(ctx)
-                            ensureReceiverRegistered(ctx, cl)
+                            ensureReceiverRegistered(context, ctx, cl)
                         }
                     }
                     result
@@ -277,7 +255,7 @@ internal object WatchCameraControllerHook {
                     ?: resolveContext(cl)
                 if (ctx != null) {
                     captureContext(ctx)
-                    ensureReceiverRegistered(ctx, cl)
+                    ensureReceiverRegistered(context, ctx, cl)
                     if (sc != null) {
                         ensureNodeManagerInitialized(sc, ctx, cl)
                     }
@@ -327,264 +305,59 @@ internal object WatchCameraControllerHook {
         )
 
         resolveContext(cl)?.let { ctx ->
-            ensureReceiverRegistered(ctx, cl)
+            ensureReceiverRegistered(context, ctx, cl)
         }
         HookLog.i("watch camera controller managed hooks installed in ${target.processName}")
     }
 
-    private fun hookSupportApi(cl: ClassLoader) {
-        val cls = Reflect.loadClassOrNull(SUPPORT_API_CLASS, cl) ?: return
-
-        safely("hook SupportApi.isSupportWatch") {
-            val method = Reflect.findMatchingMethod(cls) {
-                it.name == "isSupportWatch" &&
-                    it.parameterCount == 0 &&
-                    Reflect.isBooleanType(it.returnType)
-            } ?: return@safely
-            HookRuntime.hook(method).intercept { chain ->
-                if (isEnabled()) true else chain.proceed()
-            }
-        }
-
-        safely("hook SupportApi.getOneUiVersion") {
-            val method = Reflect.findMatchingMethod(cls) {
-                it.name == "getOneUiVersion" &&
-                    it.parameterCount == 0 &&
-                    it.returnType == Int::class.javaPrimitiveType
-            } ?: return@safely
-            HookRuntime.hook(method).intercept { chain ->
-                if (isEnabled()) {
-                    val original = (chain.proceed() as? Int) ?: 0
-                    if (original > 0) original else MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION
-                } else {
-                    chain.proceed()
-                }
-            }
-        }
-
-        safely("hook SupportApi.isSamsungDevice") {
-            val method = Reflect.findMatchingMethod(cls) {
-                it.name == "isSamsungDevice" &&
-                    it.parameterCount == 0 &&
-                    Reflect.isBooleanType(it.returnType)
-            } ?: return@safely
-            HookRuntime.hook(method).intercept { chain ->
-                if (isEnabled()) true else chain.proceed()
-            }
-        }
-    }
-
-    private fun hookEnableSender(cl: ClassLoader) {
-        val senderCls = Reflect.loadClassOrNull(ENABLE_SENDER_CLASS, cl) ?: return
-
-        safely("hook CamCtrlEnableSender.sendMessage") {
-            val method = Reflect.findMethodExact(senderCls, "sendMessage", Context::class.java)
-            HookRuntime.hook(method).intercept { chain ->
-                val ctx = chain.args.getOrNull(0) as? Context
-                if (ctx != null) {
-                    captureContext(ctx)
-                    ensureReceiverRegistered(ctx, cl)
-                }
-                if (isEnabled()) {
-                    applySupportApiOneUiVersion(cl)
-                }
-                chain.proceed()
-            }
-        }
-
-        // Redirect the non-Samsung "app_disable" callback directly to the Samsung OneUI version
-        // sender callback, keeping `validateDevice()` false so `SemFloatingFeature` is never touched.
-        // Covers both watchuniteplugin (`$lambda$0` -> `$lambda$1`) and watch7plugin 2.2.15
-        // (`$lambda$3` -> `$lambda$7`) Kotlin lambda numbering.
-        safely("hook CamCtrlEnableSender OOBE lambda redirect") {
-            val candidatePairs = listOf(
-                "sendMessage\$lambda\$0" to "sendMessage\$lambda\$1",
-                "sendMessage\$lambda\$3" to "sendMessage\$lambda\$7",
-            )
-            val resolvedPair = candidatePairs.firstNotNullOfOrNull { (disableName, enableName) ->
-                val disable = Reflect.findMatchingMethod(senderCls) {
-                    it.name == disableName &&
-                        Modifier.isStatic(it.modifiers) &&
-                        it.parameterCount == 2 &&
-                        it.parameterTypes[0] == Context::class.java
-                }
-                val enable = Reflect.findMatchingMethod(senderCls) {
-                    it.name == enableName &&
-                        Modifier.isStatic(it.modifiers) &&
-                        it.parameterCount == 2 &&
-                        it.parameterTypes[0] == Context::class.java
-                }
-                if (disable != null && enable != null) disable to enable else null
-            } ?: return@safely
-
-            val (disableLambda, enableLambda) = resolvedPair
-            HookRuntime.hook(disableLambda).intercept { chain ->
-                if (!isEnabled()) return@intercept chain.proceed()
-                val ctx = chain.args.getOrNull(0) as? Context ?: return@intercept chain.proceed()
-                val task = chain.args.getOrNull(1) ?: return@intercept chain.proceed()
-                applySupportApiOneUiVersion(cl)
-                HookLog.i(
-                    "camera controller: redirecting /camera_controller_oobe from app_disable " +
-                        "to OneUI ${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION_STR} " +
-                        "(${enableLambda.declaringClass.simpleName}.${enableLambda.name})",
-                )
-                enableLambda.invoke(null, ctx, task)
-                null
-            }
-        }
-    }
-
-    private fun hookCameraControllerCompanion(cl: ClassLoader) {
-        val companionCls = Reflect.loadClassOrNull(COMPANION_CLASS, cl) ?: return
-
-        safely("hook CameraControllerCompanion.initialize") {
-            val method = Reflect.findMethodExact(companionCls, "initialize", Context::class.java)
-            HookRuntime.hook(method).intercept { chain ->
-                val ctx = chain.args.getOrNull(0) as? Context
-                if (ctx != null) {
-                    captureContext(ctx)
-                    ensureReceiverRegistered(ctx, cl)
-                }
-                if (isEnabled()) {
-                    applySupportApiOneUiVersion(cl)
-                }
-                chain.proceed()
-            }
-        }
-    }
-
-    private fun hookServiceConnection(cl: ClassLoader) {
-        val scCls = Reflect.loadClassOrNull(SERVICE_CONNECTION_CLASS, cl) ?: return
-
-        safely("hook ServiceConnection.initialization") {
-            val method = Reflect.findMatchingMethod(scCls) {
-                it.name == "initialization" && it.parameterCount == 0
-            } ?: return@safely
-            HookRuntime.hook(method).intercept { chain ->
-                val result = chain.proceed()
-                chain.thisObject?.let { sc ->
-                    serviceConnectionRef.set(sc)
-                    (runOrNull { Reflect.callMethod(sc, "getMContext") as? Context })?.let { ctx ->
-                        captureContext(ctx)
-                        ensureReceiverRegistered(ctx, cl)
-                    }
-                }
-                result
-            }
-        }
-
-        safely("hook ServiceConnection.parseReceivedMessageFromConsumer") {
-            val method = Reflect.findMethodExact(
-                scCls,
-                "parseReceivedMessageFromConsumer",
-                String::class.java,
-                String::class.java,
-            )
-            HookRuntime.hook(method).intercept { chain ->
-                val sc = chain.thisObject
-                if (sc != null) {
-                    serviceConnectionRef.set(sc)
-                }
-                val ctx = (sc?.let { runOrNull { Reflect.callMethod(it, "getMContext") as? Context } })
-                    ?: resolveContext(cl)
-                if (ctx != null) {
-                    captureContext(ctx)
-                    ensureReceiverRegistered(ctx, cl)
-                    if (sc != null) {
-                        ensureNodeManagerInitialized(sc, ctx, cl)
-                    }
-                }
-
-                if (!isEnabled()) return@intercept chain.proceed()
-
-                val msgId = chain.args.getOrNull(0) as? String ?: return@intercept chain.proceed()
-                val value = (chain.args.getOrNull(1) as? String).orEmpty()
-
-                if (msgId == "notify-camera-controller-mirroring-type") {
-                    HookLog.i("camera controller: watch mirroring type=$value")
-                }
-
-                // Swallow Samsung SemWifiDisplay commands so non-Samsung ROMs never crash.
-                if (CameraProtocolCodec.isUnsafeWfdCommand(msgId)) {
-                    HookLog.i("camera controller: swallowed unsupported WFD command $msgId")
-                    return@intercept null
-                }
-
-                // Handle Watch v3+ memory-full handshake before stock code drops it (aidlCallbackList == null).
-                if (msgId == MediaBridgeContract.CMD_NOTIFY_IS_WATCH_MEMORY_FULL) {
-                    handleWatchMemoryReply(sc, value)
-                    return@intercept null
-                }
-
-                if (CameraProtocolCodec.isBridgedCommand(msgId)) {
-                    val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(msgId)
-                    if (sc != null && ctx != null &&
-                        (msgId == MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED ||
-                            msgId == MediaBridgeContract.CMD_REQUEST_CAMERA_START)
-                    ) {
-                        sendLaunchHandshakeToWatch(sc, ctx)
-                    }
-                    forwardCommandToWearBridge(ctx, cl, normalizedCmd, value)
-                    return@intercept if (
-                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_PAUSED ||
-                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_RESUMED
-                    ) {
-                        chain.proceed()
-                    } else {
-                        null
-                    }
-                }
-
-                chain.proceed()
-            }
-        }
-    }
-
-    private fun ensureReceiverRegistered(context: Context, cl: ClassLoader) {
+    private fun ensureReceiverRegistered(
+        resolvedContext: ResolvedHookContext,
+        context: Context,
+        cl: ClassLoader,
+    ) {
         if (!receiverRegistered.compareAndSet(false, true)) return
         val appContext = context.applicationContext ?: context
         val filter = IntentFilter().apply {
             addAction(MediaBridgeContract.ACTION_CAMERA_THUMBNAIL)
             addAction(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH)
         }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val action = intent.action ?: return
-                if (!isEnabled() && action != MediaBridgeContract.ACTION_CAMERA_STATE_PUSH) {
-                    return
-                }
-                val pending = goAsync()
-                try {
-                    worker.execute {
-                        try {
-                            when (action) {
-                                MediaBridgeContract.ACTION_CAMERA_THUMBNAIL -> {
-                                    handleIncomingThumbnail(appContext, cl, intent)
-                                }
-                                MediaBridgeContract.ACTION_CAMERA_STATE_PUSH -> {
-                                    handleIncomingStatePush(appContext, cl, intent)
-                                }
+        val registered = resolvedContext.registerReceiver(
+            context = appContext,
+            filter = filter,
+            logLabel = "watch camera controller",
+            allowedPackages = setOf(PackageNames.MODULE),
+            onRollback = { receiverRegistered.set(false) },
+        ) { receiver, _, intent ->
+            val action = intent?.action ?: return@registerReceiver
+            if (!isEnabled() && action != MediaBridgeContract.ACTION_CAMERA_STATE_PUSH) {
+                return@registerReceiver
+            }
+            val pending = receiver.goAsync()
+            try {
+                worker.execute {
+                    try {
+                        when (action) {
+                            MediaBridgeContract.ACTION_CAMERA_THUMBNAIL -> {
+                                handleIncomingThumbnail(appContext, cl, intent)
                             }
-                        } catch (t: Throwable) {
-                            HookLog.e("camera controller receiver failed for $action", t)
-                        } finally {
-                            ignoreErrors { pending.finish() }
+                            MediaBridgeContract.ACTION_CAMERA_STATE_PUSH -> {
+                                handleIncomingStatePush(appContext, cl, intent)
+                            }
                         }
+                    } catch (t: Throwable) {
+                        HookLog.e("camera controller receiver failed for $action", t)
+                    } finally {
+                        ignoreErrors { pending.finish() }
                     }
-                } catch (t: Throwable) {
-                    HookLog.e("camera controller worker rejected $action", t)
-                    ignoreErrors { pending.finish() }
                 }
+            } catch (t: Throwable) {
+                HookLog.e("camera controller worker rejected $action", t)
+                ignoreErrors { pending.finish() }
             }
         }
-
-        safely("register watch camera controller receiver") {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                appContext.registerReceiver(receiver, filter)
-            }
+        if (registered == null) {
+            receiverRegistered.set(false)
+        } else {
             HookLog.i("watch camera controller receiver registered")
         }
     }

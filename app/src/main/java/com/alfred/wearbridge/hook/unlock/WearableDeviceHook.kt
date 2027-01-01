@@ -299,8 +299,25 @@ internal object WearableDeviceHook {
                 it.parameterCount == 0 &&
                 Reflect.isBooleanType(it.returnType)
         } ?: error("isSamsungDevice not found")
+        val walker = StackWalker.getInstance()
         HookRuntime.hook(isSamsungMethod).intercept { chain ->
-            if (shouldUseRealDevice(Throwable().stackTrace)) {
+            val useReal = walker.walk { frames ->
+                var passthrough = false
+                val iter = frames.iterator()
+                while (iter.hasNext()) {
+                    val frame = iter.next()
+                    val cls = frame.className
+                    if (cls.startsWith("com.samsung.") &&
+                        !(cls == SHARED_UTILS && frame.methodName == "isSamsungDevice")
+                    ) {
+                        passthrough = isSamsungAccountCaller(cls, frame.methodName) ||
+                            isAospCompatPassthroughCaller(cls, frame.methodName)
+                        break
+                    }
+                }
+                passthrough
+            }
+            if (useReal) {
                 chain.proceed()
             } else {
                 true

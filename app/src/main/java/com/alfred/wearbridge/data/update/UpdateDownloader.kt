@@ -95,6 +95,10 @@ class UpdateDownloader(
         val expected = info.apkSizeBytes
         if (expected != null && expected > 0L && size != expected) return null
         if (!hasZipHeader(file)) return null
+        if (!matchesExpectedSha256(file, info.apkSha256)) {
+            file.delete()
+            return null
+        }
         return file
     }
 
@@ -205,6 +209,9 @@ class UpdateDownloader(
             if (!hasZipHeader(partFile)) {
                 return UpdateDownloadResult.Failed("下载的文件不是有效的 APK 安装包")
             }
+            if (!matchesExpectedSha256(partFile, info.apkSha256)) {
+                return UpdateDownloadResult.Failed("安装包 SHA-256 校验失败，请重新下载")
+            }
 
             if (targetFile.exists() && !targetFile.delete()) {
                 return UpdateDownloadResult.Failed("无法覆盖旧的更新安装包")
@@ -249,6 +256,9 @@ class UpdateDownloader(
         initialUrl: String,
         isCancelled: () -> Boolean,
     ): RedirectOutcome {
+        val requireHttps = runCatching {
+            URL(initialUrl).protocol.equals("https", ignoreCase = true)
+        }.getOrDefault(false)
         var currentUrl = initialUrl
         for (hop in 0..MAX_REDIRECTS) {
             if (isCancelled()) return RedirectOutcome.Cancelled
@@ -284,7 +294,9 @@ class UpdateDownloader(
                     if (hop == MAX_REDIRECTS) {
                         return RedirectOutcome.Failed("下载重定向次数过多")
                     }
-                    currentUrl = URL(URL(currentUrl), location).toString()
+                    val nextUrl = resolveRedirectUrl(currentUrl, location, requireHttps)
+                        ?: return RedirectOutcome.Failed("拒绝不安全的重定向目标（禁止从 HTTPS 降级）")
+                    currentUrl = nextUrl
                 }
 
                 HttpURLConnection.HTTP_NOT_FOUND -> {
@@ -353,6 +365,39 @@ class UpdateDownloader(
             } catch (_: Throwable) {
                 null
             }
+        }
+
+        /**
+         * Verifies [file] against [expectedSha256] using constant-time comparison when a valid
+         * 64-char hex digest is provided. Returns `true` if no digest is specified.
+         */
+        fun matchesExpectedSha256(file: File, expectedSha256: String?): Boolean {
+            val expected = expectedSha256?.trim()?.lowercase()?.takeIf { it.length == 64 }
+                ?: return true
+            val actual = computeSha256Hex(file) ?: return false
+            return MessageDigest.isEqual(
+                expected.toByteArray(Charsets.US_ASCII),
+                actual.toByteArray(Charsets.US_ASCII),
+            )
+        }
+
+        /**
+         * Resolves redirect [location] relative to [currentUrl], returning `null` if [requireHttps]
+         * is true and the resolved target downgrades away from `https`.
+         */
+        internal fun resolveRedirectUrl(
+            currentUrl: String,
+            location: String,
+            requireHttps: Boolean,
+        ): String? = try {
+            val resolved = URL(URL(currentUrl), location)
+            if (requireHttps && !resolved.protocol.equals("https", ignoreCase = true)) {
+                null
+            } else {
+                resolved.toString()
+            }
+        } catch (_: Throwable) {
+            null
         }
 
         /** Verifies the standard PKZIP local file header (`PK\x03\x04`) required by all APK files. */

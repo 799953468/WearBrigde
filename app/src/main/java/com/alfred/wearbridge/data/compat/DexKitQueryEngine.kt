@@ -80,6 +80,7 @@ class DexKitQueryEngine : DexQueryEngine {
 
     private fun extractDexBytes(dexBearingApks: List<String>): Array<ByteArray> {
         val collected = ArrayList<ByteArray>()
+        var totalBytes = 0L
         for (path in dexBearingApks) {
             val file = File(path)
             if (!file.isFile || !file.canRead()) continue
@@ -88,9 +89,20 @@ class DexKitQueryEngine : DexQueryEngine {
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     if (!entry.isDirectory && ZipDexInspector.isDexEntryName(entry.name)) {
-                        zip.getInputStream(entry).use { input ->
-                            collected.add(input.readBytes())
+                        val declaredSize = entry.size
+                        if (declaredSize > 0L && totalBytes + declaredSize > MAX_SPLIT_DEX_BYTES) {
+                            throw IllegalStateException(
+                                "Split APK DEX total size exceeds ${MAX_SPLIT_DEX_BYTES / (1024 * 1024)} MiB safety cap",
+                            )
                         }
+                        val bytes = zip.getInputStream(entry).use { input -> input.readBytes() }
+                        totalBytes += bytes.size.toLong()
+                        if (totalBytes > MAX_SPLIT_DEX_BYTES) {
+                            throw IllegalStateException(
+                                "Split APK DEX total size ($totalBytes B) exceeds ${MAX_SPLIT_DEX_BYTES / (1024 * 1024)} MiB safety cap",
+                            )
+                        }
+                        collected.add(bytes)
                     }
                 }
             }
@@ -107,6 +119,14 @@ class DexKitQueryEngine : DexQueryEngine {
         override fun findExactClass(owner: String): DexClassCandidate? {
             val data = bridge.getClassData(owner) ?: return null
             return toClassCandidate(data)
+        }
+
+        override fun hasStringLiteral(literal: String): Boolean {
+            if (literal.isBlank()) return false
+            val query = FindMethod.create().matcher(
+                MethodMatcher.create().addUsingString(literal, StringMatchType.Contains),
+            )
+            return bridge.findMethod(query).isNotEmpty()
         }
 
         override fun findExactMethods(
@@ -471,6 +491,8 @@ class DexKitQueryEngine : DexQueryEngine {
     }
 
     companion object {
+        private const val MAX_SPLIT_DEX_BYTES = 128L * 1024L * 1024L
+
         private const val ACC_ENUM = 0x4000
         private val nativeLoaded = AtomicBoolean(false)
 

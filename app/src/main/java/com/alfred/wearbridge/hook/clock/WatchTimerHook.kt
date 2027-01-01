@@ -24,6 +24,7 @@ import com.alfred.wearbridge.core.contract.StatusKind
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.hook.runtime.ClockBridgeTarget
 import com.alfred.wearbridge.hook.runtime.HookCapabilities
+import com.alfred.wearbridge.hook.runtime.HookDsl
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -114,13 +115,11 @@ internal object WatchTimerHook {
     private val watchPluginIconTextEnsured = AtomicBoolean(false)
     private val lastListRequestAtMs = AtomicLong(0L)
 
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchTimer").apply { isDaemon = true }
-    }
+    private val worker
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.worker
 
-    private val shortTickerExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "WearBridge-WatchTimerTick").apply { isDaemon = true }
-    }
+    private val shortTickerExecutor
+        get() = com.alfred.wearbridge.hook.runtime.HookExecutors.scheduler
 
     private fun activeClockTarget(context: Context? = null): ClockBridgeTarget? {
         if (!ClockHookSupport.isFeatureEnabled(ClockBridgeContract.KEY_TIMER_SYNC_ENABLED, true)) {
@@ -298,38 +297,44 @@ internal object WatchTimerHook {
             addAction(ClockBridgeContract.ACTION_TIMER_ALERT_MUTED)
             addAction(ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL)
         }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val action = intent?.action ?: return
-                val ctx = context?.applicationContext ?: app
-                if (!isBridgeActive(ctx)) {
-                    if (action == ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ||
-                        action == ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED
-                    ) {
-                        cancelLiveTimerNotification(ctx)
-                    }
-                    return
+        val registered = HookDsl.registerExportedReceiverHandle(
+            context = app,
+            filter = filter,
+            logLabel = "watch timer bridge",
+            allowedPackages = setOf(PackageNames.DESKCLOCK, PackageNames.MODULE),
+            allowSelf = true,
+            allowPrivilegedShell = true,
+        ) { receiver, context, intent ->
+            val action = intent?.action ?: return@registerExportedReceiverHandle
+            val ctx = context?.applicationContext ?: app
+            if (!isBridgeActive(ctx)) {
+                if (action == ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ||
+                    action == ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED
+                ) {
+                    cancelLiveTimerNotification(ctx)
                 }
-                when (action) {
-                    ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ->
-                        onDeskClockTimerStateChanged(ctx, intent, goAsync())
+                return@registerExportedReceiverHandle
+            }
+            when (action) {
+                ClockBridgeContract.ACTION_TIMER_STATE_CHANGED ->
+                    onDeskClockTimerStateChanged(ctx, intent, receiver.goAsync())
 
-                    ClockBridgeContract.ACTION_TIMER_ALERT_STARTED ->
-                        onDeskClockTimerStarted(ctx, cl, intent, goAsync())
+                ClockBridgeContract.ACTION_TIMER_ALERT_STARTED ->
+                    onDeskClockTimerStarted(ctx, cl, intent, receiver.goAsync())
 
-                    ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED ->
-                        onDeskClockTimerStopped(ctx, cl, intent, goAsync())
+                ClockBridgeContract.ACTION_TIMER_ALERT_STOPPED ->
+                    onDeskClockTimerStopped(ctx, cl, intent, receiver.goAsync())
 
-                    ClockBridgeContract.ACTION_TIMER_ALERT_MUTED ->
-                        onDeskClockTimerMuted(ctx, cl, intent, goAsync())
+                ClockBridgeContract.ACTION_TIMER_ALERT_MUTED ->
+                    onDeskClockTimerMuted(ctx, cl, intent, receiver.goAsync())
 
-                    ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL ->
-                        onWatchTimerControl(ctx, intent, goAsync())
-                }
+                ClockBridgeContract.ACTION_WATCH_TIMER_CONTROL ->
+                    onWatchTimerControl(ctx, intent, receiver.goAsync())
             }
         }
-        safely("register watch timer receiver") {
-            app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        if (registered == null) {
+            receiverRegistered.set(false)
+        } else {
             HookLog.i("watch timer bridge receiver registered")
         }
     }

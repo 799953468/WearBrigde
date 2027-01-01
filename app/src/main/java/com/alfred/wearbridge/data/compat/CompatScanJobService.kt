@@ -28,8 +28,10 @@ class CompatScanJobService : JobService() {
         val container = WearBridgeApp.from(this)
         val orchestrator = container.compatScanOrchestrator
 
-        return when (params.jobId) {
-            CompatScanScheduler.JOB_ID_COMPAT_SCAN -> {
+        val jobId = params.jobId
+        return when {
+            jobId == CompatScanScheduler.JOB_ID_COMPAT_SCAN ||
+                CompatScanScheduler.isPackageScanJobId(jobId) -> {
                 val targetPkg = params.extras.getString(CompatScanScheduler.EXTRA_TARGET_PACKAGE)
                 val force = params.extras.getBoolean(CompatScanScheduler.EXTRA_FORCE, false)
                 launchJob(params) {
@@ -42,7 +44,7 @@ class CompatScanJobService : JobService() {
                 true
             }
 
-            CompatScanScheduler.JOB_ID_COMPAT_PERIODIC -> {
+            jobId == CompatScanScheduler.JOB_ID_COMPAT_PERIODIC -> {
                 launchJob(params) {
                     orchestrator.scanStalePackages(force = false)
                 }

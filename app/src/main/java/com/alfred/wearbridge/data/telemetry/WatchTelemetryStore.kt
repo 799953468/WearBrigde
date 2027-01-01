@@ -29,14 +29,6 @@ class WatchTelemetryStore(
     private val _state = MutableStateFlow(load())
     val state: StateFlow<WatchTelemetryState> = _state.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _state.value = load()
-    }
-
-    init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-    }
-
     fun current(): WatchTelemetryState = _state.value
 
     @Synchronized

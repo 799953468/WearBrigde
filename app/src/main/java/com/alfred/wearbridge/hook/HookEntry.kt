@@ -22,6 +22,7 @@ import com.alfred.wearbridge.hook.dnd.SleepSignalHook
 import com.alfred.wearbridge.hook.health.MiHealthSinkHook
 import com.alfred.wearbridge.hook.health.SHealthDumpHook
 import com.alfred.wearbridge.hook.recorder.WatchVoiceRecorderHook
+import com.alfred.wearbridge.hook.runtime.AppCreateBus
 import com.alfred.wearbridge.hook.runtime.HookCapabilities
 import com.alfred.wearbridge.hook.runtime.HookConfig
 import com.alfred.wearbridge.hook.runtime.HookLog
@@ -155,17 +156,12 @@ class HookEntry : XposedModule() {
     /** Waits until the host Application is created and Context is valid, then installs hooks once. */
     private fun afterAppCreate(target: HookTarget, install: (Application) -> Unit) {
         val done = AtomicBoolean(false)
-        val onCreate = Application::class.java.getDeclaredMethod("onCreate")
-        HookRuntime.hook(onCreate).intercept { chain ->
-            val result = chain.proceed()
+        AppCreateBus.whenCreated { app ->
             if (done.compareAndSet(false, true)) {
-                (chain.thisObject as? Application)?.let { app ->
-                    HookLog.i("loaded in ${target.processName}")
-                    HookOrchestrator.shared.attachContext(app)
-                    safely("install ${target.packageName}") { install(app) }
-                }
+                HookLog.i("loaded in ${target.processName}")
+                HookOrchestrator.shared.attachContext(app)
+                safely("install ${target.packageName}") { install(app) }
             }
-            result
         }
     }
 
