@@ -15,6 +15,7 @@ import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkPushStatus
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
+import com.alfred.wearbridge.core.apk.WatchPackageBundleInspector
 import com.alfred.wearbridge.core.apk.WifiDirectTransferPolicy
 import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -267,23 +268,60 @@ class WatchApkRepository(
     ): WatchApkStageResult {
         if (!UpdateDownloader.hasZipHeader(tempFile)) {
             tempFile.delete()
-            return WatchApkStageResult.Invalid("文件格式无效，请选择标准 .apk 安装包")
+            return WatchApkStageResult.Invalid(
+                "文件格式无效，请选择 ${WatchApkFileNamePolicy.SUPPORTED_FORMAT_HINT} 安装包",
+            )
         }
 
-        val pm = ctx.packageManager
-        val archiveInfo = parseArchiveInfo(pm, tempFile)
-        if (archiveInfo == null || archiveInfo.packageName.isNullOrBlank()) {
+        val tempBaseApk = File(stageDir, "inspect_base_${nowMs()}.apk")
+        val inspected = try {
+            WatchPackageBundleInspector.inspect(
+                file = tempFile,
+                fileNameHint = rawDisplayName,
+                extractBaseApkTo = tempBaseApk,
+            )
+        } catch (t: Throwable) {
+            tempBaseApk.delete()
             tempFile.delete()
-            return WatchApkStageResult.Invalid("APK 解析失败，文件可能已损坏或并非有效安装包")
+            return WatchApkStageResult.Invalid("解析安装包失败：${t.message ?: t.javaClass.simpleName}")
+        }
+
+        if (inspected is WatchPackageBundleInspector.InspectResult.Invalid) {
+            tempBaseApk.delete()
+            tempFile.delete()
+            return WatchApkStageResult.Invalid(inspected.reason)
+        }
+
+        val bundleInfo = (inspected as WatchPackageBundleInspector.InspectResult.Valid).info
+        val parseTarget = if (bundleInfo.isSplitBundle) tempBaseApk else tempFile
+
+        val pm = ctx.packageManager
+        val archiveInfo = parseArchiveInfo(pm, parseTarget)
+        if (archiveInfo == null || archiveInfo.packageName.isNullOrBlank()) {
+            if (tempBaseApk.exists()) {
+                tempBaseApk.delete()
+            }
+            tempFile.delete()
+            return WatchApkStageResult.Invalid("安装包解析失败，文件可能已损坏或并非有效 Android 应用包")
         }
 
         val pkgName = archiveInfo.packageName.orEmpty()
         val versionName = archiveInfo.versionName?.trim().orEmpty()
         val versionCode = archiveInfo.longVersionCode
-        val appLabel = resolveAppLabel(pm, archiveInfo, tempFile).ifBlank { pkgName }
-        val safeFileName = WatchApkFileNamePolicy.sanitizeFileName(rawDisplayName, pkgName)
+        val appLabel = try {
+            resolveAppLabel(pm, archiveInfo, parseTarget).ifBlank { pkgName }
+        } finally {
+            if (tempBaseApk.exists()) {
+                tempBaseApk.delete()
+            }
+        }
+        val safeFileName = WatchApkFileNamePolicy.sanitizePackageFileName(
+            rawName = rawDisplayName,
+            fallbackPackageName = pkgName,
+            format = bundleInfo.format,
+        )
 
-        // Keep only the latest staged APK in cacheDir/watch_apks/.
+        // Keep only the latest staged package in cacheDir/watch_apks/.
         stageDir.listFiles()?.forEach { existing ->
             if (existing.absolutePath != tempFile.absolutePath) {
                 existing.delete()
@@ -291,7 +329,9 @@ class WatchApkRepository(
         }
 
         val finalFile = File(stageDir, safeFileName)
-        if (finalFile.exists()) finalFile.delete()
+        if (finalFile.exists()) {
+            finalFile.delete()
+        }
         if (!tempFile.renameTo(finalFile)) {
             tempFile.copyTo(finalFile, overwrite = true)
             tempFile.delete()
@@ -306,6 +346,9 @@ class WatchApkRepository(
                 sizeBytes = finalFile.length(),
                 stagedFileName = finalFile.name,
                 stagedFilePath = finalFile.absolutePath,
+                packageFormat = bundleInfo.format,
+                splitCount = bundleInfo.splitCount,
+                availableAbis = bundleInfo.abiSplits,
             ),
         )
     }
@@ -338,6 +381,19 @@ class WatchApkRepository(
         }
         if (resolvedMode.usesWatchPluginChannel) {
             return pushViaWatchPlugin(staged)
+        }
+        if (staged.isSplitBundle) {
+            val message = "分包格式（${staged.packageFormat.extension}）需通过手表端插件通道安装，请先在手表上打开手表插件并完成连接"
+            recordOutcome(
+                stage = WatchApkPushStage.FAILED,
+                success = false,
+                transport = WatchApkTransport.UNKNOWN,
+                appName = staged.displayName,
+                packageName = staged.packageName,
+                fileName = staged.stagedFileName,
+                message = message,
+            )
+            return WatchApkPushTriggerResult(ok = false, message = message, needsHookAckTimeout = false)
         }
         val targetPlugins = resolveTargetPlugins()
         if (targetPlugins.isEmpty()) {
@@ -533,9 +589,14 @@ class WatchApkRepository(
             }
 
             override fun onInstallStarted(commandId: String, fileName: String) {
+                val msg = if (staged.isSplitBundle) {
+                    "「${staged.labelOrPackage}」传输完成，手表端正在解包并准备安装…"
+                } else {
+                    "「${staged.labelOrPackage}」传输完成，请在手表屏幕点击「安装」确认"
+                }
                 updateLiveWatchPluginSending(
                     pushId = pushId,
-                    message = "「${staged.labelOrPackage}」传输完成，请在手表屏幕点击「安装」确认",
+                    message = msg,
                     uploadProgress = null,
                 )
             }

@@ -111,14 +111,14 @@ internal fun WatchPluginSystemAppsSection(
 
         ToolkitSubBlock(
             title = "直连安装与应用精简",
-            subtitle = "优先局域网/蓝牙直连，免提权调用手表系统安装",
+            subtitle = "支持 .apk / .apkm / .apks / .xapk，优先局域网/蓝牙直连安装",
         ) {
             ToolkitCommandChip(
                 text = if (silentApkUploading) {
                     val pct = silentApkUploadProgress?.let { "${(it * 100).toInt()}%" } ?: "…"
                     "传输中 $pct"
                 } else {
-                    "选 APK 安装"
+                    "选安装包安装"
                 },
                 enabled = canSend,
                 onClick = onPickSilentApk,

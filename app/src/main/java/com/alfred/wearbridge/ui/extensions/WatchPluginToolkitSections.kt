@@ -17,10 +17,7 @@ import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
-private val silentApkMimeTypes = arrayOf(
-    "application/vnd.android.package-archive",
-    "application/octet-stream",
-)
+private val silentApkMimeTypes = arrayOf("*/*")
 
 /**
  * 4 distinct collapsible accordion groups organizing all 55+ watch-side privileged actions:

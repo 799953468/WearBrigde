@@ -25,8 +25,8 @@ enum class WatchPluginCommand(
     ),
     SILENT_INSTALL_APK(
         wire = "SILENT_INSTALL_APK",
-        title = "安装 APK",
-        description = "优先通过局域网/蓝牙直连传输 APK，并在手表端免提权调用系统安装器安装",
+        title = "安装应用包",
+        description = "优先通过局域网/蓝牙直连传输 .apk / .apkm / .apks / .xapk，并在手表端调用系统安装器安装",
     ),
     PACKAGE_MANAGE(
         wire = "PACKAGE_MANAGE",

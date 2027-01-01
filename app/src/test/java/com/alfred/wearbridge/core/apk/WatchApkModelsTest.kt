@@ -124,4 +124,32 @@ class WatchApkModelsTest {
         assertEquals(WatchApkTransport.WIFI_DIRECT, WatchApkTransport.fromName("WIFI_DIRECT"))
         assertEquals(WatchApkTransport.WATCH_PLUGIN, WatchApkTransport.fromName("WATCH_PLUGIN"))
     }
+
+    @Test
+    fun sanitizePackageFileNamePreservesSplitBundleExtensions() {
+        assertEquals(
+            "Wear_Store_54.8.apkm",
+            WatchApkFileNamePolicy.sanitizePackageFileName(
+                rawName = "Wear Store 54.8.APKM",
+                fallbackPackageName = "com.example.store",
+                format = WatchPackageFormat.APKM,
+            ),
+        )
+        assertEquals(
+            "watch_bundle.apks",
+            WatchApkFileNamePolicy.sanitizePackageFileName(
+                rawName = "watch bundle.apks",
+                fallbackPackageName = "com.example.bundle",
+                format = WatchPackageFormat.APKS,
+            ),
+        )
+        assertEquals(
+            "com.example.xapk.xapk",
+            WatchApkFileNamePolicy.sanitizePackageFileName(
+                rawName = "中文合集.xapk",
+                fallbackPackageName = "com.example.xapk",
+                format = WatchPackageFormat.XAPK,
+            ),
+        )
+    }
 }

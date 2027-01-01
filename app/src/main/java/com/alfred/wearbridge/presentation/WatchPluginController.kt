@@ -153,7 +153,7 @@ internal class WatchPluginController(
     fun pushSelectedWatchApk() {
         val staged = _stagedWatchApk.value
         if (staged == null) {
-            emitMessage("请先选择一个本地 .apk 安装包", isError = true)
+            emitMessage("请先选择一个本地安装包（.apk / .apkm / .apks / .xapk）", isError = true)
             return
         }
         if (_stagingWatchApk.value || watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {

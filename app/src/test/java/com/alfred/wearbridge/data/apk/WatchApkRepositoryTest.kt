@@ -5,6 +5,7 @@ import com.alfred.wearbridge.core.apk.StagedWatchApk
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
+import com.alfred.wearbridge.core.apk.WatchPackageFormat
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
@@ -618,6 +619,50 @@ class WatchApkRepositoryTest {
         resetCallbacks.onFinished(ok = false, title = "失败", summary = "err", detail = "迟到的失败")
         assertEquals(WatchApkPushStage.IDLE, resetRepo.currentStatus().stage)
         assertEquals("已取消等待", resetRepo.currentStatus().lastMessage)
+    }
+
+    @Test
+    fun splitBundleRequiresWatchPluginChannelAndSucceedsWhenConnected() {
+        val splitApk = sampleApk.copy(
+            stagedFileName = "watch_demo.apkm",
+            stagedFilePath = "/cache/watch_apks/watch_demo.apkm",
+            packageFormat = WatchPackageFormat.APKM,
+            splitCount = 4,
+            availableAbis = listOf("armeabi-v7a"),
+        )
+        var broadcastCalls = 0
+        val samsungOnlyRepo = WatchApkRepository(
+            prefsOverride = FakePrefs(),
+            installedPluginFinder = { listOf(PackageNames.PLUGIN) },
+            broadcastSender = { _, _, _ ->
+                broadcastCalls++
+                true
+            },
+            nowMs = { 220_000L },
+        )
+
+        val blocked = samsungOnlyRepo.pushStagedApk(splitApk, WatchApkTransferMode.AUTO)
+        assertFalse(blocked.ok)
+        assertFalse(blocked.needsHookAckTimeout)
+        assertEquals(0, broadcastCalls)
+        assertTrue(blocked.message.contains(".apkm"))
+        assertEquals(WatchApkPushStage.FAILED, samsungOnlyRepo.currentStatus().stage)
+
+        var pushedName: String? = null
+        val watchPluginRepo = WatchApkRepository(
+            prefsOverride = FakePrefs(),
+            watchPluginApkPusher = { staged, _ ->
+                pushedName = staged.stagedFileName
+                null
+            },
+            isWatchPluginChannelActive = { true },
+            nowMs = { 230_000L },
+        )
+
+        val started = watchPluginRepo.pushStagedApk(splitApk, WatchApkTransferMode.AUTO)
+        assertTrue(started.ok)
+        assertEquals("watch_demo.apkm", pushedName)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, watchPluginRepo.currentStatus().lastTransport)
     }
 
     private class FakePrefs : SharedPreferences {

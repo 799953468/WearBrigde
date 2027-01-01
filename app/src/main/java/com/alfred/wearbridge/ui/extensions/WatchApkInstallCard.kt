@@ -50,13 +50,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val apkPushTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-private val apkPickerMimeTypes = arrayOf(
-    "application/vnd.android.package-archive",
-    "application/octet-stream",
-)
+private val apkPickerMimeTypes = arrayOf("*/*")
 
 /**
- * Clean Watch APK installer card pushing local `.apk` files via the hooked watch plugin channel
+ * Clean Watch package installer card pushing local `.apk` / `.apkm` / `.apks` / `.xapk` files
  * without requiring Wireless ADB.
  */
 @Composable
@@ -133,8 +130,8 @@ fun WatchApkInstallCard(
                 Text(
                     text = when {
                         staged != null -> "已选安装包"
-                        isModeLocked -> "通过手表插件通道推送安装"
-                        else -> "通过三星手表插件通道推送安装"
+                        isModeLocked -> "支持 .apk / .apkm / .apks / .xapk"
+                        else -> "支持 .apk（分包格式需连接手表插件）"
                     },
                     modifier = Modifier.weight(1f),
                     style = if (staged != null) type.rowTitle else type.cardSummary,
@@ -166,15 +163,29 @@ fun WatchApkInstallCard(
                         append(staged.versionName)
                     }
                     if (staged.versionCode > 0L) {
-                        if (isNotEmpty()) append(" ")
+                        if (isNotEmpty()) {
+                            append(" ")
+                        }
                         append("(")
                         append(staged.versionCode)
                         append(")")
                     }
                     if (staged.sizeBytes > 0L) {
-                        if (isNotEmpty()) append(" · ")
+                        if (isNotEmpty()) {
+                            append(" · ")
+                        }
                         append(UpdateDownloader.formatByteSize(staged.sizeBytes))
                     }
+                }
+                val bundleSummary = if (staged.isSplitBundle) {
+                    buildList {
+                        add("${staged.packageFormat.label} · ${staged.splitCount} 个分包")
+                        if (staged.availableAbis.isNotEmpty()) {
+                            add(staged.availableAbis.joinToString("/"))
+                        }
+                    }.joinToString(" · ")
+                } else {
+                    ""
                 }
                 TonalWell(
                     cornerRadius = WearBridgeTokens.WellRadius,
@@ -192,12 +203,32 @@ fun WatchApkInstallCard(
                     Text(
                         text = buildList {
                             add(staged.packageName)
-                            if (versionSummary.isNotBlank()) add(versionSummary)
+                            if (versionSummary.isNotBlank()) {
+                                add(versionSummary)
+                            }
                         }.joinToString(" · "),
                         style = type.caption,
                         color = colors.inkSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                    if (bundleSummary.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = bundleSummary,
+                            style = type.caption,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                if (staged.isSplitBundle && !isModeLocked) {
+                    InlineCallout(
+                        text = "分包格式（${staged.packageFormat.extension}）需先在手表上打开手表插件并连接后再推送安装",
+                        tone = CalloutTone.WARNING,
+                        icon = MiuixIcons.Info,
                     )
                 }
             }
@@ -241,7 +272,7 @@ fun WatchApkInstallCard(
                     text = when {
                         apkState.isStaging -> "解析中…"
                         staged != null -> "更换文件"
-                        else -> "选择 APK 文件"
+                        else -> "选择安装包"
                     },
                     icon = WearBridgeIcons.PackageInstall,
                     prominent = staged == null && !isBusy,
@@ -251,11 +282,12 @@ fun WatchApkInstallCard(
                 )
 
                 if (staged != null) {
+                    val canPush = !isBusy && (!staged.isSplitBundle || isModeLocked)
                     ActionChip(
                         text = if (isSending) "正在推送…" else "推送至手表",
                         icon = MiuixIcons.Update,
-                        prominent = !isBusy,
-                        enabled = !isBusy,
+                        prominent = canPush,
+                        enabled = canPush,
                         accentColor = colors.primary,
                         onClick = { onAction(AppUiAction.PushSelectedWatchApk) },
                     )

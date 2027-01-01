@@ -399,6 +399,13 @@ class WatchPluginRepository(
             if (push.finished) {
                 return@integrityRunner
             }
+            if (!hasZipHeader(ctx, uri)) {
+                failApkUpload(
+                    push,
+                    IllegalArgumentException("所选文件不是有效的 .apk / .apkm / .apks / .xapk 安装包"),
+                )
+                return@integrityRunner
+            }
             push.fileName = fileName
             dispatcher.post {
                 _state.update { state ->
@@ -408,7 +415,7 @@ class WatchPluginRepository(
                         state.copy(
                             silentApkFileName = fileName,
                             progressLines = listOf("正在通过 Data Layer 传输 $fileName 到手表…"),
-                            statusText = "正在传输 APK 到手表：$fileName",
+                            statusText = "正在传输安装包到手表：$fileName",
                         )
                     }
                 }
@@ -421,7 +428,7 @@ class WatchPluginRepository(
                 push = push,
                 openInputStream = {
                     ctx.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("无法读取所选 APK 文件")
+                        ?: throw IllegalStateException("无法读取所选安装包文件")
                 },
                 totalBytes = fileSize,
                 downgrade = downgrade,
@@ -1183,6 +1190,29 @@ class WatchPluginRepository(
                     privileged = meta.privileged,
                 )
             }
+        }
+    }
+
+    private fun hasZipHeader(context: Context, uri: Uri): Boolean {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val header = ByteArray(4)
+                var offset = 0
+                while (offset < 4) {
+                    val read = input.read(header, offset, 4 - offset)
+                    if (read < 0) {
+                        break
+                    }
+                    offset += read
+                }
+                offset == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            } ?: false
+        } catch (_: Throwable) {
+            false
         }
     }
 

@@ -88,7 +88,7 @@ enum class WatchApkTransport(val label: String) {
     }
 }
 
-/** Validated local APK staged in WearBridge's FileProvider cache directory and ready to push. */
+/** Validated local package (`.apk` / `.apkm` / `.apks` / `.xapk`) staged in cache and ready to push. */
 data class StagedWatchApk(
     val displayName: String,
     val packageName: String,
@@ -97,9 +97,15 @@ data class StagedWatchApk(
     val sizeBytes: Long,
     val stagedFileName: String,
     val stagedFilePath: String,
+    val packageFormat: WatchPackageFormat = WatchPackageFormat.APK,
+    val splitCount: Int = 1,
+    val availableAbis: List<String> = emptyList(),
 ) {
     val labelOrPackage: String
         get() = displayName.ifBlank { packageName.ifBlank { stagedFileName } }
+
+    val isSplitBundle: Boolean
+        get() = packageFormat.isSplitBundle
 }
 
 /** Persisted and live status of the latest watch APK push attempt. */
@@ -121,8 +127,10 @@ data class WatchApkPushStatus(
  */
 object WatchApkFileNamePolicy {
     const val CHANNEL_PATH_PREFIX = "/w_module_watchface/channel/application_package/"
+    const val SUPPORTED_FORMAT_HINT = ".apk / .apkm / .apks / .xapk"
     private const val MAX_STEM_LENGTH = 48
     private const val DEFAULT_STEM = "watch_app"
+    private val knownExtensions = listOf(".apkm", ".apks", ".xapk", ".apk")
 
     private val unsafeChars = Regex("[^A-Za-z0-9._-]")
     private val multiUnderscore = Regex("_+")
@@ -133,15 +141,33 @@ object WatchApkFileNamePolicy {
      * and Samsung's `ChannelAppPackageDataSender.fileNameInPath(name)` (which keeps `[A-Za-z0-9_]`).
      */
     fun sanitizeFileName(rawName: String?, fallbackPackageName: String? = null): String {
+        return sanitizePackageFileName(
+            rawName = rawName,
+            fallbackPackageName = fallbackPackageName,
+            format = WatchPackageFormat.APK,
+        )
+    }
+
+    /**
+     * Produces a safe, single-segment ASCII filename preserving the package's actual extension
+     * (`.apk`, `.apkm`, `.apks`, or `.xapk`).
+     */
+    fun sanitizePackageFileName(
+        rawName: String?,
+        fallbackPackageName: String? = null,
+        format: WatchPackageFormat = WatchPackageFormat.APK,
+    ): String {
         val rawLeaf = rawName
             ?.substringAfterLast('/')
             ?.substringAfterLast('\\')
             ?.trim()
             .orEmpty()
-        val rawWithoutExt = if (rawLeaf.endsWith(".apk", ignoreCase = true)) {
-            rawLeaf.dropLast(4)
-        } else {
-            rawLeaf
+        var rawWithoutExt = rawLeaf
+        for (ext in knownExtensions) {
+            if (rawLeaf.endsWith(ext, ignoreCase = true)) {
+                rawWithoutExt = rawLeaf.dropLast(ext.length)
+                break
+            }
         }
         val primaryStem = cleanStem(rawWithoutExt)
         val fallbackStem = cleanStem(fallbackPackageName.orEmpty())
@@ -150,7 +176,7 @@ object WatchApkFileNamePolicy {
             fallbackStem.isNotEmpty() -> fallbackStem
             else -> DEFAULT_STEM
         }
-        return "$chosen.apk"
+        return "$chosen${format.extension}"
     }
 
     /**
