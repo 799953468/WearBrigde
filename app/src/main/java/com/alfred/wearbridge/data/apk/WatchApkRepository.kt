@@ -20,6 +20,7 @@ import com.alfred.wearbridge.core.contract.BridgeActions
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
 import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
+import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.alfred.wearbridge.data.update.UpdateDownloader
@@ -504,8 +505,26 @@ class WatchApkRepository(
 
         val callbacks = object : WatchPluginApkPushCallbacks {
             override fun onUploadProgress(progress: Float?, fileName: String) {
-                val pctText = progress?.let { "（${(it * 100f).toInt().coerceIn(0, 100)}%）" }.orEmpty()
-                val msg = "正在通过手表插件传输「${staged.labelOrPackage}」$pctText…"
+                onUploadStatus(
+                    progress = progress,
+                    fileName = fileName,
+                    transport = WatchDirectApkProtocol.TRANSPORT_NONE,
+                    bytesPerSecond = 0L,
+                )
+            }
+
+            override fun onUploadStatus(
+                progress: Float?,
+                fileName: String,
+                transport: String,
+                bytesPerSecond: Long,
+            ) {
+                val transportLabel = WatchDirectApkProtocol.transportDisplayName(transport)
+                val pctPart = progress?.let { "${(it * 100f).toInt().coerceIn(0, 100)}%" }
+                val speedPart = WatchDirectApkProtocol.formatSpeed(bytesPerSecond).takeIf { it.isNotEmpty() }
+                val metrics = listOfNotNull(pctPart, speedPart).joinToString(" · ")
+                val metricsSuffix = if (metrics.isNotEmpty()) "（$metrics）" else ""
+                val msg = "正在通过${transportLabel}传输「${staged.labelOrPackage}」$metricsSuffix…"
                 updateLiveWatchPluginSending(
                     pushId = pushId,
                     message = msg,
@@ -516,7 +535,7 @@ class WatchApkRepository(
             override fun onInstallStarted(commandId: String, fileName: String) {
                 updateLiveWatchPluginSending(
                     pushId = pushId,
-                    message = "「${staged.labelOrPackage}」传输完成，手表插件正在静默安装…",
+                    message = "「${staged.labelOrPackage}」传输完成，请在手表屏幕点击「安装」确认",
                     uploadProgress = null,
                 )
             }
@@ -655,9 +674,9 @@ class WatchApkRepository(
                 it.isNotEmpty() && !it.equals("ok", ignoreCase = true) && !it.equals("success", ignoreCase = true)
             }
             if (meaningfulSummary != null) {
-                "「$label」已通过手表插件静默安装完成（$meaningfulSummary）"
+                "「$label」已通过手表插件安装完成（$meaningfulSummary）"
             } else {
-                "「$label」已通过手表插件静默安装完成"
+                "「$label」已通过手表插件安装完成"
             }
         } else {
             val reason = cleanSummary.ifBlank { cleanTitle.ifBlank { "未知错误" } }

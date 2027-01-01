@@ -159,6 +159,56 @@ object WatchLinkAuth {
         )
     }
 
+    /** Derives a per-transfer one-time authentication token for direct TCP / RFCOMM APK streams. */
+    fun deriveDirectTransferToken(
+        sessionKey: ByteArray,
+        transferId: String,
+        sha256: String,
+        sizeBytes: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "apk_direct_tok|v$PROTOCOL_VERSION|$transferId|${sha256.lowercase()}|$sizeBytes",
+        )
+    }
+
+    fun signApkOffer(
+        sessionKey: ByteArray,
+        transferId: String,
+        fileName: String,
+        sizeBytes: Long,
+        sha256: String,
+        hostsCsv: String,
+        port: Int,
+        btReady: Boolean,
+        btMac: String,
+        token: String,
+        phoneNonce: String,
+        watchNonce: String,
+        ts: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "apk_offer|v$PROTOCOL_VERSION|$transferId|$fileName|$sizeBytes|${sha256.lowercase()}|$hostsCsv|$port|$btReady|${btMac.lowercase()}|${token.lowercase()}|$phoneNonce|$watchNonce|$ts",
+        )
+    }
+
+    fun signApkOfferAck(
+        sessionKey: ByteArray,
+        transferId: String,
+        status: String,
+        transport: String,
+        reason: String,
+        phoneNonce: String,
+        watchNonce: String,
+        ts: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "apk_offer_ack|v$PROTOCOL_VERSION|$transferId|$status|$transport|$reason|$phoneNonce|$watchNonce|$ts",
+        )
+    }
+
     fun constantTimeEquals(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty()) return false
         return MessageDigest.isEqual(

@@ -21,6 +21,8 @@ object WatchLinkProtocol {
     const val PATH_RESULT = "$PATH_PREFIX/result"
     const val PATH_ACK = "$PATH_PREFIX/ack"
     const val PATH_PING = "$PATH_PREFIX/ping"
+    const val PATH_APK_OFFER = "$PATH_PREFIX/apk_offer"
+    const val PATH_APK_OFFER_ACK = "$PATH_PREFIX/apk_offer_ack"
     const val PATH_APK_CHANNEL_PREFIX = "$PATH_PREFIX/apk/"
 
     /** Capability declared by the watch plugin in `res/values/wear.xml`. */
@@ -49,6 +51,19 @@ object WatchLinkProtocol {
         val sig: String,
         val appVersion: String = "",
         val appVersionCode: Int = 0,
+        val apkProto: Int = 0,
+    )
+
+    data class ApkOfferAck(
+        val version: Int,
+        val transferId: String,
+        val status: String,
+        val transport: String,
+        val reason: String,
+        val phoneNonce: String,
+        val watchNonce: String,
+        val ts: Long,
+        val sig: String,
     )
 
     data class Bye(
@@ -190,6 +205,75 @@ object WatchLinkProtocol {
         }
     }
 
+    fun encodeApkOffer(
+        sessionKey: ByteArray,
+        transferId: String,
+        fileName: String,
+        sizeBytes: Long,
+        sha256: String,
+        hosts: List<String>,
+        port: Int,
+        btReady: Boolean,
+        btMac: String,
+        token: String,
+        phoneNonce: String,
+        watchNonce: String,
+        timestampMs: Long = System.currentTimeMillis(),
+    ): String {
+        val normalizedSha = sha256.lowercase()
+        val normalizedToken = token.lowercase()
+        val cleanHosts = hosts.map { it.trim() }.filter { it.isNotEmpty() }
+        val hostsCsv = cleanHosts.joinToString(",")
+        val normalizedMac = btMac.trim()
+        val sig = WatchLinkAuth.signApkOffer(
+            sessionKey = sessionKey,
+            transferId = transferId,
+            fileName = fileName,
+            sizeBytes = sizeBytes,
+            sha256 = normalizedSha,
+            hostsCsv = hostsCsv,
+            port = port,
+            btReady = btReady,
+            btMac = normalizedMac,
+            token = normalizedToken,
+            phoneNonce = phoneNonce,
+            watchNonce = watchNonce,
+            ts = timestampMs,
+        )
+        return buildString(384) {
+            append('{')
+            PureJson.appendKey(this, "v", first = true)
+            append(WatchLinkAuth.PROTOCOL_VERSION)
+            PureJson.appendKey(this, "tid")
+            PureJson.appendString(this, transferId)
+            PureJson.appendKey(this, "file")
+            PureJson.appendString(this, fileName)
+            PureJson.appendKey(this, "size")
+            append(sizeBytes)
+            PureJson.appendKey(this, "sha256")
+            PureJson.appendString(this, normalizedSha)
+            PureJson.appendKey(this, "hosts")
+            PureJson.appendString(this, hostsCsv)
+            PureJson.appendKey(this, "port")
+            append(port)
+            PureJson.appendKey(this, "btReady")
+            append(btReady)
+            PureJson.appendKey(this, "btMac")
+            PureJson.appendString(this, normalizedMac)
+            PureJson.appendKey(this, "token")
+            PureJson.appendString(this, normalizedToken)
+            PureJson.appendKey(this, "pn")
+            PureJson.appendString(this, phoneNonce)
+            PureJson.appendKey(this, "wn")
+            PureJson.appendString(this, watchNonce)
+            PureJson.appendKey(this, "ts")
+            append(timestampMs)
+            PureJson.appendKey(this, "sig")
+            PureJson.appendString(this, sig)
+            append('}')
+        }
+    }
+
     fun parseHello(raw: String): Hello? {
         val obj = parseObject(raw) ?: return null
         return Hello(
@@ -206,6 +290,26 @@ object WatchLinkProtocol {
             sig = obj.string("sig", ""),
             appVersion = obj.string("appVer", "").trim(),
             appVersionCode = obj.int("appCode", 0),
+            apkProto = obj.int("apkProto", 0),
+        )
+    }
+
+    fun parseApkOfferAck(raw: String): ApkOfferAck? {
+        val obj = parseObject(raw) ?: return null
+        val transferId = obj.string("tid", "").trim()
+        if (transferId.isEmpty()) {
+            return null
+        }
+        return ApkOfferAck(
+            version = obj.int("v", 0),
+            transferId = transferId,
+            status = obj.string("status", "").trim(),
+            transport = obj.string("transport", "").trim(),
+            reason = obj.string("reason", "").trim(),
+            phoneNonce = obj.string("pn", ""),
+            watchNonce = obj.string("wn", ""),
+            ts = obj.long("ts", 0L),
+            sig = obj.string("sig", ""),
         )
     }
 

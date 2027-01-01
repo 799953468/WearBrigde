@@ -6,6 +6,7 @@ import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -514,12 +515,19 @@ class WatchApkRepositoryTest {
         assertEquals(WatchApkTransport.WATCH_PLUGIN, repo.currentStatus().lastTransport)
         assertEquals(0f, repo.currentStatus().uploadProgress)
 
-        // Upload progress updates live state
+        // Upload progress updates live state (including direct transport name & speed)
         clockMs = 101_000L
         val callbacks = requireNotNull(capturedCallbacks)
-        callbacks.onUploadProgress(0.65f, sampleApk.stagedFileName)
+        callbacks.onUploadStatus(
+            progress = 0.65f,
+            fileName = sampleApk.stagedFileName,
+            transport = WatchDirectApkProtocol.TRANSPORT_LAN_TCP,
+            bytesPerSecond = 14L * 1024L * 1024L,
+        )
         assertEquals(0.65f, repo.currentStatus().uploadProgress)
+        assertTrue(repo.currentStatus().lastMessage.contains("局域网直连"))
         assertTrue(repo.currentStatus().lastMessage.contains("65%"))
+        assertTrue(repo.currentStatus().lastMessage.contains("MB/s"))
 
         // Rogue Samsung plugin broadcast cannot clobber active WatchPlugin push
         val rogueApplied = repo.recordPluginResult(
@@ -537,24 +545,24 @@ class WatchApkRepositoryTest {
         assertFalse(rogueApplied)
         assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
 
-        // Command accepted -> switches from upload progress to installing
+        // Command accepted -> switches from upload progress to watch confirmation prompt
         clockMs = 102_000L
         callbacks.onInstallStarted("cmd-42", sampleApk.stagedFileName)
         assertNull(repo.currentStatus().uploadProgress)
-        assertTrue(repo.currentStatus().lastMessage.contains("静默安装"))
+        assertTrue(repo.currentStatus().lastMessage.contains("点击「安装」"))
 
-        callbacks.onInstallProgress("pm install -r -d")
-        assertEquals("手表插件：pm install -r -d", repo.currentStatus().lastMessage)
+        callbacks.onInstallProgress("已在手表弹出安装确认")
+        assertEquals("手表插件：已在手表弹出安装确认", repo.currentStatus().lastMessage)
 
-        // Watch finishes silently installing
+        // Watch finishes system PackageInstaller install
         clockMs = 105_000L
-        callbacks.onFinished(ok = true, title = "安装完成", summary = "Success", detail = "")
+        callbacks.onFinished(ok = true, title = "安装成功", summary = "Success", detail = "")
         val done = repo.currentStatus()
         assertEquals(WatchApkPushStage.SENT, done.stage)
         assertEquals(true, done.lastSuccess)
         assertEquals(WatchApkTransport.WATCH_PLUGIN, done.lastTransport)
         assertNull(done.uploadProgress)
-        assertTrue(done.lastMessage.contains("静默安装完成"))
+        assertTrue(done.lastMessage.contains("安装完成"))
 
         // When watch plugin disconnects, fallback preference is cleanly restored and editable again
         pluginActive = false

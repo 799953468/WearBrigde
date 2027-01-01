@@ -3,6 +3,7 @@ package com.alfred.wearbridge.data.watchlink
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
+import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
@@ -155,6 +156,7 @@ class WatchPluginRepositoryTest {
         transport: FakeTransport = FakeTransport(),
         credentials: WatchLinkAuth.Credentials = testCreds,
         integrity: ApkSignatureVerifier.VerificationResult = ApkSignatureVerifier.VerificationResult.Verified(testCert),
+        directApkServerFactory: WatchDirectApkServerFactory? = null,
         phoneNonces: List<String> = listOf("phone_nonce_0001", "phone_nonce_0002", "phone_nonce_0003"),
         ids: List<String> = listOf("cmd-1", "cmd-2", "cmd-3"),
     ): WatchPluginRepository {
@@ -169,6 +171,8 @@ class WatchPluginRepositoryTest {
             credentials = credentials,
             selfIntegrityVerifier = { integrity },
             integrityRunner = { it() },
+            directApkServerFactory = directApkServerFactory,
+            directTransferRunner = { it() },
             nonceGenerator = { if (nonceIter.hasNext()) nonceIter.next() else "phone_nonce_extra" },
             logger = { _, _ -> },
         )
@@ -184,6 +188,7 @@ class WatchPluginRepositoryTest {
         id: String = "",
         model: String = "SM-L350",
         sdk: Int = 37,
+        apkProto: Int = 0,
         ts: Long,
         version: Int = WatchLinkAuth.PROTOCOL_VERSION,
         sigOverride: String? = null,
@@ -208,6 +213,9 @@ class WatchPluginRepositoryTest {
             PureJson.appendKey(this, "id"); PureJson.appendString(this, id)
             PureJson.appendKey(this, "model"); PureJson.appendString(this, model)
             PureJson.appendKey(this, "sdk"); append(sdk)
+            if (apkProto > 0) {
+                PureJson.appendKey(this, "apkProto"); append(apkProto)
+            }
             PureJson.appendKey(this, "cert"); PureJson.appendString(this, cert)
             PureJson.appendKey(this, "wn"); PureJson.appendString(this, wn)
             PureJson.appendKey(this, "pn"); PureJson.appendString(this, pn)
@@ -293,12 +301,13 @@ class WatchPluginRepositoryTest {
         nodeId: String = "watch-1",
         wn: String = "watch_nonce_0001",
         pn: String = "phone_nonce_0001",
+        apkProto: Int = 0,
     ): ByteArray {
         // Step 1: watch sends initial hello without phoneNonce -> phone sends ACK challenge
-        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = "", ts = clock.now))
+        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = "", apkProto = apkProto, ts = clock.now))
         assertFalse(repo.state.value.connected)
         // Step 2: watch echoes phoneNonce with valid HMAC -> mutually authenticated!
-        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = pn, ts = clock.now))
+        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = pn, apkProto = apkProto, ts = clock.now))
         assertTrue(repo.state.value.connected)
         return WatchLinkAuth.deriveSessionKey(testCreds.authKeyBytes, testCreds.normalizedCert, pn, wn)
     }
@@ -726,5 +735,86 @@ class WatchPluginRepositoryTest {
         assertEquals(1, selfFinishes.size)
         assertTrue(selfFinishes.first().first)
         assertTrue(selfFinishes.first().second.contains("覆盖安装"))
+    }
+
+    @Test
+    fun directApkTransferUsesLanTcpWhenWatchAdvertisesProtoV2AndFallsBackCleanlyOnOfferAck() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val apkFile = File(tempFolder.root, "fast.apk").apply {
+            writeBytes(ByteArray(512) { (it * 7).toByte() })
+        }
+
+        // 1. Direct LAN TCP succeeds -> Data Layer ChannelClient is never touched
+        var nextOutcome: WatchDirectTransferOutcome =
+            WatchDirectTransferOutcome.Completed(WatchDirectApkProtocol.TRANSPORT_LAN_TCP)
+        val directFactory = WatchDirectApkServerFactory { _, _, _, _, _, onConnected, onProgress ->
+            object : WatchDirectApkSession {
+                override val hosts: List<String> = listOf("192.168.1.42")
+                override val tcpPort: Int = 45678
+                override val btReady: Boolean = true
+                override val btMac: String = ""
+                override fun awaitOutcome(acceptTimeoutMs: Long): WatchDirectTransferOutcome {
+                    if (nextOutcome is WatchDirectTransferOutcome.Completed) {
+                        onConnected(WatchDirectApkProtocol.TRANSPORT_LAN_TCP)
+                        onProgress(WatchDirectApkProtocol.TRANSPORT_LAN_TCP, 0.5f, 15L * 1024L * 1024L)
+                        onProgress(WatchDirectApkProtocol.TRANSPORT_LAN_TCP, 1f, 15L * 1024L * 1024L)
+                    }
+                    return nextOutcome
+                }
+
+                override fun signalFallback(reason: String) = Unit
+                override fun close() = Unit
+            }
+        }
+
+        val repo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            directApkServerFactory = directFactory,
+        )
+        val sessionKey = completeHandshake(repo, clock, apkProto = WatchDirectApkProtocol.PROTO_DIRECT_V2)
+
+        val seenTransports = mutableListOf<String>()
+        val seenSpeeds = mutableListOf<Long>()
+        val err1 = repo.silentInstallApkFile(
+            apkFile = apkFile,
+            fileName = "fast.apk",
+            callbacks = object : WatchPluginApkPushCallbacks {
+                override fun onUploadStatus(
+                    progress: Float?,
+                    fileName: String,
+                    transport: String,
+                    bytesPerSecond: Long,
+                ) {
+                    seenTransports.add(transport)
+                    if (bytesPerSecond > 0L) {
+                        seenSpeeds.add(bytesPerSecond)
+                    }
+                }
+            },
+        )
+        assertNull(err1)
+        assertTrue(transport.sent.any { it.path == WatchLinkProtocol.PATH_APK_OFFER })
+        assertTrue(transport.streams.isEmpty())
+        assertTrue(WatchDirectApkProtocol.TRANSPORT_LAN_TCP in seenTransports)
+        assertTrue(seenSpeeds.any { it >= 15L * 1024L * 1024L })
+        assertTrue(transport.sent.last().path == WatchLinkProtocol.PATH_COMMAND)
+
+        // Complete cmd-1 so repo is idle again
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.SILENT_INSTALL_APK, true, "安装成功", "已安装", "ok", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+
+        // 2. Direct unavailable -> falls back seamlessly to Data Layer ChannelClient
+        nextOutcome = WatchDirectTransferOutcome.FallbackToDataLayer("no shared wifi")
+        val err2 = repo.silentInstallApkFile(apkFile = apkFile, fileName = "fast.apk")
+        assertNull(err2)
+        assertEquals(1, transport.streams.size)
+        assertEquals(WatchLinkProtocol.PATH_COMMAND, transport.sent.last().path)
     }
 }

@@ -110,15 +110,15 @@ internal fun WatchPluginSystemAppsSection(
         CardDivider()
 
         ToolkitSubBlock(
-            title = "Data Layer 静默安装与精简",
-            subtitle = "支持覆盖降级（独立于三星插件）",
+            title = "直连安装与应用精简",
+            subtitle = "优先局域网/蓝牙直连，免提权调用手表系统安装",
         ) {
             ToolkitCommandChip(
                 text = if (silentApkUploading) {
                     val pct = silentApkUploadProgress?.let { "${(it * 100).toInt()}%" } ?: "…"
                     "传输中 $pct"
                 } else {
-                    "选 APK 静默安装"
+                    "选 APK 安装"
                 },
                 enabled = canSend,
                 onClick = onPickSilentApk,

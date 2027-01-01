@@ -23,8 +23,8 @@ enum class WatchPluginCommand(
     ),
     SILENT_INSTALL_APK(
         wire = "SILENT_INSTALL_APK",
-        title = "静默安装 APK",
-        description = "通过 Data Layer 流式传输 APK 并在手表端免点击静默安装/覆盖降级",
+        title = "安装 APK",
+        description = "优先通过局域网/蓝牙直连传输 APK，并在手表端免提权调用系统安装器安装",
     ),
     PACKAGE_MANAGE(
         wire = "PACKAGE_MANAGE",
@@ -92,10 +92,23 @@ interface WatchPluginApkPushCallbacks {
     /** Called when channel streaming begins or reports upload progress (`0f..1f`, or `null` if unknown). */
     fun onUploadProgress(progress: Float?, fileName: String) {}
 
+    /**
+     * Called when upload transport, progress, or speed updates.
+     * Defaults to delegating to [onUploadProgress] for backward compatibility.
+     */
+    fun onUploadStatus(
+        progress: Float?,
+        fileName: String,
+        transport: String,
+        bytesPerSecond: Long = 0L,
+    ) {
+        onUploadProgress(progress, fileName)
+    }
+
     /** Called once the APK stream completes and the watch plugin accepts the signed install command. */
     fun onInstallStarted(commandId: String, fileName: String) {}
 
-    /** Called for each authenticated progress line reported by the watch during silent installation. */
+    /** Called for each authenticated progress line reported by the watch during installation. */
     fun onInstallProgress(line: String) {}
 
     /** Guaranteed-once terminal callback when installation completes, fails, or the link drops. */

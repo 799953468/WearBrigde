@@ -43,7 +43,7 @@ class WatchLinkProtocolTest {
     @Test
     fun parseHelloAndBye_decodeAuthFields() {
         val full = WatchLinkProtocol.parseHello(
-            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"UNLOCK_SLEEP_APNEA","id":"req-7","model":"SM-L350","sdk":37,"appVer":"2.0.0-beta.1","appCode":3,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
+            """{"app":"dirtyfrag","v":2,"state":"running","cmd":"UNLOCK_SLEEP_APNEA","id":"req-7","model":"SM-L350","sdk":37,"appVer":"2.0.0-beta.1","appCode":3,"apkProto":2,"cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
         )
         assertNotNull(full)
         assertEquals(2, full!!.version)
@@ -54,6 +54,7 @@ class WatchLinkProtocolTest {
         assertEquals(37, full.sdk)
         assertEquals("2.0.0-beta.1", full.appVersion)
         assertEquals(3, full.appVersionCode)
+        assertEquals(2, full.apkProto)
         assertEquals(cert, full.cert)
         assertEquals("wn12345678901234", full.watchNonce)
         assertEquals("pn12345678901234", full.phoneNonce)
@@ -159,5 +160,52 @@ class WatchLinkProtocolTest {
             assertEquals(cmd, WatchPluginCommand.fromWire(cmd.wire))
         }
         assertEquals(WatchPluginCommand.POWER_OPTIMIZE, WatchPluginCommand.fromWire("POWER_OPTIMIZE"))
+    }
+
+    @Test
+    fun encodeApkOfferAndParseAck_signAndDecodeDirectTransferFields() {
+        val sha = "c".repeat(64)
+        val token = WatchLinkAuth.deriveDirectTransferToken(sessionKey, "tid-12345678", sha, 4096L)
+        assertEquals(64, token.length)
+
+        val offerJson = WatchLinkProtocol.encodeApkOffer(
+            sessionKey = sessionKey,
+            transferId = "tid-12345678",
+            fileName = "demo.apk",
+            sizeBytes = 4096L,
+            sha256 = sha,
+            hosts = listOf("192.168.1.42", "192.168.43.1"),
+            port = 43210,
+            btReady = true,
+            btMac = "AA:BB:CC:DD:EE:FF",
+            token = token,
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            timestampMs = 1_700_000_001_000L,
+        )
+        assertTrue(offerJson.contains("\"tid\":\"tid-12345678\""))
+        assertTrue(offerJson.contains("\"hosts\":\"192.168.1.42,192.168.43.1\""))
+        assertTrue(offerJson.contains("\"port\":43210"))
+        assertTrue(offerJson.contains("\"btReady\":true"))
+        assertTrue(offerJson.contains("\"token\":\"$token\""))
+
+        val ackSig = WatchLinkAuth.signApkOfferAck(
+            sessionKey = sessionKey,
+            transferId = "tid-12345678",
+            status = WatchDirectApkProtocol.ACK_STATUS_FALLBACK_DATALAYER,
+            transport = WatchDirectApkProtocol.TRANSPORT_NONE,
+            reason = "no wifi",
+            phoneNonce = "phone-nonce-1234",
+            watchNonce = "watch-nonce-5678",
+            ts = 1_700_000_002_000L,
+        )
+        val parsedAck = WatchLinkProtocol.parseApkOfferAck(
+            """{"v":2,"tid":"tid-12345678","status":"fallback_datalayer","transport":"none","reason":"no wifi","pn":"phone-nonce-1234","wn":"watch-nonce-5678","ts":1700000002000,"sig":"$ackSig"}""",
+        )
+        assertNotNull(parsedAck)
+        assertEquals("tid-12345678", parsedAck!!.transferId)
+        assertEquals("fallback_datalayer", parsedAck.status)
+        assertEquals("no wifi", parsedAck.reason)
+        assertEquals(ackSig, parsedAck.sig)
     }
 }
