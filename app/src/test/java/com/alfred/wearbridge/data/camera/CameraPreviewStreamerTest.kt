@@ -44,7 +44,8 @@ class CameraPreviewStreamerTest {
 
         assertTrue(script.contains("pm grant com.android.shell android.permission.BLUETOOTH_CONNECT"))
         assertTrue(script.contains("appops set com.android.shell BLUETOOTH_CONNECT allow"))
-        assertTrue(script.contains("runcon u:r:shell:s0"))
+        assertTrue(script.contains("exec runcon u:r:shell:s0 /system/bin/sh -c \"exec /system/bin/app_process"))
+        assertFalse(script.contains("exec runcon u:r:shell:s0 /system/bin/app_process"))
         assertTrue(script.contains("/data/app/~~AbCd1234==/cn.com.nameidi.wearbridge-EfGh5678==/base.apk"))
         assertTrue(script.contains("--owner-uid=10321"))
         assertTrue(script.contains("--mac=AA:BB:CC:DD:EE:FF"))

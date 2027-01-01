@@ -1456,21 +1456,18 @@ object CameraPreviewStreamerMain {
         context: Context,
         shellAttribution: AttributionSource,
     ): BluetoothAdapter? {
-        val adapter = try {
-            val createAdapter = BluetoothAdapter::class.java.getMethod(
-                "createAdapter",
-                AttributionSource::class.java,
-            )
-            createAdapter.invoke(null, shellAttribution) as? BluetoothAdapter
-        } catch (t: Throwable) {
-            logW("BluetoothAdapter.createAdapter reflection fallback: ${t.javaClass.simpleName}: ${t.message}")
-            null
-        } ?: try {
-            (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-        } catch (t: Throwable) {
-            logW("BluetoothManager.adapter failed: ${t.javaClass.simpleName}: ${t.message}")
-            null
-        } ?: BluetoothAdapter.getDefaultAdapter()
+        ensureBluetoothFrameworkInitialized()
+
+        val adapter = tryCreateAdapterWithContext(context)
+            ?: tryCreateAdapterWithAttribution(shellAttribution)
+            ?: try {
+                (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            } catch (t: Throwable) {
+                logW("BluetoothManager.adapter failed: ${t.javaClass.simpleName}: ${t.message}")
+                null
+            }
+            ?: tryCreateAdapterDirectViaServiceManager(context, shellAttribution)
+            ?: BluetoothAdapter.getDefaultAdapter()
 
         if (adapter != null) {
             val attrDesc = try {
@@ -1483,6 +1480,123 @@ object CameraPreviewStreamerMain {
             logI("BluetoothAdapter ready (enabled=${adapter.isEnabled}, attr=$attrDesc)")
         }
         return adapter
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun ensureBluetoothFrameworkInitialized() {
+        try {
+            val bfiCls = Class.forName("android.bluetooth.BluetoothFrameworkInitializer")
+            val getter = bfiCls.getDeclaredMethod("getBluetoothServiceManager").apply {
+                isAccessible = true
+            }
+            if (getter.invoke(null) != null) {
+                return
+            }
+
+            try {
+                val atCls = Class.forName("android.app.ActivityThread")
+                val initMainline = atCls.getDeclaredMethod("initializeMainlineModules").apply {
+                    isAccessible = true
+                }
+                initMainline.invoke(null)
+                if (getter.invoke(null) != null) {
+                    logI("initialized BluetoothFrameworkInitializer via ActivityThread.initializeMainlineModules")
+                    return
+                }
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                logW("ActivityThread.initializeMainlineModules skipped: ${cause.javaClass.simpleName}: ${cause.message}")
+            }
+
+            val bsmCls = Class.forName("android.os.BluetoothServiceManager")
+            val bsmCtor = bsmCls.getDeclaredConstructor().apply { isAccessible = true }
+            val bsmInstance = bsmCtor.newInstance()
+            val setter = bfiCls.getDeclaredMethod("setBluetoothServiceManager", bsmCls).apply {
+                isAccessible = true
+            }
+            setter.invoke(null, bsmInstance)
+            logI("initialized BluetoothFrameworkInitializer via direct BluetoothServiceManager")
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            logW("ensureBluetoothFrameworkInitialized failed: ${cause.javaClass.simpleName}: ${cause.message}")
+        }
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun tryCreateAdapterWithContext(context: Context): BluetoothAdapter? {
+        return try {
+            val createAdapter = BluetoothAdapter::class.java.getDeclaredMethod(
+                "createAdapter",
+                Context::class.java,
+            ).apply {
+                isAccessible = true
+            }
+            createAdapter.invoke(null, context) as? BluetoothAdapter
+        } catch (_: NoSuchMethodException) {
+            null
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            logW("BluetoothAdapter.createAdapter(Context) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            null
+        }
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun tryCreateAdapterWithAttribution(shellAttribution: AttributionSource): BluetoothAdapter? {
+        return try {
+            val createAdapter = BluetoothAdapter::class.java.getDeclaredMethod(
+                "createAdapter",
+                AttributionSource::class.java,
+            ).apply {
+                isAccessible = true
+            }
+            createAdapter.invoke(null, shellAttribution) as? BluetoothAdapter
+        } catch (_: NoSuchMethodException) {
+            null
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            logW("BluetoothAdapter.createAdapter(AttributionSource) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            null
+        }
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+    private fun tryCreateAdapterDirectViaServiceManager(
+        context: Context,
+        shellAttribution: AttributionSource,
+    ): BluetoothAdapter? {
+        return try {
+            val smCls = Class.forName("android.os.ServiceManager")
+            val getService = smCls.getMethod("getService", String::class.java)
+            val binder = getService.invoke(null, "bluetooth_manager") as? android.os.IBinder
+                ?: return null
+            val stubCls = Class.forName("android.bluetooth.IBluetoothManager\$Stub")
+            val asInterface = stubCls.getMethod("asInterface", android.os.IBinder::class.java)
+            val service = asInterface.invoke(null, binder) ?: return null
+            val mgrIfCls = Class.forName("android.bluetooth.IBluetoothManager")
+
+            val ctxCtor = try {
+                BluetoothAdapter::class.java.getDeclaredConstructor(mgrIfCls, Context::class.java)
+                    .apply { isAccessible = true }
+            } catch (_: NoSuchMethodException) {
+                null
+            }
+            if (ctxCtor != null) {
+                return ctxCtor.newInstance(service, context)
+            }
+
+            val attrCtor = BluetoothAdapter::class.java.getDeclaredConstructor(
+                mgrIfCls,
+                AttributionSource::class.java,
+            ).apply {
+                isAccessible = true
+            }
+            attrCtor.newInstance(service, shellAttribution)
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            logW("direct IBluetoothManager adapter fallback failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            null
+        }
     }
 
     private fun resolveActiveDisplay(

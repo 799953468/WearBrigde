@@ -223,11 +223,15 @@ class ProcessCameraPreviewStreamer(
                 "/system/bin --nice-name=$niceName $entryClass --owner-uid=$ownerUid$macArg$cropArg"
 
             // Strictly no single quotes inside innerCmd so it embeds verbatim in `su ... -c '...'`.
+            // `/system/bin/app_process` carries `zygote_exec` which is not a valid SELinux
+            // entrypoint for `u:r:shell:s0` on Android 16/17 (`runcon u:r:shell:s0 /system/bin/app_process`
+            // fails with EACCES). Enter `u:r:shell:s0` via `/system/bin/sh` (`shell_exec` entrypoint)
+            // and then `exec /system/bin/app_process` via `execute_no_trans`.
             val innerCmd =
                 "CLASSPATH=\"$apkPath\"; export CLASSPATH; " +
                     "if command -v runcon >/dev/null 2>&1 && " +
-                    "runcon u:r:shell:s0 /system/bin/sh -c \"test -r $apkPath\" >/dev/null 2>&1; then " +
-                    "exec runcon u:r:shell:s0 /system/bin/app_process $appArgs; " +
+                    "runcon u:r:shell:s0 /system/bin/sh -c \"test -r $apkPath && test -x /system/bin/app_process\" >/dev/null 2>&1; then " +
+                    "exec runcon u:r:shell:s0 /system/bin/sh -c \"exec /system/bin/app_process $appArgs\"; " +
                     "else exec /system/bin/app_process $appArgs; fi"
 
             val suGroups = "-g 2000 -G 2000 -G 3001 -G 3002 -G 3003 -G 1004 -G 1007"
