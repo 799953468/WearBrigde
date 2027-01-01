@@ -43,10 +43,8 @@ import com.alfred.wearbridge.ui.components.ReleaseNotesSheet
 import com.alfred.wearbridge.ui.components.WearBridgeBottomBar
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.dashboard.DashboardScreen
-import com.alfred.wearbridge.ui.extensions.EcologyModule
 import com.alfred.wearbridge.ui.extensions.ExtensionsScreen
 import com.alfred.wearbridge.ui.setup.SetupScreen
-import com.alfred.wearbridge.ui.sync.LinkModule
 import com.alfred.wearbridge.ui.sync.SyncRulesScreen
 import com.alfred.wearbridge.ui.system.SystemModule
 import com.alfred.wearbridge.ui.system.SystemScreen
@@ -284,44 +282,47 @@ private fun MainShell(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedLinkSegment by rememberSaveable { mutableIntStateOf(0) }
     var selectedEcologySegment by rememberSaveable { mutableIntStateOf(0) }
-    var activeLinkModule by rememberSaveable { mutableStateOf<LinkModule?>(null) }
-    var activeEcologyModule by rememberSaveable { mutableStateOf<EcologyModule?>(null) }
     var activeSystemModule by rememberSaveable { mutableStateOf<SystemModule?>(null) }
 
     LaunchedEffect(pendingNavigateToWatchPlugin) {
         if (pendingNavigateToWatchPlugin) {
             selectedEcologySegment = if (state.showHealthBridge) 2 else 1
-            activeEcologyModule = null
             selectedTab = MainTab.ECOLOGY.ordinal
             onConsumedWatchPluginNavigation()
         }
     }
 
     val current = MainTab.entries[selectedTab]
-    val inDetailPage = (current == MainTab.LINK && activeLinkModule != null) ||
-        (current == MainTab.ECOLOGY && activeEcologyModule != null) ||
-        (current == MainTab.SYSTEM && activeSystemModule != null)
+    val inDetailPage = current == MainTab.SYSTEM && activeSystemModule != null
 
     val popDetailPage: () -> Unit = {
-        when (current) {
-            MainTab.LINK -> activeLinkModule = null
-            MainTab.ECOLOGY -> activeEcologyModule = null
-            MainTab.SYSTEM -> activeSystemModule = null
-            else -> Unit
+        if (current == MainTab.SYSTEM) {
+            activeSystemModule = null
         }
     }
     BackHandler(enabled = inDetailPage, onBack = popDetailPage)
 
-    val scrollBehaviors = List(MainTab.entries.size) { MiuixScrollBehavior() }
-    val detailScrollBehavior = key(current, activeLinkModule, activeEcologyModule, activeSystemModule) {
+    val dashboardScroll = MiuixScrollBehavior()
+    val linkScroll = MiuixScrollBehavior()
+    val ecologyScroll = MiuixScrollBehavior()
+    val systemScroll = MiuixScrollBehavior()
+    val detailScrollBehavior = key(current, activeSystemModule) {
         MiuixScrollBehavior()
     }
-    val activeScroll = if (inDetailPage) detailScrollBehavior else scrollBehaviors[selectedTab]
-    val topBarTitle = when (current) {
-        MainTab.LINK -> activeLinkModule?.title ?: current.title
-        MainTab.ECOLOGY -> activeEcologyModule?.title ?: current.title
-        MainTab.SYSTEM -> activeSystemModule?.title ?: current.title
-        else -> current.title
+    val activeScroll = if (inDetailPage) {
+        detailScrollBehavior
+    } else {
+        when (current) {
+            MainTab.DASHBOARD -> dashboardScroll
+            MainTab.LINK -> linkScroll
+            MainTab.ECOLOGY -> ecologyScroll
+            MainTab.SYSTEM -> systemScroll
+        }
+    }
+    val topBarTitle = if (current == MainTab.SYSTEM) {
+        activeSystemModule?.title ?: current.title
+    } else {
+        current.title
     }
 
     val needsAttention = state.isChecked && !state.environment.report.requiredOk
@@ -424,27 +425,22 @@ private fun MainShell(
                 },
                 onOpenDndSync = {
                     selectedLinkSegment = 0
-                    activeLinkModule = null
                     selectedTab = MainTab.LINK.ordinal
                 },
                 onOpenAlarmSync = {
                     selectedLinkSegment = 1
-                    activeLinkModule = null
                     selectedTab = MainTab.LINK.ordinal
                 },
                 onOpenUnlocks = {
                     selectedEcologySegment = 0
-                    activeEcologyModule = null
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenHealthBridge = {
                     selectedEcologySegment = 1
-                    activeEcologyModule = null
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenToolsPlugin = {
                     selectedEcologySegment = if (state.showHealthBridge) 2 else 1
-                    activeEcologyModule = null
                     selectedTab = MainTab.ECOLOGY.ordinal
                 },
                 onOpenKeepAlive = {
@@ -467,8 +463,6 @@ private fun MainShell(
                 onInspectCompatPackage = onInspectCompatPackage,
                 selectedSegment = selectedLinkSegment,
                 onSelectSegment = { selectedLinkSegment = it },
-                activeModule = activeLinkModule,
-                onOpenModule = { activeLinkModule = it },
             )
 
             MainTab.ECOLOGY -> ExtensionsScreen(
@@ -479,8 +473,6 @@ private fun MainShell(
                 onInspectCompatPackage = onInspectCompatPackage,
                 selectedSegment = selectedEcologySegment,
                 onSelectSegment = { selectedEcologySegment = it },
-                activeModule = activeEcologyModule,
-                onOpenModule = { activeEcologyModule = it },
             )
 
             MainTab.SYSTEM -> SystemScreen(

@@ -19,16 +19,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Info
 
 /**
- * Legacy secondary module enum retained for navigation state compatibility with [WearBridgeAppRoot].
- */
-enum class LinkModule(val title: String) {
-    DND_SLEEP("勿扰与睡眠同步"),
-    MODES_AUTO_MUTE("影院与戴表静音"),
-    ALARM_SYNC("闹钟双向同步"),
-    CLOCK_CALENDAR("倒计时、世界时钟与日历"),
-}
-
-/**
  * Device Linkage ("设备联动") segmented settings screen:
  * - Segment 0 (`勿扰与模式`): clean master toggle, Watch -> Phone, Phone -> Watch, Theater & Wearing auto-mute.
  * - Segment 1 (`时钟与日历` on adapted clock hosts / `日历增强` on other Android ROMs):
@@ -44,17 +34,11 @@ fun SyncRulesScreen(
     onInspectCompatPackage: (String) -> Unit = {},
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
-    @Suppress("UNUSED_PARAMETER") activeModule: LinkModule? = null,
-    @Suppress("UNUSED_PARAMETER") onOpenModule: (LinkModule) -> Unit = {},
 ) {
     val config = state.config
     val hasAdaptedClock = state.hasAdaptedClock
     val segmentTitles = listOf("勿扰与模式", if (hasAdaptedClock) "时钟与日历" else "日历增强")
-    val resolvedSegment = when {
-        activeModule == LinkModule.ALARM_SYNC || activeModule == LinkModule.CLOCK_CALENDAR -> 1
-        activeModule == LinkModule.DND_SLEEP || activeModule == LinkModule.MODES_AUTO_MUTE -> 0
-        else -> selectedSegment.coerceIn(0, segmentTitles.lastIndex)
-    }
+    val resolvedSegment = selectedSegment.coerceIn(0, segmentTitles.lastIndex)
 
     val deskClockCompat = if (hasAdaptedClock) {
         state.hookCompat.packageSummary(PackageNames.DESKCLOCK)

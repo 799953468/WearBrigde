@@ -20,16 +20,6 @@ import com.alfred.wearbridge.ui.components.SegmentedTabBar
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 
-/** Legacy secondary module enum retained for route compatibility with [WearBridgeAppRoot]. */
-enum class EcologyModule(val title: String) {
-    WEARABLE_UNLOCK("Galaxy Wearable 与手表插件"),
-    HEALTH_UNLOCK("三星健康与健康监测器"),
-    SPAY_UNLOCK("三星智能卡"),
-    HEALTH_BRIDGE("健康数据桥接"),
-    COMPANION_TOOLS("手表生态工具"),
-    WATCH_PLUGIN("手表插件"),
-}
-
 private enum class EcologySegment(val label: String) {
     UNLOCK("生态解锁"),
     HEALTH("健康桥接"),
@@ -50,8 +40,6 @@ fun ExtensionsScreen(
     onInspectCompatPackage: (String) -> Unit = {},
     selectedSegment: Int = 0,
     onSelectSegment: (Int) -> Unit = {},
-    activeModule: EcologyModule? = null,
-    @Suppress("UNUSED_PARAMETER") onOpenModule: (EcologyModule) -> Unit = {},
 ) {
     val showHealth = state.showHealthBridge
     val visibleSegments = if (showHealth) {
@@ -60,19 +48,8 @@ fun ExtensionsScreen(
         listOf(EcologySegment.UNLOCK, EcologySegment.TOOLS)
     }
 
-    val effectiveSegmentKind = when (activeModule) {
-        EcologyModule.WEARABLE_UNLOCK,
-        EcologyModule.HEALTH_UNLOCK,
-        EcologyModule.SPAY_UNLOCK -> EcologySegment.UNLOCK
-
-        EcologyModule.HEALTH_BRIDGE -> if (showHealth) EcologySegment.HEALTH else EcologySegment.UNLOCK
-
-        EcologyModule.COMPANION_TOOLS,
-        EcologyModule.WATCH_PLUGIN -> EcologySegment.TOOLS
-
-        null -> visibleSegments[selectedSegment.coerceIn(0, visibleSegments.lastIndex)]
-    }
-    val effectiveSegmentIndex = visibleSegments.indexOf(effectiveSegmentKind).coerceAtLeast(0)
+    val effectiveSegmentIndex = selectedSegment.coerceIn(0, visibleSegments.lastIndex)
+    val effectiveSegmentKind = visibleSegments[effectiveSegmentIndex]
 
     var showTerminalSheet by rememberSaveable { mutableStateOf(false) }
 
@@ -93,9 +70,7 @@ fun ExtensionsScreen(
         plugin.securityError != null ||
         plugin.lastResult != null
 
-    val showStickyTerminalDock = effectiveSegmentKind == EcologySegment.TOOLS &&
-        (activeModule == null || activeModule == EcologyModule.WATCH_PLUGIN) &&
-        hasTerminalActivity
+    val showStickyTerminalDock = effectiveSegmentKind == EcologySegment.TOOLS && hasTerminalActivity
 
     val bottomClearance = if (showStickyTerminalDock) {
         20.dp + WearBridgeTokens.TerminalDockClearance
@@ -109,113 +84,51 @@ fun ExtensionsScreen(
             scrollBehavior = scrollBehavior,
             bottomExtraPadding = bottomClearance,
         ) {
-            if (activeModule == null) {
-                item(key = "extensions_segment_bar") {
-                    SegmentedTabBar(
-                        tabs = visibleSegments.map { it.label },
-                        selectedIndex = effectiveSegmentIndex,
-                        onSelect = onSelectSegment,
-                    )
-                }
+            item(key = "extensions_segment_bar") {
+                SegmentedTabBar(
+                    tabs = visibleSegments.map { it.label },
+                    selectedIndex = effectiveSegmentIndex,
+                    onSelect = onSelectSegment,
+                )
             }
 
-            if (activeModule != null) {
-                item(key = "ecology_legacy_${activeModule.name}") {
-                    when (activeModule) {
-                        EcologyModule.WEARABLE_UNLOCK -> {
-                            WearableUnlockSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-
-                        EcologyModule.HEALTH_UNLOCK -> {
-                            HealthUnlockSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-
-                        EcologyModule.SPAY_UNLOCK -> {
-                            SpayUnlockSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-
-                        EcologyModule.HEALTH_BRIDGE -> {
-                            if (showHealth) {
-                                HealthBridgeSection(
-                                    state = state,
-                                    onAction = onAction,
-                                    onInspectCompatPackage = onInspectCompatPackage,
-                                )
-                            } else {
-                                UnlockSuiteSection(
-                                    state = state,
-                                    onAction = onAction,
-                                    onInspectCompatPackage = onInspectCompatPackage,
-                                )
-                            }
-                        }
-
-                        EcologyModule.COMPANION_TOOLS -> {
-                            CompanionToolsSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-
-                        EcologyModule.WATCH_PLUGIN -> {
-                            WatchPluginCard(
-                                state = state,
-                                onAction = onAction,
-                                onOpenTerminal = { showTerminalSheet = true },
-                            )
-                        }
+            when (effectiveSegmentKind) {
+                EcologySegment.UNLOCK -> {
+                    item(key = "segment_unlock_suite") {
+                        UnlockSuiteSection(
+                            state = state,
+                            onAction = onAction,
+                            onInspectCompatPackage = onInspectCompatPackage,
+                        )
                     }
                 }
-            } else {
-                when (effectiveSegmentKind) {
-                    EcologySegment.UNLOCK -> {
-                        item(key = "segment_unlock_suite") {
-                            UnlockSuiteSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-                    }
 
-                    EcologySegment.HEALTH -> {
-                        item(key = "segment_health_bridge") {
-                            HealthBridgeSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
+                EcologySegment.HEALTH -> {
+                    item(key = "segment_health_bridge") {
+                        HealthBridgeSection(
+                            state = state,
+                            onAction = onAction,
+                            onInspectCompatPackage = onInspectCompatPackage,
+                        )
                     }
+                }
 
-                    EcologySegment.TOOLS -> {
-                        item(key = "segment_companion_tools") {
-                            CompanionToolsSection(
-                                state = state,
-                                onAction = onAction,
-                                onInspectCompatPackage = onInspectCompatPackage,
-                            )
-                        }
-                        item(key = "segment_watch_plugin") {
-                            WatchPluginCard(
-                                state = state,
-                                onAction = onAction,
-                                onOpenTerminal = { showTerminalSheet = true },
-                            )
-                        }
+                EcologySegment.TOOLS -> {
+                    item(key = "segment_companion_tools") {
+                        CompanionToolsSection(
+                            state = state,
+                            onAction = onAction,
+                            onInspectCompatPackage = onInspectCompatPackage,
+                        )
+                    }
+                    item(key = "segment_watch_plugin") {
+                        WatchPluginCard(
+                            plugin = state.watchPlugin,
+                            pluginUpdate = state.watchPluginUpdate,
+                            transferMode = state.watchApkInstall.transferMode,
+                            onAction = onAction,
+                            onOpenTerminal = { showTerminalSheet = true },
+                        )
                     }
                 }
             }

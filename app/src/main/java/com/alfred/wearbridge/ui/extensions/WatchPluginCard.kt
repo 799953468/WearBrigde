@@ -43,7 +43,6 @@ import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 import com.alfred.wearbridge.presentation.AppUiAction
-import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.presentation.WatchPluginInstallPhase
 import com.alfred.wearbridge.presentation.WatchPluginUpdateState
 import com.alfred.wearbridge.ui.components.ActionChip
@@ -89,21 +88,21 @@ private val watchPluginShortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:s
  */
 @Composable
 fun WatchPluginCard(
-    state: AppUiState,
+    plugin: WatchPluginUiState,
+    pluginUpdate: WatchPluginUpdateState,
+    transferMode: WatchApkTransferMode,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTerminal: () -> Unit = {},
 ) {
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
-    val plugin = state.watchPlugin
-    val pluginUpdate = state.watchPluginUpdate
 
     var showReleaseSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         onAction(AppUiAction.RefreshWatchPlugin)
-        if (!state.watchPluginUpdate.hasChecked && !state.watchPluginUpdate.isChecking) {
+        if (!pluginUpdate.hasChecked && !pluginUpdate.isChecking) {
             onAction(AppUiAction.CheckWatchPluginUpdate(manual = false))
         }
     }
@@ -276,14 +275,14 @@ fun WatchPluginCard(
 
         // 4 Distinct Collapsible Accordion Groups (55+ Privileged Commands)
         WatchPluginToolkitSections(
-            state = state,
+            watchPlugin = plugin,
             onAction = onAction,
         )
     }
 
     WatchPluginReleaseSheet(
         show = showReleaseSheet,
-        state = state,
+        transferMode = transferMode,
         pluginUpdate = pluginUpdate,
         onAction = onAction,
         onDismiss = { showReleaseSheet = false },
@@ -934,7 +933,7 @@ private fun WatchPluginUpdateSubSection(
 @Composable
 private fun WatchPluginReleaseSheet(
     show: Boolean,
-    state: AppUiState,
+    transferMode: WatchApkTransferMode,
     pluginUpdate: WatchPluginUpdateState,
     onAction: (AppUiAction) -> Unit,
     onDismiss: () -> Unit,
@@ -1021,7 +1020,7 @@ private fun WatchPluginReleaseSheet(
                         title = "推送传输通道",
                         summary = null,
                         options = transferOptions,
-                        selected = state.watchApkInstall.transferMode,
+                        selected = transferMode,
                         enabled = !pluginUpdate.isBusy,
                         onSelect = { mode -> onAction(AppUiAction.SetWatchApkTransferMode(mode)) },
                     )

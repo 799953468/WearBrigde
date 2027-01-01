@@ -1,5 +1,6 @@
 package com.alfred.wearbridge.presentation
 
+import androidx.compose.runtime.Immutable
 import com.alfred.wearbridge.core.apk.StagedWatchApk
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
@@ -30,12 +31,14 @@ import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
 
 /** Environment readiness snapshot plus active refresh flag. */
+@Immutable
 data class EnvironmentState(
     val report: CheckReport = CheckReport(),
     val isChecking: Boolean = false,
 )
 
 /** Live UI state for Root-driven Wi-Fi password sync to Galaxy Watch. */
+@Immutable
 data class WifiSyncUiState(
     val isSyncing: Boolean = false,
     val lastResultText: String? = null,
@@ -45,6 +48,7 @@ data class WifiSyncUiState(
 )
 
 /** Live UI state for pushing a local `.apk` file to Galaxy Watch via the hooked watch plugin. */
+@Immutable
 data class WatchApkInstallUiState(
     val transferMode: WatchApkTransferMode = WatchApkTransferMode.AUTO,
     val stagedApk: StagedWatchApk? = null,
@@ -69,6 +73,7 @@ enum class HealthCategoryGroup(val title: String) {
 }
 
 /** Display metadata and live queue record count for a single bridged health category. */
+@Immutable
 data class HealthCategoryItem(
     val category: HealthCategory,
     val label: String,
@@ -104,10 +109,24 @@ val BridgedHealthCategoryCatalog: List<HealthCategoryItem> = listOf(
     HealthCategoryItem(HealthCategory.ABNORMAL_ALERT, "异常告警", HealthCategoryGroup.SLEEP_AND_ALERTS),
 )
 
+/** Hydrates all 21 bridged health categories with current queue counts, reusing the base catalog when empty. */
+fun buildHealthCategories(queueCounts: Map<String, Int>): List<HealthCategoryItem> =
+    if (queueCounts.isEmpty()) {
+        BridgedHealthCategoryCatalog
+    } else {
+        BridgedHealthCategoryCatalog.map { spec ->
+            val count = queueCounts[spec.key] ?: 0
+            if (count == spec.queuedCount) spec else spec.copy(queuedCount = count)
+        }
+    }
+
 /** Live download / verification / watch-push lifecycle for the DirtyFrag watch plugin APK. */
+@Immutable
 sealed interface WatchPluginInstallPhase {
+    @Immutable
     data object Idle : WatchPluginInstallPhase
 
+    @Immutable
     data class Downloading(
         val tag: String,
         val downloadedBytes: Long = 0L,
@@ -125,26 +144,31 @@ sealed interface WatchPluginInstallPhase {
             get() = progress?.let { (it * 100f).toInt().coerceIn(0, 100) }
     }
 
+    @Immutable
     data class Verifying(val tag: String) : WatchPluginInstallPhase
 
+    @Immutable
     data class ReadyToPush(
         val tag: String,
         val filePath: String,
         val fileSizeBytes: Long,
     ) : WatchPluginInstallPhase
 
+    @Immutable
     data class Pushing(
         val tag: String,
         val transport: WatchApkTransport = WatchApkTransport.UNKNOWN,
         val detail: String = "正在推送手表插件到手表…",
     ) : WatchPluginInstallPhase
 
+    @Immutable
     data class Pushed(
         val tag: String,
         val detail: String,
         val pushedAtMs: Long,
     ) : WatchPluginInstallPhase
 
+    @Immutable
     data class Failed(
         val tag: String,
         val message: String,
@@ -153,6 +177,7 @@ sealed interface WatchPluginInstallPhase {
 }
 
 /** Update check & one-tap watch installation state for `WearDirtyFrag-Release`. */
+@Immutable
 data class WatchPluginUpdateState(
     val isChecking: Boolean = false,
     val hasChecked: Boolean = false,
@@ -172,6 +197,7 @@ data class WatchPluginUpdateState(
 }
 
 /** GitHub release check status, selected update channel, download state, and banner dismissal flag. */
+@Immutable
 data class UpdateState(
     val channel: UpdateChannel = UpdateChannel.STABLE,
     val isChecking: Boolean = false,
@@ -182,6 +208,7 @@ data class UpdateState(
 )
 
 /** Failed Root or health operation details shown in the global failure dialog. */
+@Immutable
 data class TaskFailure(
     val title: String,
     val output: String,
@@ -199,6 +226,7 @@ enum class EventFilter(val label: String) {
  *
  * UI screens depend only on this immutable snapshot and dispatch [AppUiAction] intents.
  */
+@Immutable
 data class AppUiState(
     val onboarded: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -208,6 +236,7 @@ data class AppUiState(
     val weeklyTrend: List<DailySyncStat> = emptyList(),
     val events: List<EventRecord> = emptyList(),
     val healthBridge: HealthBridgeState = HealthBridgeState(),
+    val healthCategories: List<HealthCategoryItem> = buildHealthCategories(healthBridge.queueCounts),
     val keepAlive: KeepAliveState = KeepAliveState(),
     val watchTelemetry: WatchTelemetryState = WatchTelemetryState(),
     val watchPlugin: WatchPluginUiState = WatchPluginUiState(),
@@ -292,12 +321,6 @@ data class AppUiState(
     /** Total unlock switches surfaced in the Ecology unlock suite (9). */
     val totalUnlockCount: Int
         get() = SyncConfig.TOTAL_UNLOCK_SWITCHES + 2
-
-    /** All 21 bridged health categories hydrated with current queue record counts. */
-    val healthCategories: List<HealthCategoryItem>
-        get() = BridgedHealthCategoryCatalog.map { spec ->
-            spec.copy(queuedCount = healthBridge.queueCounts[spec.key] ?: 0)
-        }
 
     /** Total supported bridged health data categories (21). */
     val totalHealthCategoryCount: Int

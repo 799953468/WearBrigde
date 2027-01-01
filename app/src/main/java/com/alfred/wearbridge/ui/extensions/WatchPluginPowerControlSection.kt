@@ -1,0 +1,203 @@
+package com.alfred.wearbridge.ui.extensions
+
+import androidx.compose.runtime.Composable
+import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.ui.components.CardDivider
+import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
+import com.alfred.wearbridge.ui.components.WearBridgeIcons
+import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+
+/**
+ * Accordion 3: 省电优化与后台控制 (Power Optimize).
+ */
+@Composable
+internal fun WatchPluginPowerControlSection(
+    canSend: Boolean,
+    onOpenBgSuppressDialog: () -> Unit,
+    onDispatch: (WatchPluginCommand, String) -> Unit,
+    onAskConfirm: (PendingCommandConfirm) -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+
+    CollapsibleSectionCard(
+        title = "省电优化与后台控制",
+        subtitle = "耗电诊断、深度休眠调优与后台唤醒限制",
+        icon = WearBridgeIcons.BatteryBolt,
+        iconTint = colors.primary,
+        iconContainer = colors.primaryContainer,
+        initiallyExpanded = false,
+    ) {
+        ToolkitSubBlock(
+            title = "耗电体检与一键省电",
+            subtitle = "健康与传感器组件自动豁免",
+        ) {
+            ToolkitCommandChip(
+                text = "耗电体检",
+                enabled = canSend,
+                onClick = { onDispatch(WatchPluginCommand.POWER_OPTIMIZE, watchPluginArgsObj("action" to "audit")) },
+            )
+            ToolkitCommandChip(
+                text = "一键无痛省电",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "执行一键无痛省电？",
+                            summary = "关闭 Wi-Fi/BLE 常驻扫描与位置自动时区，启用 15 秒缓存进程冻结器，冻结 L1 遥测/画像并温和压制冗余跨设备后台（重启保留，可随时还原）。",
+                            confirmText = "立即生效",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "apply_safe"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "深度省电 + Doze",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "执行深度省电与 Doze 调优？",
+                            summary = "在无痛省电基础上：将夜间 Deep Doze 维护间隔从 28 分钟拉长至 1~3 小时（健康与传感器监测应用自动豁免），冻结 Bixby 语音套件并精简非核心系统白名单，可随时一键还原。",
+                            confirmText = "深度优化",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "apply_deep", "includeBixby" to true),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "仅调优 Doze/冻结器",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.POWER_OPTIMIZE,
+                        watchPluginArgsObj("action" to "tune_doze", "mode" to "optimize"),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "还原 Doze/扫描",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.POWER_OPTIMIZE,
+                        watchPluginArgsObj("action" to "tune_doze", "mode" to "reset"),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "一键全部还原",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "还原全部省电与后台改动？",
+                            summary = "将恢复所有分级精简包、解除预设与应用后台限制，并重置 Doze 参数、射频扫描与系统白名单。",
+                            confirmText = "全部还原",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "restore_all"),
+                        ),
+                    )
+                },
+            )
+        }
+
+        CardDivider()
+
+        ToolkitSubBlock(
+            title = "后台压制与分级精简",
+        ) {
+            ToolkitCommandChip(
+                text = "压制第三方后台",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "批量压制非核心应用后台？",
+                            summary = "将非核心第三方应用的待机分桶设为 restricted 并禁止后台唤醒与 WakeLock；自动跳过三星健康、SHM、Health Services、跌倒检测、所有声明体征/健康传感器权限的应用及闹钟/支付/WearBridge。",
+                            confirmText = "开始压制",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "suppress_third_party"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "指定包压制 / 解除",
+                enabled = canSend,
+                onClick = onOpenBgSuppressDialog,
+            )
+            ToolkitCommandChip(
+                text = "冻 L1 遥测广告",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "冻结 L1 遥测与广告组件？",
+                            summary = "冻结 DiagMon、DQAgent、SelfDiagnostics、Runestone 行为画像及 Android 广告/联邦学习组件。",
+                            confirmText = "立即冻结",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "debloat_tier", "tier" to "l1", "mode" to "freeze"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "冻 Bixby 语音",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "冻结 Bixby 语音套件？",
+                            summary = "冻结 Bixby 主体、语音唤醒与智能语音服务并清除抬腕助手绑定，释放约 110 MB 内存。",
+                            confirmText = "立即冻结",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "debloat_tier", "tier" to "bixby", "mode" to "freeze"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "冻 L2 跨设备协同",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "冻结 L2 跨设备协同组件？",
+                            summary = "冻结非三星手机基本无用的 MCFDS、MDEC、SCloud、SmartThings、Buds 控制器与眼镜扩展，可随时一键恢复。",
+                            confirmText = "立即冻结",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "debloat_tier", "tier" to "l2", "mode" to "freeze"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "冻 SMT 语音合成",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "冻结三星语音合成 (SMT)？",
+                            summary = "不使用手表朗读/语音播报时可冻结，可释放约 160 MB 常驻内存；需要时可一键恢复。",
+                            confirmText = "立即冻结",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj("action" to "debloat_tier", "tier" to "tts", "mode" to "freeze"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "恢复精简包",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.POWER_OPTIMIZE,
+                        watchPluginArgsObj("action" to "debloat_tier", "tier" to "all", "mode" to "restore"),
+                    )
+                },
+            )
+        }
+    }
+}
