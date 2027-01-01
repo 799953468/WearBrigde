@@ -98,6 +98,7 @@ fun WatchPluginToolkitSections(
             onOpenDpiDialog = { showDpiDialog = true },
             onOpenGestureDialog = { showGestureDialog = true },
             onOpenPermDialog = { showPermDialog = true },
+            onExportWatchLogsZip = { onAction(AppUiAction.ExportAllLogsZip) },
             onDispatch = dispatch,
             onAskConfirm = askConfirm,
         )

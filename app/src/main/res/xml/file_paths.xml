@@ -9,4 +9,7 @@
     <cache-path
         name="compat_diagnostics"
         path="diagnostics/" />
+    <cache-path
+        name="log_exports"
+        path="log_exports/" />
 </paths>

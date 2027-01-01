@@ -28,6 +28,7 @@ import com.alfred.wearbridge.data.compat.DexKitQueryEngine
 import com.alfred.wearbridge.data.compat.PackageChangeReceiver
 import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.config.RemoteConfigPublisher
+import com.alfred.wearbridge.data.diagnostics.PhoneLogCollector
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
@@ -197,6 +198,12 @@ class AppContainer(
         moduleVersionCode = BuildConfig.VERSION_CODE,
         androidSdkInt = Build.VERSION.SDK_INT,
         registryProvider = { WearBridgeHookCatalog.registry },
+    )
+    val phoneLogCollector: PhoneLogCollector = PhoneLogCollector(
+        context = appContext,
+        shell = shell,
+        compatRepository = compatRepository,
+        packageCatalog = targetPackageCatalog,
     )
     val bridgeEventProcessor: BridgeEventProcessor = BridgeEventProcessor(
         configRepository = configRepository,

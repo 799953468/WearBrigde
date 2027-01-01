@@ -1,5 +1,7 @@
 package com.alfred.wearbridge.core.watchlink
 
+import java.io.File
+
 /** Commands the phone can send to the DirtyFrag watch plugin. */
 enum class WatchPluginCommand(
     val wire: String,
@@ -61,6 +63,11 @@ enum class WatchPluginCommand(
         title = "运行时地区伪装",
         description = "仅在内存中原地替换 ro.csc 销售代码与国家码，不改 EFS、重启自动复原",
     ),
+    GMS_UNLOCK(
+        wire = "GMS_UNLOCK",
+        title = "GMS 国行解锁",
+        description = "去除 cn.google / wear_le / services_updater 国行特性、切换 checkin 域、清理 Chimera 模块缓存并软重启 zygote 生效",
+    ),
     POWER_OPTIMIZE(
         wire = "POWER_OPTIMIZE",
         title = "省电与后台压制",
@@ -113,6 +120,32 @@ interface WatchPluginApkPushCallbacks {
 
     /** Guaranteed-once terminal callback when installation completes, fails, or the link drops. */
     fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {}
+}
+
+/**
+ * Optional lifecycle observer for Watch -> Phone log ZIP export transfers driven through
+ * `WatchPluginCommand.DIAGNOSTICS` (`action = "export_logs_zip"`).
+ */
+interface WatchPluginLogExportCallbacks {
+    /** Called for each authenticated progress line reported by the watch while collecting/streaming logs. */
+    fun onProgress(line: String) {}
+
+    /**
+     * Guaranteed-once terminal callback when the watch log ZIP finishes SHA-256 verification,
+     * fails, or the WatchLink session drops.
+     */
+    fun onFinished(
+        ok: Boolean,
+        title: String,
+        summary: String,
+        detail: String,
+        zipFile: File? = null,
+        fileName: String = "",
+        sizeBytes: Long = 0L,
+        sha256: String = "",
+        entryCount: Int = 0,
+        privileged: Boolean = false,
+    ) {}
 }
 
 /** Live UI state of the watch plugin Data Layer link. */

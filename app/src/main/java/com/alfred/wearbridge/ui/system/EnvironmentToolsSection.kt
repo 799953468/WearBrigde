@@ -69,6 +69,31 @@ fun EnvironmentToolsSection(
 
         Column {
             SectionHeader(
+                title = "统一日志收集与导出",
+                subtitle = "手机 + 手表一键打包 (ZIP)",
+            )
+            Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
+            SurfaceCard {
+                val watchReady = state.watchPlugin.connected &&
+                    !state.watchPlugin.executing &&
+                    !state.watchPlugin.silentApkUploading &&
+                    state.watchPlugin.securityError == null
+                BridgeActionRow(
+                    title = "一键收集全部日志并导出 (ZIP)",
+                    summary = if (watchReady) {
+                        "已连接手表插件 · 将统一收集手机与手表完整诊断日志并合并为单个 ZIP（自动脱敏）"
+                    } else {
+                        "收集手机完整日志、LSPosed 日志与兼容诊断；若手表插件已打开将自动一并回传打包"
+                    },
+                    summaryMaxLines = 2,
+                    enabled = state.busyTask == null,
+                    onClick = { onAction(AppUiAction.ExportAllLogsZip) },
+                )
+            }
+        }
+
+        Column {
+            SectionHeader(
                 title = "手表与框架工具",
                 subtitle = report.pluginVersion?.let { "插件 $it" },
             )

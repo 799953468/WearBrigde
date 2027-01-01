@@ -15,13 +15,18 @@ import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
 import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchLogTransferMeta
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchPluginLogExportCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginResult
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.core.diagnostics.LogRedactor
+import com.alfred.wearbridge.core.diagnostics.LogZipWriter
 import com.alfred.wearbridge.data.telemetry.EventLogStore
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,9 +117,24 @@ class WatchPluginRepository(
     },
     private val directTransferRunner: (() -> Unit) -> Unit = defaultDirectTransferRunner,
     private val directAcceptTimeoutMs: Long = DIRECT_ACCEPT_TIMEOUT_MS,
+    private val watchLogStagingStore: WatchLogStagingStore? = context?.applicationContext?.let {
+        AndroidWatchLogStagingStore(it)
+    },
+    private val logExportOutputDir: File? = context?.applicationContext?.let {
+        File(it.cacheDir, LOG_EXPORTS_SUBDIR)
+    },
+    private val logTransferIdGenerator: () -> String = { UUID.randomUUID().toString().replace("-", "").take(24) },
+    private val logVerificationRunner: (() -> Unit) -> Unit = defaultDirectTransferRunner,
     private val nonceGenerator: () -> String = { WatchLinkAuth.generateNonce() },
     private val logger: (level: Char, message: String) -> Unit = defaultLogger,
 ) {
+    private data class ActiveLogExport(
+        val transferId: String,
+        val callbacks: WatchPluginLogExportCallbacks,
+        @Volatile var commandId: String? = null,
+        @Volatile var finished: Boolean = false,
+    )
+
     private data class ActiveApkPush(
         val transferId: String,
         @Volatile var fileName: String,
@@ -146,6 +166,8 @@ class WatchPluginRepository(
 
     private val apkPushLock = Any()
     private val activeApkPush = AtomicReference<ActiveApkPush?>(null)
+    private val logExportLock = Any()
+    private val activeLogExport = AtomicReference<ActiveLogExport?>(null)
 
     private var integrityCheckStarted = false
     private var localIntegrity: ApkSignatureVerifier.VerificationResult? = null
@@ -194,6 +216,89 @@ class WatchPluginRepository(
         }
     }
 
+    /** Called by [com.alfred.wearbridge.WatchPluginListenerService] on incoming Data Layer channels. */
+    fun onChannelOpened(channel: ChannelClient.Channel) {
+        if (channel.path.startsWith(WatchLinkProtocol.PATH_LOG_CHANNEL_PREFIX)) {
+            watchLogStagingStore?.onChannelOpened(channel)
+        }
+    }
+
+    /**
+     * Triggers watch-side log collection into a ZIP, streams the ZIP back over Wear OS Data Layer
+     * `ChannelClient`, verifies its SHA-256 against the HMAC-signed result, and writes the verified
+     * archive into `<cacheDir>/log_exports/`.
+     */
+    fun exportWatchLogsZip(
+        tryRoot: Boolean = true,
+        logcatLines: Int = 6000,
+        callbacks: WatchPluginLogExportCallbacks,
+    ): String? {
+        val staging = watchLogStagingStore ?: return "缺少日志接收通道上下文"
+        val outDir = logExportOutputDir ?: return "缺少日志导出目录"
+        val transferId = logTransferIdGenerator()
+
+        val export = synchronized(logExportLock) {
+            val current = _state.value
+            if (current.securityError != null) {
+                return@synchronized null to current.securityError
+            }
+            if (current.executing || current.silentApkUploading || activeApkPush.get() != null || activeLogExport.get() != null) {
+                val activeTitle = current.activeCommand?.title ?: "任务"
+                return@synchronized null to "手表端正在执行「$activeTitle」，请等待完成"
+            }
+            if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || lastNodeId.isNullOrBlank()) {
+                return@synchronized null to "尚未与手表端插件完成安全握手，请先在手表上打开手表插件"
+            }
+            if (!WatchLogTransferMeta.isSafeTransferId(transferId)) {
+                return@synchronized null to "日志传输标识生成失败"
+            }
+            staging.expectTransfer(transferId)
+            val created = ActiveLogExport(
+                transferId = transferId,
+                callbacks = callbacks,
+            )
+            activeLogExport.set(created)
+            created to null
+        }
+
+        val createdExport = export.first
+        if (createdExport == null) {
+            return export.second ?: "无法启动手表日志导出"
+        }
+
+        val argsJson = buildString(128) {
+            append('{')
+            PureJson.appendKey(this, "action", first = true)
+            PureJson.appendString(this, "export_logs_zip")
+            PureJson.appendKey(this, "transferId")
+            PureJson.appendString(this, transferId)
+            PureJson.appendKey(this, "tryRoot")
+            append(tryRoot)
+            PureJson.appendKey(this, "lines")
+            append(logcatLines.coerceIn(200, 15000))
+            append('}')
+        }
+        val err = sendCommandInternal(
+            command = WatchPluginCommand.DIAGNOSTICS,
+            args = argsJson,
+            linkedLogExport = createdExport,
+        )
+        if (err != null) {
+            synchronized(logExportLock) {
+                createdExport.finished = true
+                if (activeLogExport.get() === createdExport) {
+                    activeLogExport.set(null)
+                }
+            }
+            staging.clearStaged(transferId)
+            return err
+        }
+        if (!outDir.exists()) {
+            outDir.mkdirs()
+        }
+        return null
+    }
+
     /**
      * Sends [command] to the mutually authenticated watch node.
      *
@@ -201,13 +306,14 @@ class WatchPluginRepository(
      * or if another command is already running.
      */
     fun sendCommand(command: WatchPluginCommand, args: String = ""): String? {
-        return sendCommandInternal(command = command, args = args, linkedApkPush = null)
+        return sendCommandInternal(command = command, args = args, linkedApkPush = null, linkedLogExport = null)
     }
 
     private fun sendCommandInternal(
         command: WatchPluginCommand,
         args: String = "",
         linkedApkPush: ActiveApkPush? = null,
+        linkedLogExport: ActiveLogExport? = null,
     ): String? {
         val current = _state.value
         if (current.securityError != null) {
@@ -237,6 +343,9 @@ class WatchPluginRepository(
         commandSentAtMs = now
         if (linkedApkPush != null) {
             linkedApkPush.commandId = id
+        }
+        if (linkedLogExport != null) {
+            linkedLogExport.commandId = id
         }
 
         _state.update {
@@ -900,6 +1009,183 @@ class WatchPluginRepository(
         }
     }
 
+    private fun finishActiveLogExport(
+        export: ActiveLogExport?,
+        ok: Boolean,
+        title: String,
+        summary: String,
+        detail: String,
+        zipFile: File? = null,
+        fileName: String = "",
+        sizeBytes: Long = 0L,
+        sha256: String = "",
+        entryCount: Int = 0,
+        privileged: Boolean = false,
+    ) {
+        if (export == null) {
+            return
+        }
+        val shouldNotify = synchronized(logExportLock) {
+            if (export.finished) {
+                false
+            } else {
+                export.finished = true
+                if (activeLogExport.get() === export) {
+                    activeLogExport.set(null)
+                }
+                true
+            }
+        }
+        watchLogStagingStore?.clearStaged(export.transferId)
+        if (shouldNotify) {
+            export.callbacks.onFinished(
+                ok = ok,
+                title = title,
+                summary = summary,
+                detail = detail,
+                zipFile = zipFile,
+                fileName = fileName,
+                sizeBytes = sizeBytes,
+                sha256 = sha256,
+                entryCount = entryCount,
+                privileged = privileged,
+            )
+        }
+    }
+
+    private fun verifyAndCompleteWatchLogExport(
+        export: ActiveLogExport,
+        result: WatchLinkProtocol.Result,
+    ) {
+        if (!result.ok) {
+            finishActiveLogExport(
+                export = export,
+                ok = false,
+                title = result.title.ifBlank { "手表日志收集失败" },
+                summary = result.summary.ifBlank { "手表端未能生成日志 ZIP" },
+                detail = result.text,
+            )
+            return
+        }
+
+        val meta = WatchLogTransferMeta.parse(result.text)
+        if (meta == null || meta.transferId != export.transferId) {
+            finishActiveLogExport(
+                export = export,
+                ok = false,
+                title = "手表日志元数据无效",
+                summary = "手表端返回的日志校验信息不完整或标识不匹配（请确认手表插件已更新到最新版本）",
+                detail = result.text,
+            )
+            return
+        }
+
+        val staging = watchLogStagingStore
+        val outDir = logExportOutputDir
+        if (staging == null || outDir == null) {
+            finishActiveLogExport(
+                export = export,
+                ok = false,
+                title = "手机端导出目录不可用",
+                summary = "缺少日志接收通道或导出目录",
+                detail = result.text,
+            )
+            return
+        }
+
+        logVerificationRunner {
+            val staged = staging.awaitStaged(export.transferId, timeoutSec = 25L)
+            if (staged == null || staged.error != null || !staged.file.isFile) {
+                val errMsg = staged?.error ?: "未在手机端接收到手表回传的日志 ZIP 数据流"
+                dispatcher.post {
+                    finishActiveLogExport(
+                        export = export,
+                        ok = false,
+                        title = "手表日志接收失败",
+                        summary = errMsg,
+                        detail = result.text,
+                    )
+                }
+                return@logVerificationRunner
+            }
+
+            if (!staged.validZipHeader) {
+                dispatcher.post {
+                    finishActiveLogExport(
+                        export = export,
+                        ok = false,
+                        title = "手表日志校验失败",
+                        summary = "接收的文件不是合法的 ZIP 压缩包",
+                        detail = result.text,
+                    )
+                }
+                return@logVerificationRunner
+            }
+
+            if (staged.sizeBytes != meta.sizeBytes ||
+                !WatchLinkAuth.constantTimeEquals(staged.sha256, meta.sha256)
+            ) {
+                dispatcher.post {
+                    finishActiveLogExport(
+                        export = export,
+                        ok = false,
+                        title = "手表日志完整性校验失败",
+                        summary = "回传的日志 ZIP SHA-256 或字节数与签名结果不匹配，已拒绝导出",
+                        detail = result.text,
+                    )
+                }
+                return@logVerificationRunner
+            }
+
+            val destFile = try {
+                if (!outDir.exists()) {
+                    outDir.mkdirs()
+                }
+                val safeName = LogRedactor.sanitizeZipFileName(meta.fileName, "wearbridge_watch_logs.zip")
+                val target = File(outDir, safeName)
+                if (target.exists()) {
+                    target.delete()
+                }
+                if (!staged.file.renameTo(target)) {
+                    staged.file.copyTo(target, overwrite = true)
+                    staged.file.delete()
+                }
+                LogZipWriter.pruneOldArchives(outDir, "wearbridge_watch_logs_", LogZipWriter.DEFAULT_MAX_STORED_ARCHIVES)
+                target
+            } catch (t: Throwable) {
+                val msg = t.message ?: t.javaClass.simpleName
+                dispatcher.post {
+                    finishActiveLogExport(
+                        export = export,
+                        ok = false,
+                        title = "保存手表日志失败",
+                        summary = msg,
+                        detail = result.text,
+                    )
+                }
+                return@logVerificationRunner
+            }
+
+            dispatcher.post {
+                finishActiveLogExport(
+                    export = export,
+                    ok = true,
+                    title = result.title.ifBlank { "手表日志 ZIP 已就绪" },
+                    summary = result.summary.ifBlank {
+                        "${destFile.name} · ${LogZipWriter.formatByteSize(meta.sizeBytes)}"
+                    },
+                    detail = result.text,
+                    zipFile = destFile,
+                    fileName = destFile.name,
+                    sizeBytes = meta.sizeBytes,
+                    sha256 = meta.sha256,
+                    entryCount = meta.entryCount,
+                    privileged = meta.privileged,
+                )
+            }
+        }
+    }
+
     private fun queryUriMeta(context: Context, uri: Uri): Pair<String, Long> {
         var name = "watch_app.apk"
         var size = -1L
@@ -1028,6 +1314,13 @@ class WatchPluginRepository(
         }
         finishActiveApkPush(
             push = activeApkPush.get(),
+            ok = false,
+            title = "安全校验未通过",
+            summary = reason,
+            detail = "本机 APK 校验未通过：$reason",
+        )
+        finishActiveLogExport(
+            export = activeLogExport.get(),
             ok = false,
             title = "安全校验未通过",
             summary = reason,
@@ -1234,6 +1527,16 @@ class WatchPluginRepository(
                     )
                 }
             }
+            val logExport = activeLogExport.get()
+            if (logExport != null && logExport.commandId == clearedStaleCommandId) {
+                finishActiveLogExport(
+                    export = logExport,
+                    ok = false,
+                    title = "日志导出已中断",
+                    summary = "手表端已恢复空闲，未收到日志回传结果",
+                    detail = "手表端已恢复空闲，日志收集可能已中断，请重试",
+                )
+            }
         }
         ensureWatchdog()
     }
@@ -1301,6 +1604,16 @@ class WatchPluginRepository(
                     detail = "手表端插件已关闭，静默安装结果未回传，请在手表重新打开插件确认",
                 )
             }
+        }
+        val logExport = activeLogExport.get()
+        if (logExport != null) {
+            finishActiveLogExport(
+                export = logExport,
+                ok = false,
+                title = "手表插件已关闭",
+                summary = "收集日志过程中手表插件已退出",
+                detail = "手表端插件已关闭，请保持手表插件在前台后重试",
+            )
         }
     }
 
@@ -1409,6 +1722,14 @@ class WatchPluginRepository(
                 push.callbacks?.onInstallProgress(line)
             }
         }
+        val logExport = activeLogExport.get()
+        if (logExport != null &&
+            logExport.commandId != null &&
+            (progress.id.isBlank() || progress.id == logExport.commandId) &&
+            !logExport.finished
+        ) {
+            logExport.callbacks.onProgress(line)
+        }
         ensureWatchdog()
     }
 
@@ -1494,6 +1815,13 @@ class WatchPluginRepository(
                 detail = "",
             )
         }
+        val logExport = activeLogExport.get()
+        if (logExport != null &&
+            logExport.commandId != null &&
+            (result.id.isBlank() || result.id == logExport.commandId)
+        ) {
+            verifyAndCompleteWatchLogExport(logExport, result)
+        }
         ensureWatchdog()
 
         eventLogStore?.add(
@@ -1526,6 +1854,13 @@ class WatchPluginRepository(
         }
         finishActiveApkPush(
             push = activeApkPush.get(),
+            ok = false,
+            title = "对端校验未通过",
+            summary = reason,
+            detail = reason,
+        )
+        finishActiveLogExport(
+            export = activeLogExport.get(),
             ok = false,
             title = "对端校验未通过",
             summary = reason,
@@ -1592,6 +1927,16 @@ class WatchPluginRepository(
                             title = "下发安装指令失败",
                             summary = errorMsg,
                             detail = "向手表插件下发静默安装指令失败：$errorMsg",
+                        )
+                    }
+                    val logExport = activeLogExport.get()
+                    if (logExport != null && logExport.commandId == id) {
+                        finishActiveLogExport(
+                            export = logExport,
+                            ok = false,
+                            title = "下发日志收集指令失败",
+                            summary = errorMsg,
+                            detail = "向手表插件下发日志导出指令失败：$errorMsg",
                         )
                     }
                     if (!_state.value.connected && !_state.value.executing && !_state.value.silentApkUploading) {
@@ -1756,11 +2101,22 @@ class WatchPluginRepository(
                 )
             }
         }
+        val logExport = activeLogExport.get()
+        if (logExport != null) {
+            finishActiveLogExport(
+                export = logExport,
+                ok = false,
+                title = "手表插件连接超时",
+                summary = "等待手表日志回传超时",
+                detail = "与手表端插件的连接已断开，请保持手表插件在前台后重试",
+            )
+        }
     }
 
     companion object {
         private const val MAX_PROGRESS_LINES = 200
         private const val MAX_COMPLETED_IDS = 16
+        private const val LOG_EXPORTS_SUBDIR = "log_exports"
         internal const val WATCHDOG_INTERVAL_MS = 2_000L
         internal const val HELLO_GRACE_MS = 5_000L
         internal const val REFRESH_TIMEOUT_MS = 3_000L

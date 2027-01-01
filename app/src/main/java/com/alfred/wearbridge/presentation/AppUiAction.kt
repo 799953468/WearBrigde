@@ -102,6 +102,12 @@ sealed interface AppUiAction {
     data class ExportCompatDiagnostics(val packageName: String? = null) : AppUiAction
     data class CopyCompatDiagnosticsSummary(val packageName: String? = null) : AppUiAction
 
+    // Unified Phone + Watch log ZIP collection and export
+    data object ExportAllLogsZip : AppUiAction
+    data object ShareReadyLogExport : AppUiAction
+    data class SaveReadyLogExportToUri(val uri: Uri) : AppUiAction
+    data object DismissReadyLogExport : AppUiAction
+
     // Debug, telemetry, clipboard & dialogs
     data object SyncAlarmsNow : AppUiAction
     data class SimulateWatchSleep(val sleeping: Boolean) : AppUiAction

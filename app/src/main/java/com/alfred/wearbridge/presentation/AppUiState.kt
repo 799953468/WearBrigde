@@ -223,6 +223,21 @@ data class TaskFailure(
     val output: String,
 )
 
+/** Verified exported log ZIP archive ready to be shared or saved to local storage. */
+@Immutable
+data class LogExportReadyState(
+    val filePath: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val entryCount: Int,
+    val sha256Short: String,
+    val title: String,
+    val summary: String,
+    val includesWatch: Boolean = false,
+    val watchPrivileged: Boolean? = null,
+    val watchUnavailableNote: String? = null,
+)
+
 /** Filter chips for the event timeline on the Dashboard screen. */
 enum class EventFilter(val label: String) {
     ALL("全部"),
@@ -259,6 +274,7 @@ data class AppUiState(
     val update: UpdateState = UpdateState(),
     val busyTask: String? = null,
     val failureDialog: TaskFailure? = null,
+    val readyLogExport: LogExportReadyState? = null,
 ) {
     val effectiveConfig: EffectiveConfig
         get() = EffectiveConfig(raw = config, capabilities = deviceCapabilities)

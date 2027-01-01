@@ -287,6 +287,20 @@ fun AboutUpdateCard(
 
             CardDivider()
 
+            BridgeActionRow(
+                title = "一键收集全部日志 (ZIP)",
+                summary = if (state.watchPlugin.connected) {
+                    "已连接手表插件 · 将同时打包手机与手表完整诊断日志"
+                } else {
+                    "统一收集手机与手表诊断日志并导出（手表打开插件即可一并打包）"
+                },
+                summaryMaxLines = 1,
+                enabled = state.busyTask == null,
+                onClick = { onAction(AppUiAction.ExportAllLogsZip) },
+            )
+
+            CardDivider()
+
             val scopeSummary = state.adaptationState?.let { adapt ->
                 "${adapt.totalCount} 项适用软件 · 查看版本范围与作用域"
             } ?: "${PackageNames.ALL_HOOK_SCOPES.size} 个目标包名"

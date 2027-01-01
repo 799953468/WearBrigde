@@ -39,6 +39,7 @@ import com.alfred.wearbridge.data.compat.HookCompatUiState
 import com.alfred.wearbridge.data.update.UpdateDownloadState
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
+import com.alfred.wearbridge.presentation.LogExportReadyState
 import com.alfred.wearbridge.presentation.TaskFailure
 import com.alfred.wearbridge.ui.compat.compatStatePillColors
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
@@ -184,6 +185,127 @@ fun ConfirmDialog(
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
+        }
+    }
+}
+
+/**
+ * Bottom sheet displayed once a phone, watch, or combined log ZIP archive has been assembled
+ * and verified, offering 1-tap system sharing (`FileProvider`) or local saving (SAF `CreateDocument`).
+ */
+@Composable
+fun LogExportReadySheet(
+    exportState: LogExportReadyState?,
+    onShare: () -> Unit,
+    onSaveLocal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    WindowBottomSheet(
+        show = exportState != null,
+        title = exportState?.title ?: "日志压缩包已就绪",
+        onDismissRequest = onDismiss,
+    ) {
+        if (exportState != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusPill(
+                        text = if (exportState.includesWatch) "手机 + 手表联合" else "仅手机日志",
+                        contentColor = colors.onPrimaryContainer,
+                        containerColor = colors.primaryContainer,
+                        dotColor = colors.primary,
+                    )
+                    if (exportState.watchPrivileged != null) {
+                        StatusPill(
+                            text = if (exportState.watchPrivileged) "手表 Root 完整" else "手表基础模式",
+                            contentColor = if (exportState.watchPrivileged) {
+                                colors.onSuccessContainer
+                            } else {
+                                colors.onWarningContainer
+                            },
+                            containerColor = if (exportState.watchPrivileged) {
+                                colors.successContainer
+                            } else {
+                                colors.warningContainer
+                            },
+                        )
+                    }
+                    StatusPill(
+                        text = UpdateDownloader.formatByteSize(exportState.sizeBytes),
+                        contentColor = colors.inkSecondary,
+                        containerColor = colors.well,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(WearBridgeTokens.WellShape)
+                        .background(colors.well)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = exportState.fileName,
+                        style = type.monoMeta,
+                        color = colors.inkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = exportState.summary,
+                        style = type.cardSummary,
+                        color = colors.inkSecondary,
+                    )
+                    if (exportState.sha256Short.isNotBlank()) {
+                        Text(
+                            text = "SHA-256: ${exportState.sha256Short}…",
+                            style = type.monoMeta,
+                            color = colors.inkTertiary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                exportState.watchUnavailableNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    InlineCallout(
+                        text = note,
+                        tone = CalloutTone.WARNING,
+                    )
+                }
+
+                InlineCallout(
+                    text = "已自动脱敏 MAC 地址、邮箱、账号与密码/令牌及设备序列号，且不包含数据库、Wi-Fi 密码与个人健康记录。",
+                    tone = CalloutTone.INFO,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        text = "保存到本地",
+                        onClick = onSaveLocal,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        text = "分享 ZIP",
+                        onClick = onShare,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
         }
     }
 }

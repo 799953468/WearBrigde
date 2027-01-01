@@ -12,6 +12,7 @@ import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.compat.AppAdaptationUiState
 import com.alfred.wearbridge.data.compat.HookCompatUiState
+import com.alfred.wearbridge.data.diagnostics.PhoneLogSnapshot
 import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
@@ -89,6 +90,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runRootAction = systemOpsController::runRootAction,
     )
 
+    private val logExportController = LogExportController(
+        appContext = app,
+        container = container,
+        scope = viewModelScope,
+        emitEffect = ::emitEffect,
+        snapshotProvider = {
+            PhoneLogSnapshot(
+                checkReport = systemOpsController.environment.value.report,
+                capabilities = container.deviceCapabilities.value,
+                config = configRepository.currentSyncConfig(),
+                syncStatus = syncStatusStore.status.value,
+                watchTelemetry = watchTelemetryStore.current(),
+                keepAlive = systemOpsController.initialKeepAlive,
+                healthBridge = systemOpsController.healthBridge.value,
+                wifiSync = container.wifiSyncRepository.currentStatus(),
+                watchApkStatus = container.watchApkRepository.currentStatus(),
+                watchPlugin = watchPluginController.watchPluginState.value,
+                events = eventLogStore.events.value,
+                adaptationState = compatController.adaptationState.value,
+            )
+        },
+    )
+
     private data class PersistedSnapshot(
         val onboarded: Boolean,
         val themeMode: ThemeMode,
@@ -104,6 +128,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val update: UpdateState,
         val busyTask: String?,
         val failureDialog: TaskFailure?,
+        val readyLogExport: LogExportReadyState?,
     )
 
     private data class CompanionSnapshot(
@@ -143,13 +168,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         PersistedSnapshot(onboarded, themeMode, config, status, weeklyTrend)
     }
 
+    private val overlayFlow = combine(
+        systemOpsController.busyTask,
+        logExportController.busyTask,
+        systemOpsController.failureDialog,
+        logExportController.readyLogExport,
+    ) { opsBusy, exportBusy, failureDialog, readyExport ->
+        Triple(opsBusy ?: exportBusy, failureDialog, readyExport)
+    }
+
     private val ephemeralFlow = combine(
         systemOpsController.environment,
         healthFlow,
         updateFlowController.updateState,
-        systemOpsController.busyTask,
-        systemOpsController.failureDialog,
-    ) { environment, (healthBridge, healthCategories), update, busyTask, failureDialog ->
+        overlayFlow,
+    ) { environment, (healthBridge, healthCategories), update, (busyTask, failureDialog, readyLogExport) ->
         EphemeralSnapshot(
             environment = environment,
             healthBridge = healthBridge,
@@ -157,6 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             update = update,
             busyTask = busyTask,
             failureDialog = failureDialog,
+            readyLogExport = readyLogExport,
         )
     }
 
@@ -227,6 +261,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             update = ephemeral.update,
             busyTask = ephemeral.busyTask,
             failureDialog = ephemeral.failureDialog,
+            readyLogExport = ephemeral.readyLogExport,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -440,6 +475,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is AppUiAction.ExportCompatDiagnostics -> compatController.exportCompatDiagnostics(action.packageName)
             is AppUiAction.CopyCompatDiagnosticsSummary ->
                 compatController.copyCompatDiagnosticsSummary(action.packageName)
+
+            // Unified Phone + Watch log ZIP collection and export
+            AppUiAction.ExportAllLogsZip -> logExportController.exportAllLogsZip()
+            AppUiAction.ShareReadyLogExport -> logExportController.shareReadyLogExport()
+            is AppUiAction.SaveReadyLogExportToUri -> logExportController.saveReadyLogExportToUri(action.uri)
+            AppUiAction.DismissReadyLogExport -> logExportController.dismissReadyLogExport()
 
             // Debug, telemetry, clipboard & dialogs
             AppUiAction.SyncAlarmsNow -> systemOpsController.syncAlarmsNow()

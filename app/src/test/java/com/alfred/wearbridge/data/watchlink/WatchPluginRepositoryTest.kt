@@ -6,8 +6,10 @@ import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
 import com.alfred.wearbridge.core.watchlink.WatchDirectApkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchLogTransferMeta
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchPluginLogExportCallbacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -157,11 +159,15 @@ class WatchPluginRepositoryTest {
         credentials: WatchLinkAuth.Credentials = testCreds,
         integrity: ApkSignatureVerifier.VerificationResult = ApkSignatureVerifier.VerificationResult.Verified(testCert),
         directApkServerFactory: WatchDirectApkServerFactory? = null,
+        watchLogStagingStore: WatchLogStagingStore? = null,
+        logExportOutputDir: File? = null,
+        logTransferIds: List<String> = listOf("log_tx_00000001", "log_tx_00000002"),
         phoneNonces: List<String> = listOf("phone_nonce_0001", "phone_nonce_0002", "phone_nonce_0003"),
         ids: List<String> = listOf("cmd-1", "cmd-2", "cmd-3"),
     ): WatchPluginRepository {
         val idIter = ids.iterator()
         val nonceIter = phoneNonces.iterator()
+        val logTxIter = logTransferIds.iterator()
         return WatchPluginRepository(
             eventLogStore = null,
             nowMs = { clock.now },
@@ -173,6 +179,10 @@ class WatchPluginRepositoryTest {
             integrityRunner = { it() },
             directApkServerFactory = directApkServerFactory,
             directTransferRunner = { it() },
+            watchLogStagingStore = watchLogStagingStore,
+            logExportOutputDir = logExportOutputDir,
+            logTransferIdGenerator = { if (logTxIter.hasNext()) logTxIter.next() else "log_tx_extra001" },
+            logVerificationRunner = { it() },
             nonceGenerator = { if (nonceIter.hasNext()) nonceIter.next() else "phone_nonce_extra" },
             logger = { _, _ -> },
         )
@@ -816,5 +826,197 @@ class WatchPluginRepositoryTest {
         assertNull(err2)
         assertEquals(1, transport.streams.size)
         assertEquals(WatchLinkProtocol.PATH_COMMAND, transport.sent.last().path)
+    }
+
+    private class FakeWatchLogStagingStore : WatchLogStagingStore {
+        val expectedIds = mutableListOf<String>()
+        val clearedIds = mutableListOf<String>()
+        val stagedById = mutableMapOf<String, StagedWatchLogZip>()
+
+        override fun expectTransfer(transferId: String) {
+            expectedIds.add(transferId)
+        }
+
+        override fun awaitStaged(transferId: String, timeoutSec: Long): StagedWatchLogZip? {
+            return stagedById[transferId]
+        }
+
+        override fun clearStaged(transferId: String) {
+            clearedIds.add(transferId)
+            stagedById.remove(transferId)?.file?.delete()
+        }
+    }
+
+    @Test
+    fun exportWatchLogsZip_verifiesSha256MovesZipAndRejectsTamperedOrDisconnected() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val staging = FakeWatchLogStagingStore()
+        val outDir = tempFolder.newFolder("watch_log_out")
+
+        val repo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            watchLogStagingStore = staging,
+            logExportOutputDir = outDir,
+            logTransferIds = listOf("log_tx_00000001", "log_tx_00000002", "log_tx_00000003"),
+        )
+        val sessionKey = completeHandshake(repo, clock)
+
+        // 1. Happy path: valid ZIP header + exact SHA-256 match
+        val zipBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00)
+        val validSha = MessageDigest.getInstance("SHA-256")
+            .digest(zipBytes)
+            .joinToString("") { "%02x".format(it) }
+        val stagedFile1 = File(tempFolder.root, "staged_1.zip").apply { writeBytes(zipBytes) }
+        staging.stagedById["log_tx_00000001"] = StagedWatchLogZip(
+            transferId = "log_tx_00000001",
+            file = stagedFile1,
+            sizeBytes = zipBytes.size.toLong(),
+            sha256 = validSha,
+            validZipHeader = true,
+        )
+
+        var okResultFile: File? = null
+        var okFlag: Boolean? = null
+        val progressSeen = mutableListOf<String>()
+        val startErr = repo.exportWatchLogsZip(
+            tryRoot = true,
+            callbacks = object : WatchPluginLogExportCallbacks {
+                override fun onProgress(line: String) {
+                    progressSeen.add(line)
+                }
+
+                override fun onFinished(
+                    ok: Boolean,
+                    title: String,
+                    summary: String,
+                    detail: String,
+                    zipFile: File?,
+                    fileName: String,
+                    sizeBytes: Long,
+                    sha256: String,
+                    entryCount: Int,
+                    privileged: Boolean,
+                ) {
+                    okFlag = ok
+                    okResultFile = zipFile
+                }
+            },
+        )
+        assertNull(startErr)
+        assertEquals(listOf("log_tx_00000001"), staging.expectedIds)
+        assertTrue(transport.sent.last().payload.contains("export_logs_zip"))
+        assertTrue(transport.sent.last().payload.contains("log_tx_00000001"))
+
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_PROGRESS,
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.DIAGNOSTICS, 1, "正在打包 ZIP…", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertEquals(listOf("正在打包 ZIP…"), progressSeen)
+
+        val metaText1 = WatchLogTransferMeta.format(
+            WatchLogTransferMeta(
+                transferId = "log_tx_00000001",
+                fileName = "wearbridge_watch_logs_20270102_010000.zip",
+                sizeBytes = zipBytes.size.toLong(),
+                sha256 = validSha,
+                privileged = true,
+                entryCount = 8,
+            ),
+        )
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.DIAGNOSTICS, true, "手表日志 ZIP 已回传", "ok", metaText1, "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertEquals(true, okFlag)
+        assertNotNull(okResultFile)
+        assertTrue(okResultFile!!.isFile)
+        assertEquals("wearbridge_watch_logs_20270102_010000.zip", okResultFile!!.name)
+        assertTrue("log_tx_00000001" in staging.clearedIds)
+
+        // 2. Tampered SHA-256 must fail closed
+        val stagedFile2 = File(tempFolder.root, "staged_2.zip").apply { writeBytes(zipBytes) }
+        staging.stagedById["log_tx_00000002"] = StagedWatchLogZip(
+            transferId = "log_tx_00000002",
+            file = stagedFile2,
+            sizeBytes = zipBytes.size.toLong(),
+            sha256 = validSha,
+            validZipHeader = true,
+        )
+        var tamperedOk: Boolean? = null
+        var tamperedTitle = ""
+        assertNull(
+            repo.exportWatchLogsZip(
+                callbacks = object : WatchPluginLogExportCallbacks {
+                    override fun onFinished(
+                        ok: Boolean,
+                        title: String,
+                        summary: String,
+                        detail: String,
+                        zipFile: File?,
+                        fileName: String,
+                        sizeBytes: Long,
+                        sha256: String,
+                        entryCount: Int,
+                        privileged: Boolean,
+                    ) {
+                        tamperedOk = ok
+                        tamperedTitle = title
+                    }
+                },
+            ),
+        )
+        val wrongMeta = WatchLogTransferMeta.format(
+            WatchLogTransferMeta(
+                transferId = "log_tx_00000002",
+                fileName = "tampered.zip",
+                sizeBytes = zipBytes.size.toLong(),
+                sha256 = "f".repeat(64),
+                privileged = false,
+                entryCount = 3,
+            ),
+        )
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-2", WatchPluginCommand.DIAGNOSTICS, true, "done", "ok", wrongMeta, "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertEquals(false, tamperedOk)
+        assertTrue(tamperedTitle.contains("完整性校验失败"))
+        assertTrue("log_tx_00000002" in staging.clearedIds)
+
+        // 3. Watch disconnects cleanly (`bye`) mid-export -> callback notified once & staging cleaned
+        var byeFinishes = 0
+        var byeOk: Boolean? = null
+        assertNull(
+            repo.exportWatchLogsZip(
+                callbacks = object : WatchPluginLogExportCallbacks {
+                    override fun onFinished(
+                        ok: Boolean,
+                        title: String,
+                        summary: String,
+                        detail: String,
+                        zipFile: File?,
+                        fileName: String,
+                        sizeBytes: Long,
+                        sha256: String,
+                        entryCount: Int,
+                        privileged: Boolean,
+                    ) {
+                        byeFinishes += 1
+                        byeOk = ok
+                    }
+                },
+            ),
+        )
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_BYE, buildBye(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now))
+        assertEquals(1, byeFinishes)
+        assertEquals(false, byeOk)
+        assertTrue("log_tx_00000003" in staging.clearedIds)
     }
 }

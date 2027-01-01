@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +40,7 @@ import com.alfred.wearbridge.ui.compat.ApkCompatDetailSheet
 import com.alfred.wearbridge.ui.compat.AppAdaptationDetailSheet
 import com.alfred.wearbridge.ui.components.BusyBanner
 import com.alfred.wearbridge.ui.components.FailureDialog
+import com.alfred.wearbridge.ui.components.LogExportReadySheet
 import com.alfred.wearbridge.ui.components.NavDestination
 import com.alfred.wearbridge.ui.components.ReleaseNotesSheet
 import com.alfred.wearbridge.ui.components.WearBridgeBottomBar
@@ -111,6 +114,14 @@ fun WearBridgeAppRoot(
     var showReleaseNotes by remember { mutableStateOf(false) }
     var inspectedCompatPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingNavigateToWatchPlugin by rememberSaveable { mutableStateOf(false) }
+
+    val saveLogZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            onAction(AppUiAction.SaveReadyLogExportToUri(uri))
+        }
+    }
 
     val handleInspectCompatPackage: (String) -> Unit = { pkg ->
         val matchedAppId = state.adaptationState?.evaluationByPackage(pkg)?.appId
@@ -218,6 +229,16 @@ fun WearBridgeAppRoot(
         failure = state.failureDialog,
         onCopy = { output -> onAction(AppUiAction.CopyText("错误日志", output)) },
         onDismiss = { onAction(AppUiAction.DismissFailureDialog) },
+    )
+
+    LogExportReadySheet(
+        exportState = state.readyLogExport,
+        onShare = { onAction(AppUiAction.ShareReadyLogExport) },
+        onSaveLocal = {
+            val fileName = state.readyLogExport?.fileName ?: "wearbridge_logs.zip"
+            saveLogZipLauncher.launch(fileName)
+        },
+        onDismiss = { onAction(AppUiAction.DismissReadyLogExport) },
     )
 
     ReleaseNotesSheet(

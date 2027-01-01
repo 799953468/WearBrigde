@@ -309,6 +309,13 @@ fun EnvironmentReadinessHeroCard(
                 )
             }
             ActionChip(
+                text = "一键导出日志 ZIP",
+                icon = MiuixIcons.Share,
+                enabled = state.busyTask == null,
+                accentColor = colors.primary,
+                onClick = { onAction(AppUiAction.ExportAllLogsZip) },
+            )
+            ActionChip(
                 text = "导出诊断",
                 icon = MiuixIcons.Share,
                 accentColor = colors.inkSecondary,

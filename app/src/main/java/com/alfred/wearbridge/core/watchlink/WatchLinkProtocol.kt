@@ -24,6 +24,7 @@ object WatchLinkProtocol {
     const val PATH_APK_OFFER = "$PATH_PREFIX/apk_offer"
     const val PATH_APK_OFFER_ACK = "$PATH_PREFIX/apk_offer_ack"
     const val PATH_APK_CHANNEL_PREFIX = "$PATH_PREFIX/apk/"
+    const val PATH_LOG_CHANNEL_PREFIX = "$PATH_PREFIX/logs/"
 
     /** Capability declared by the watch plugin in `res/values/wear.xml`. */
     const val CAPABILITY = "wearbridge_watch_plugin"
