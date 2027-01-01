@@ -84,6 +84,24 @@ data class WatchPluginResult(
     val receivedAtMs: Long,
 )
 
+/**
+ * Optional lifecycle observer for APK transfers driven through the authenticated watch plugin
+ * (`WatchPluginCommand.SILENT_INSTALL_APK`).
+ */
+interface WatchPluginApkPushCallbacks {
+    /** Called when channel streaming begins or reports upload progress (`0f..1f`, or `null` if unknown). */
+    fun onUploadProgress(progress: Float?, fileName: String) {}
+
+    /** Called once the APK stream completes and the watch plugin accepts the signed install command. */
+    fun onInstallStarted(commandId: String, fileName: String) {}
+
+    /** Called for each authenticated progress line reported by the watch during silent installation. */
+    fun onInstallProgress(line: String) {}
+
+    /** Guaranteed-once terminal callback when installation completes, fails, or the link drops. */
+    fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {}
+}
+
 /** Live UI state of the watch plugin Data Layer link. */
 data class WatchPluginUiState(
     val connected: Boolean = false,

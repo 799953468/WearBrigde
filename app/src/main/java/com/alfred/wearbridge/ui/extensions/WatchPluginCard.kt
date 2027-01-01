@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
+import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.update.UpdateDownloader
@@ -91,6 +92,7 @@ fun WatchPluginCard(
     plugin: WatchPluginUiState,
     pluginUpdate: WatchPluginUpdateState,
     transferMode: WatchApkTransferMode,
+    transferModeLocked: Boolean = false,
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTerminal: () -> Unit = {},
@@ -283,6 +285,7 @@ fun WatchPluginCard(
     WatchPluginReleaseSheet(
         show = showReleaseSheet,
         transferMode = transferMode,
+        transferModeLocked = transferModeLocked,
         pluginUpdate = pluginUpdate,
         onAction = onAction,
         onDismiss = { showReleaseSheet = false },
@@ -655,11 +658,16 @@ private fun WatchPluginUpdateSubSection(
         )
 
         phase is WatchPluginInstallPhase.Verifying -> Triple("校验中", colors.onPrimaryContainer, colors.primaryContainer)
-        phase is WatchPluginInstallPhase.Pushing -> Triple(
-            if (phase.transport.label.isNotEmpty()) "${phase.transport.label}推送中" else "推送中",
-            colors.onPrimaryContainer,
-            colors.primaryContainer,
-        )
+        phase is WatchPluginInstallPhase.Pushing -> {
+            val pct = phase.percent
+            val label = when {
+                pct != null && phase.transport.label.isNotEmpty() -> "${phase.transport.label} $pct%"
+                phase.transport == WatchApkTransport.WATCH_PLUGIN -> "手表插件安装中"
+                phase.transport.label.isNotEmpty() -> "${phase.transport.label}推送中"
+                else -> "推送中"
+            }
+            Triple(label, colors.onPrimaryContainer, colors.primaryContainer)
+        }
 
         phase is WatchPluginInstallPhase.Pushed -> Triple("已推送", colors.onSuccessContainer, colors.successContainer)
         phase is WatchPluginInstallPhase.Failed -> Triple("操作失败", colors.onDangerContainer, colors.dangerContainer)
@@ -934,6 +942,7 @@ private fun WatchPluginUpdateSubSection(
 private fun WatchPluginReleaseSheet(
     show: Boolean,
     transferMode: WatchApkTransferMode,
+    transferModeLocked: Boolean,
     pluginUpdate: WatchPluginUpdateState,
     onAction: (AppUiAction) -> Unit,
     onDismiss: () -> Unit,
@@ -942,8 +951,12 @@ private fun WatchPluginReleaseSheet(
     val type = WearBridgeTheme.typography
     val latest: UpdateInfo? = pluginUpdate.latestRelease
     val phase = pluginUpdate.installPhase
-    val transferOptions = remember {
-        WatchApkTransferMode.entries.map { mode -> ChoiceOption(mode, mode.label) }
+    val transferOptions = remember(transferModeLocked) {
+        if (transferModeLocked) {
+            listOf(ChoiceOption(WatchApkTransferMode.WATCH_PLUGIN, WatchApkTransferMode.WATCH_PLUGIN.label))
+        } else {
+            WatchApkTransferMode.selectableFallbackModes.map { mode -> ChoiceOption(mode, mode.label) }
+        }
     }
 
     WindowBottomSheet(
@@ -1021,7 +1034,7 @@ private fun WatchPluginReleaseSheet(
                         summary = null,
                         options = transferOptions,
                         selected = transferMode,
-                        enabled = !pluginUpdate.isBusy,
+                        enabled = !pluginUpdate.isBusy && !transferModeLocked,
                         onSelect = { mode -> onAction(AppUiAction.SetWatchApkTransferMode(mode)) },
                     )
                 }

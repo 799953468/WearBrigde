@@ -14,6 +14,7 @@ import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginResult
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
@@ -27,11 +28,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** Abstraction over Play Services Wear OS Data Layer APIs for testability. */
 interface WatchLinkTransport {
@@ -105,9 +109,36 @@ class WatchPluginRepository(
     private val nonceGenerator: () -> String = { WatchLinkAuth.generateNonce() },
     private val logger: (level: Char, message: String) -> Unit = defaultLogger,
 ) {
+    private data class ActiveApkPush(
+        val transferId: String,
+        @Volatile var fileName: String,
+        val targetPackageName: String,
+        val callbacks: WatchPluginApkPushCallbacks?,
+        @Volatile var commandId: String? = null,
+        @Volatile var commandDelivered: Boolean = false,
+        @Volatile var finished: Boolean = false,
+    ) {
+        val isSelfPackageUpdate: Boolean
+            get() = targetPackageName == PackageNames.MODULE
+    }
+
     private val appContext: Context? = context?.applicationContext
     private val _state = MutableStateFlow(WatchPluginUiState())
     val state: StateFlow<WatchPluginUiState> = _state.asStateFlow()
+
+    /** True when the watch plugin is mutually authenticated and ready to accept APK pushes. */
+    val isApkChannelReady: Boolean
+        get() {
+            val current = _state.value
+            return current.connected &&
+                current.securityError == null &&
+                sessionKey != null &&
+                sessionWatchNonce.isNotBlank() &&
+                !lastNodeId.isNullOrBlank()
+        }
+
+    private val apkPushLock = Any()
+    private val activeApkPush = AtomicReference<ActiveApkPush?>(null)
 
     private var integrityCheckStarted = false
     private var localIntegrity: ApkSignatureVerifier.VerificationResult? = null
@@ -121,6 +152,9 @@ class WatchPluginRepository(
 
     @Volatile
     private var commandSentAtMs: Long = 0L
+
+    @Volatile
+    private var uploadActivityAtMs: Long = 0L
 
     @Volatile
     private var phoneNonce: String = nonceGenerator()
@@ -156,6 +190,14 @@ class WatchPluginRepository(
      * or if another command is already running.
      */
     fun sendCommand(command: WatchPluginCommand, args: String = ""): String? {
+        return sendCommandInternal(command = command, args = args, linkedApkPush = null)
+    }
+
+    private fun sendCommandInternal(
+        command: WatchPluginCommand,
+        args: String = "",
+        linkedApkPush: ActiveApkPush? = null,
+    ): String? {
         val current = _state.value
         if (current.securityError != null) {
             return current.securityError
@@ -182,7 +224,9 @@ class WatchPluginRepository(
             args = args,
         )
         commandSentAtMs = now
-        cancelRefreshTimeout()
+        if (linkedApkPush != null) {
+            linkedApkPush.commandId = id
+        }
 
         _state.update {
             it.copy(
@@ -195,9 +239,10 @@ class WatchPluginRepository(
                 statusText = "正在向手表下发「${command.title}」…",
             )
         }
-        ensureWatchdog()
 
         dispatcher.post {
+            cancelRefreshTimeout()
+            ensureWatchdog()
             dispatchCommand(knownNode, id, command, payload)
         }
         return null
@@ -212,35 +257,29 @@ class WatchPluginRepository(
         uri: Uri,
         downgrade: Boolean = true,
         grantAll: Boolean = false,
+        callbacks: WatchPluginApkPushCallbacks? = null,
     ): String? {
         val ctx = appContext ?: return "缺少应用上下文，无法读取安装包"
-        val current = _state.value
-        if (current.securityError != null) return current.securityError
-        if (current.executing || current.silentApkUploading) {
-            return "手表端正在执行其他任务，请稍后再试"
+        val started = beginSilentApkPush(
+            initialFileName = "app.apk",
+            initialProgressLine = "正在读取安装包元数据…",
+            initialStatusText = "正在准备向手表传输 APK…",
+            targetPackageName = "",
+            callbacks = callbacks,
+        )
+        if (started.error != null) {
+            return started.error
         }
-        val knownNode = lastNodeId
-        if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
-            return "请先在手表上打开手表插件并完成连接"
-        }
-
-        val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
-        val channelPath = WatchLinkProtocol.PATH_APK_CHANNEL_PREFIX + transferId
-
-        _state.update {
-            it.copy(
-                silentApkUploading = true,
-                silentApkUploadProgress = 0f,
-                silentApkFileName = "app.apk",
-                progressLines = listOf("正在读取安装包元数据…"),
-                lastResult = null,
-                statusText = "正在准备向手表传输 APK…",
-            )
-        }
+        val knownNode = started.nodeId!!
+        val push = started.push!!
 
         // Resolve ContentResolver metadata off the caller/UI thread before opening Data Layer channel.
         integrityRunner {
             val (fileName, fileSize) = queryUriMeta(ctx, uri)
+            if (push.finished) {
+                return@integrityRunner
+            }
+            push.fileName = fileName
             dispatcher.post {
                 _state.update { state ->
                     if (!state.silentApkUploading) {
@@ -253,85 +292,289 @@ class WatchPluginRepository(
                         )
                     }
                 }
+                if (!push.finished) {
+                    push.callbacks?.onUploadProgress(0f, fileName)
+                }
             }
-            transport.streamFileToChannel(
-                nodeId = knownNode,
-                path = channelPath,
+            streamAndTriggerSilentInstall(
+                knownNode = knownNode,
+                push = push,
                 openInputStream = {
                     ctx.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException("无法读取所选 APK 文件")
                 },
                 totalBytes = fileSize,
-                onProgress = { progress ->
-                    dispatcher.post {
-                        _state.update { state ->
-                            if (!state.silentApkUploading) state else state.copy(silentApkUploadProgress = progress)
+                downgrade = downgrade,
+                grantAll = grantAll,
+            )
+        }
+        return null
+    }
+
+    /**
+     * Streams a locally staged APK [apkFile] directly to the mutually authenticated watch plugin
+     * over Wear OS `ChannelClient` and invokes [WatchPluginCommand.SILENT_INSTALL_APK].
+     *
+     * Thread-safe and callable from any dispatcher (including `Dispatchers.IO`).
+     */
+    fun silentInstallApkFile(
+        apkFile: File,
+        fileName: String = apkFile.name,
+        targetPackageName: String = "",
+        downgrade: Boolean = true,
+        grantAll: Boolean = false,
+        callbacks: WatchPluginApkPushCallbacks? = null,
+    ): String? {
+        if (!apkFile.isFile || apkFile.length() <= 0L) {
+            return "暂存的安装包已失效，请重新选择 APK 文件"
+        }
+        val resolvedName = fileName.trim().ifBlank { apkFile.name.ifBlank { "watch_app.apk" } }
+        val started = beginSilentApkPush(
+            initialFileName = resolvedName,
+            initialProgressLine = "正在通过 Data Layer 传输 $resolvedName 到手表…",
+            initialStatusText = "正在传输 APK 到手表：$resolvedName",
+            targetPackageName = targetPackageName,
+            callbacks = callbacks,
+        )
+        if (started.error != null) {
+            return started.error
+        }
+        val knownNode = started.nodeId!!
+        val push = started.push!!
+        dispatcher.post {
+            if (!push.finished) {
+                push.callbacks?.onUploadProgress(0f, resolvedName)
+            }
+        }
+        streamAndTriggerSilentInstall(
+            knownNode = knownNode,
+            push = push,
+            openInputStream = { FileInputStream(apkFile) },
+            totalBytes = apkFile.length(),
+            downgrade = downgrade,
+            grantAll = grantAll,
+        )
+        return null
+    }
+
+    private data class SilentPushStartResult(
+        val nodeId: String? = null,
+        val push: ActiveApkPush? = null,
+        val error: String? = null,
+    )
+
+    private fun beginSilentApkPush(
+        initialFileName: String,
+        initialProgressLine: String,
+        initialStatusText: String,
+        targetPackageName: String,
+        callbacks: WatchPluginApkPushCallbacks?,
+    ): SilentPushStartResult {
+        val started = synchronized(apkPushLock) {
+            val current = _state.value
+            if (current.securityError != null) {
+                return@synchronized SilentPushStartResult(error = current.securityError)
+            }
+            if (current.executing || current.silentApkUploading || activeApkPush.get() != null) {
+                val activeTitle = current.activeCommand?.title ?: "APK 传输"
+                return@synchronized SilentPushStartResult(error = "手表端正在执行「$activeTitle」，请等待完成")
+            }
+            val knownNode = lastNodeId
+            if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
+                val disconnectedMsg = if (targetPackageName == PackageNames.MODULE) {
+                    "手表插件尚未连接，请先在手表端打开手表插件；若手表尚未安装插件，请切换回「智能（优先 Wi-Fi）」或「仅蓝牙通道」"
+                } else {
+                    "请先在手表上打开手表插件并完成连接"
+                }
+                return@synchronized SilentPushStartResult(error = disconnectedMsg)
+            }
+
+            val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
+            val push = ActiveApkPush(
+                transferId = transferId,
+                fileName = initialFileName,
+                targetPackageName = targetPackageName,
+                callbacks = callbacks,
+            )
+            activeApkPush.set(push)
+            uploadActivityAtMs = nowMs()
+            _state.update {
+                it.copy(
+                    silentApkUploading = true,
+                    silentApkUploadProgress = 0f,
+                    silentApkFileName = initialFileName,
+                    progressLines = listOf(initialProgressLine),
+                    lastResult = null,
+                    statusText = initialStatusText,
+                )
+            }
+            SilentPushStartResult(nodeId = knownNode, push = push)
+        }
+        if (started.error == null) {
+            dispatcher.post { ensureWatchdog() }
+        }
+        return started
+    }
+
+    private fun streamAndTriggerSilentInstall(
+        knownNode: String,
+        push: ActiveApkPush,
+        openInputStream: () -> InputStream,
+        totalBytes: Long,
+        downgrade: Boolean,
+        grantAll: Boolean,
+    ) {
+        val channelPath = WatchLinkProtocol.PATH_APK_CHANNEL_PREFIX + push.transferId
+        transport.streamFileToChannel(
+            nodeId = knownNode,
+            path = channelPath,
+            openInputStream = openInputStream,
+            totalBytes = totalBytes,
+            onProgress = { progress ->
+                uploadActivityAtMs = nowMs()
+                dispatcher.post {
+                    _state.update { state ->
+                        if (!state.silentApkUploading) {
+                            state
+                        } else {
+                            state.copy(silentApkUploadProgress = progress)
                         }
                     }
-                },
-                onSuccess = { sha256 ->
-                    dispatcher.post {
-                        _state.update {
-                            it.copy(
-                                silentApkUploading = false,
-                                silentApkUploadProgress = null,
-                            )
-                        }
-                        val argsJson = buildString(192) {
-                            append('{')
-                            PureJson.appendKey(this, "transferId", first = true)
-                            PureJson.appendString(this, transferId)
-                            PureJson.appendKey(this, "sha256")
-                            PureJson.appendString(this, sha256)
-                            PureJson.appendKey(this, "fileName")
-                            PureJson.appendString(this, fileName)
-                            PureJson.appendKey(this, "downgrade")
-                            append(downgrade)
-                            PureJson.appendKey(this, "grantAll")
-                            append(grantAll)
-                            append('}')
-                        }
-                        val err = sendCommand(WatchPluginCommand.SILENT_INSTALL_APK, argsJson)
-                        if (err != null) {
-                            _state.update {
-                                it.copy(
-                                    statusText = err,
-                                    lastResult = WatchPluginResult(
-                                        command = WatchPluginCommand.SILENT_INSTALL_APK,
-                                        ok = false,
-                                        title = "静默安装启动失败",
-                                        summary = err,
-                                        text = err,
-                                        receivedAtMs = nowMs(),
-                                    ),
-                                )
-                            }
-                        }
+                    if (!push.finished) {
+                        push.callbacks?.onUploadProgress(progress, push.fileName)
                     }
-                },
-                onFailure = { error ->
-                    dispatcher.post {
-                        val msg = error.message ?: error.javaClass.simpleName
+                }
+            },
+            onSuccess = { sha256 ->
+                uploadActivityAtMs = nowMs()
+                dispatcher.post {
+                    _state.update {
+                        it.copy(
+                            silentApkUploading = false,
+                            silentApkUploadProgress = null,
+                        )
+                    }
+                    if (push.finished) {
+                        return@post
+                    }
+                    val argsJson = buildSilentInstallArgsJson(
+                        transferId = push.transferId,
+                        sha256 = sha256,
+                        fileName = push.fileName,
+                        downgrade = downgrade,
+                        grantAll = grantAll,
+                    )
+                    val err = sendCommandInternal(
+                        command = WatchPluginCommand.SILENT_INSTALL_APK,
+                        args = argsJson,
+                        linkedApkPush = push,
+                    )
+                    if (err != null) {
                         _state.update {
                             it.copy(
-                                silentApkUploading = false,
-                                silentApkUploadProgress = null,
-                                statusText = "APK 传输失败：$msg",
+                                statusText = err,
                                 lastResult = WatchPluginResult(
                                     command = WatchPluginCommand.SILENT_INSTALL_APK,
                                     ok = false,
-                                    title = "APK 传输失败",
-                                    summary = msg,
-                                    text = msg,
+                                    title = "静默安装启动失败",
+                                    summary = err,
+                                    text = err,
                                     receivedAtMs = nowMs(),
                                 ),
                             )
                         }
+                        finishActiveApkPush(
+                            push = push,
+                            ok = false,
+                            title = "静默安装启动失败",
+                            summary = err,
+                            detail = err,
+                        )
                     }
-                },
+                }
+            },
+            onFailure = { error ->
+                dispatcher.post {
+                    val msg = error.message ?: error.javaClass.simpleName
+                    _state.update {
+                        it.copy(
+                            silentApkUploading = false,
+                            silentApkUploadProgress = null,
+                            statusText = "APK 传输失败：$msg",
+                            lastResult = WatchPluginResult(
+                                command = WatchPluginCommand.SILENT_INSTALL_APK,
+                                ok = false,
+                                title = "APK 传输失败",
+                                summary = msg,
+                                text = msg,
+                                receivedAtMs = nowMs(),
+                            ),
+                        )
+                    }
+                    finishActiveApkPush(
+                        push = push,
+                        ok = false,
+                        title = "APK 传输失败",
+                        summary = msg,
+                        detail = "通过手表插件传输 APK 失败：$msg",
+                    )
+                }
+            },
+        )
+    }
+
+    private fun buildSilentInstallArgsJson(
+        transferId: String,
+        sha256: String,
+        fileName: String,
+        downgrade: Boolean,
+        grantAll: Boolean,
+    ): String {
+        return buildString(192) {
+            append('{')
+            PureJson.appendKey(this, "transferId", first = true)
+            PureJson.appendString(this, transferId)
+            PureJson.appendKey(this, "sha256")
+            PureJson.appendString(this, sha256)
+            PureJson.appendKey(this, "fileName")
+            PureJson.appendString(this, fileName)
+            PureJson.appendKey(this, "downgrade")
+            append(downgrade)
+            PureJson.appendKey(this, "grantAll")
+            append(grantAll)
+            append('}')
+        }
+    }
+
+    private fun finishActiveApkPush(
+        push: ActiveApkPush?,
+        ok: Boolean,
+        title: String,
+        summary: String,
+        detail: String,
+    ) {
+        if (push == null) {
+            return
+        }
+        val shouldNotify = synchronized(apkPushLock) {
+            if (push.finished) {
+                false
+            } else {
+                push.finished = true
+                if (activeApkPush.get() === push) {
+                    activeApkPush.set(null)
+                }
+                true
+            }
+        }
+        if (shouldNotify) {
+            push.callbacks?.onFinished(
+                ok = ok,
+                title = title,
+                summary = summary,
+                detail = detail,
             )
         }
-        return null
     }
 
     private fun queryUriMeta(context: Context, uri: Uri): Pair<String, Long> {
@@ -454,10 +697,19 @@ class WatchPluginRepository(
                 isRefreshing = false,
                 activeCommand = null,
                 activeCommandId = null,
+                silentApkUploading = false,
+                silentApkUploadProgress = null,
                 securityError = "本机 APK 校验未通过：$reason",
                 statusText = "安全校验未通过，已禁止连接",
             )
         }
+        finishActiveApkPush(
+            push = activeApkPush.get(),
+            ok = false,
+            title = "安全校验未通过",
+            summary = reason,
+            detail = "本机 APK 校验未通过：$reason",
+        )
     }
 
     private fun discoverAndPing() {
@@ -584,6 +836,7 @@ class WatchPluginRepository(
             )
         }
 
+        var clearedStaleCommandId: String? = null
         _state.update { state ->
             var next = state.copy(
                 connected = true,
@@ -622,6 +875,7 @@ class WatchPluginRepository(
                 state.activeCommandId != hello.id &&
                 commandAgeMs > HELLO_GRACE_MS
             ) {
+                clearedStaleCommandId = state.activeCommandId
                 next = next.copy(
                     executing = false,
                     activeCommand = null,
@@ -630,6 +884,32 @@ class WatchPluginRepository(
                 )
             }
             next
+        }
+        if (clearedStaleCommandId != null) {
+            val push = activeApkPush.get()
+            if (push != null && push.commandId == clearedStaleCommandId) {
+                if (push.isSelfPackageUpdate && push.commandDelivered) {
+                    val verSuffix = hello.appVersion.trim()
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { "（当前手表插件 v$it）" }
+                        .orEmpty()
+                    finishActiveApkPush(
+                        push = push,
+                        ok = true,
+                        title = "手表插件已更新",
+                        summary = "手表插件已重新连接$verSuffix",
+                        detail = "手表插件更新包已下发并重新连接$verSuffix",
+                    )
+                } else {
+                    finishActiveApkPush(
+                        push = push,
+                        ok = false,
+                        title = "安装任务已中断",
+                        summary = "手表端已恢复空闲，未收到安装完成回报",
+                        detail = "手表端已恢复空闲，静默安装可能已中断，请查看手表插件终端日志确认",
+                    )
+                }
+            }
         }
         ensureWatchdog()
     }
@@ -668,12 +948,34 @@ class WatchPluginRepository(
                 executing = false,
                 activeCommand = null,
                 activeCommandId = null,
+                silentApkUploading = false,
+                silentApkUploadProgress = null,
                 statusText = if (state.executing) {
                     "手表端插件已关闭，任务可能已中断"
                 } else {
                     "等待手表端打开 DirtyFrag 插件…"
                 },
             )
+        }
+        val push = activeApkPush.get()
+        if (push != null) {
+            if (push.isSelfPackageUpdate && push.commandDelivered) {
+                finishActiveApkPush(
+                    push = push,
+                    ok = true,
+                    title = "已触发手表插件覆盖安装",
+                    summary = "手表插件覆盖安装中，连接已短暂断开",
+                    detail = "手表插件更新包已送达并触发静默覆盖安装（覆盖期间手表端连接会断开，请稍后在手表重新打开插件确认版本）",
+                )
+            } else {
+                finishActiveApkPush(
+                    push = push,
+                    ok = false,
+                    title = "手表插件已关闭",
+                    summary = "安装过程中手表插件已退出",
+                    detail = "手表端插件已关闭，静默安装结果未回传，请在手表重新打开插件确认",
+                )
+            }
         }
     }
 
@@ -729,6 +1031,16 @@ class WatchPluginRepository(
                 progressLines = (state.progressLines + line).takeLast(MAX_PROGRESS_LINES),
                 statusText = "正在执行「${command.title}」…",
             )
+        }
+        val push = activeApkPush.get()
+        if (push != null &&
+            push.commandId != null &&
+            (progress.id.isBlank() || progress.id == push.commandId)
+        ) {
+            push.commandDelivered = true
+            if (!push.finished) {
+                push.callbacks?.onInstallProgress(line)
+            }
         }
         ensureWatchdog()
     }
@@ -802,6 +1114,19 @@ class WatchPluginRepository(
                 lastResult = stored,
             )
         }
+        val push = activeApkPush.get()
+        if (push != null &&
+            push.commandId != null &&
+            (result.id.isBlank() || result.id == push.commandId)
+        ) {
+            finishActiveApkPush(
+                push = push,
+                ok = result.ok,
+                title = result.title,
+                summary = result.summary,
+                detail = "",
+            )
+        }
         ensureWatchdog()
 
         eventLogStore?.add(
@@ -825,10 +1150,19 @@ class WatchPluginRepository(
                 executing = false,
                 activeCommand = null,
                 activeCommandId = null,
+                silentApkUploading = false,
+                silentApkUploadProgress = null,
                 securityError = reason,
                 statusText = "对端校验未通过，已拒绝连接",
             )
         }
+        finishActiveApkPush(
+            push = activeApkPush.get(),
+            ok = false,
+            title = "对端校验未通过",
+            summary = reason,
+            detail = reason,
+        )
     }
 
     private fun dispatchCommand(
@@ -853,12 +1187,20 @@ class WatchPluginRepository(
                             state
                         }
                     }
+                    val push = activeApkPush.get()
+                    if (push != null && push.commandId == id && !push.finished) {
+                        push.commandDelivered = true
+                        push.callbacks?.onInstallStarted(id, push.fileName)
+                    }
                 }
             },
             onFailure = { error ->
                 dispatcher.post {
+                    val errorMsg = error.message ?: error.javaClass.simpleName
                     logger('W', "watch plugin command send failed: ${error.message}")
-                    if (lastNodeId == nodeId) lastNodeId = null
+                    if (lastNodeId == nodeId) {
+                        lastNodeId = null
+                    }
                     sessionKey = null
                     sessionWatchNonce = ""
                     _state.update { state ->
@@ -868,13 +1210,23 @@ class WatchPluginRepository(
                                 executing = false,
                                 activeCommand = null,
                                 activeCommandId = null,
-                                statusText = "下发指令失败：${error.message ?: error.javaClass.simpleName}",
+                                statusText = "下发指令失败：$errorMsg",
                             )
                         } else {
                             state
                         }
                     }
-                    if (!_state.value.connected && !_state.value.executing) {
+                    val push = activeApkPush.get()
+                    if (push != null && push.commandId == id) {
+                        finishActiveApkPush(
+                            push = push,
+                            ok = false,
+                            title = "下发安装指令失败",
+                            summary = errorMsg,
+                            detail = "向手表插件下发静默安装指令失败：$errorMsg",
+                        )
+                    }
+                    if (!_state.value.connected && !_state.value.executing && !_state.value.silentApkUploading) {
                         stopWatchdog()
                     }
                 }
@@ -932,16 +1284,18 @@ class WatchPluginRepository(
 
     private fun ensureWatchdog() {
         val current = _state.value
-        if (!current.connected && !current.executing) {
+        if (!current.connected && !current.executing && !current.silentApkUploading) {
             stopWatchdog()
             return
         }
-        if (watchdogHandle != null) return
+        if (watchdogHandle != null) {
+            return
+        }
         watchdogHandle = dispatcher.postDelayed(WATCHDOG_INTERVAL_MS) {
             watchdogHandle = null
             checkOfflineTimeout()
             val after = _state.value
-            if (after.connected || after.executing) {
+            if (after.connected || after.executing || after.silentApkUploading) {
                 ensureWatchdog()
             }
         }
@@ -980,14 +1334,18 @@ class WatchPluginRepository(
 
     private fun checkOfflineTimeout() {
         val current = _state.value
-        if (!current.connected && !current.executing) return
-        val lastActivityAt = maxOf(lastSeenAtMs, commandSentAtMs)
-        val timeoutMs = if (current.executing) {
+        if (!current.connected && !current.executing && !current.silentApkUploading) {
+            return
+        }
+        val lastActivityAt = maxOf(lastSeenAtMs, commandSentAtMs, uploadActivityAtMs)
+        val timeoutMs = if (current.executing || current.silentApkUploading) {
             WatchLinkProtocol.EXECUTING_OFFLINE_TIMEOUT_MS
         } else {
             WatchLinkProtocol.OFFLINE_TIMEOUT_MS
         }
-        if (nowMs() - lastActivityAt <= timeoutMs) return
+        if (nowMs() - lastActivityAt <= timeoutMs) {
+            return
+        }
 
         logger('I', "watch plugin offline (timeout after ${nowMs() - lastActivityAt}ms, executing=${current.executing})")
         sessionKey = null
@@ -1000,12 +1358,34 @@ class WatchPluginRepository(
                 executing = false,
                 activeCommand = null,
                 activeCommandId = null,
-                statusText = if (state.executing) {
+                silentApkUploading = false,
+                silentApkUploadProgress = null,
+                statusText = if (state.executing || state.silentApkUploading) {
                     "与手表端插件的连接已断开，任务可能已中断"
                 } else {
                     "等待手表端打开 DirtyFrag 插件…"
                 },
             )
+        }
+        val push = activeApkPush.get()
+        if (push != null) {
+            if (push.isSelfPackageUpdate && push.commandDelivered) {
+                finishActiveApkPush(
+                    push = push,
+                    ok = true,
+                    title = "已触发手表插件覆盖安装",
+                    summary = "手表插件覆盖安装中，连接已短暂断开",
+                    detail = "手表插件更新包已送达并触发静默覆盖安装（覆盖期间手表端连接会断开，请稍后在手表重新打开插件确认版本）",
+                )
+            } else {
+                finishActiveApkPush(
+                    push = push,
+                    ok = false,
+                    title = "手表插件连接超时",
+                    summary = "等待静默安装结果超时",
+                    detail = "与手表端插件的连接已断开，静默安装可能已中断，请重新打开手表插件确认",
+                )
+            }
         }
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
+import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
@@ -67,6 +68,7 @@ fun WatchApkInstallCard(
     val colors = WearBridgeTheme.colors
     val type = WearBridgeTheme.typography
     val apkState = state.watchApkInstall
+    val isModeLocked = apkState.isTransferModeLocked
     val staged = apkState.stagedApk
     val isBusy = apkState.isBusy
     val isSending = apkState.stage == WatchApkPushStage.SENDING
@@ -79,23 +81,39 @@ fun WatchApkInstallCard(
         }
     }
 
-    val transferOptions = remember {
-        WatchApkTransferMode.entries.map { mode -> ChoiceOption(mode, mode.label) }
+    val transferOptions = remember(isModeLocked) {
+        if (isModeLocked) {
+            listOf(ChoiceOption(WatchApkTransferMode.WATCH_PLUGIN, WatchApkTransferMode.WATCH_PLUGIN.label))
+        } else {
+            WatchApkTransferMode.selectableFallbackModes.map { mode -> ChoiceOption(mode, mode.label) }
+        }
     }
 
     val statusPill = when {
         apkState.isStaging -> Triple("解析中", colors.onPrimaryContainer, colors.primaryContainer)
-        isSending -> Triple(
-            if (apkState.lastTransport.label.isNotEmpty()) {
-                "${apkState.lastTransport.label}传输中"
-            } else {
-                "推送中"
-            },
-            colors.onPrimaryContainer,
-            colors.primaryContainer,
+        isSending -> {
+            val pct = apkState.uploadPercent
+            val label = when {
+                pct != null && apkState.lastTransport.label.isNotEmpty() ->
+                    "${apkState.lastTransport.label} $pct%"
+
+                apkState.lastTransport == WatchApkTransport.WATCH_PLUGIN ->
+                    "手表插件安装中"
+
+                apkState.lastTransport.label.isNotEmpty() ->
+                    "${apkState.lastTransport.label}传输中"
+
+                else -> "推送中"
+            }
+            Triple(label, colors.onPrimaryContainer, colors.primaryContainer)
+        }
+
+        apkState.lastSuccess == true -> Triple(
+            if (apkState.lastTransport == WatchApkTransport.WATCH_PLUGIN) "已安装" else "已推送",
+            colors.onSuccessContainer,
+            colors.successContainer,
         )
 
-        apkState.lastSuccess == true -> Triple("已推送", colors.onSuccessContainer, colors.successContainer)
         apkState.lastSuccess == false -> Triple("推送失败", colors.onDangerContainer, colors.dangerContainer)
         else -> null
     }
@@ -113,7 +131,11 @@ fun WatchApkInstallCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = if (staged != null) "已选安装包" else "通过三星手表插件通道推送安装",
+                    text = when {
+                        staged != null -> "已选安装包"
+                        isModeLocked -> "通过手表插件通道推送安装"
+                        else -> "通过三星手表插件通道推送安装"
+                    },
                     modifier = Modifier.weight(1f),
                     style = if (staged != null) type.rowTitle else type.cardSummary,
                     color = if (staged != null) colors.inkPrimary else colors.inkSecondary,
@@ -129,7 +151,7 @@ fun WatchApkInstallCard(
                 }
             }
 
-            if (state.isChecked && !state.isModuleActive) {
+            if (!isModeLocked && state.isChecked && !state.isModuleActive) {
                 InlineCallout(
                     text = "请先在 LSPosed 启用模块并勾选手表插件",
                     tone = CalloutTone.WARNING,
@@ -263,7 +285,7 @@ fun WatchApkInstallCard(
             summary = null,
             options = transferOptions,
             selected = apkState.transferMode,
-            enabled = !isBusy,
+            enabled = !isBusy && !isModeLocked,
             onSelect = { mode -> onAction(AppUiAction.SetWatchApkTransferMode(mode)) },
         )
     }

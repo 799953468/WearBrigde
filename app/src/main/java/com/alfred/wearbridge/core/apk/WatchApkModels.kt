@@ -1,8 +1,10 @@
 package com.alfred.wearbridge.core.apk
 
 /**
- * Transport mode for pushing a local `.apk` file to Galaxy Watch via the hooked watch plugin's
- * `WatchFaceResourceMessenger` / `WatchFaceCompanionHelper` channel (no Wireless ADB required).
+ * Transport mode for pushing a local `.apk` file to Galaxy Watch without requiring Wireless ADB:
+ * either via the hooked Samsung watch plugin (`WatchFaceResourceMessenger` /
+ * `WatchFaceCompanionHelper`) or directly via WearBridge's authenticated watch plugin over
+ * Wear OS Data Layer (`SILENT_INSTALL_APK`).
  */
 enum class WatchApkTransferMode(
     val label: String,
@@ -13,11 +15,45 @@ enum class WatchApkTransferMode(
 
     /** Stream directly over Wearable DataLayer Bluetooth `ChannelClient` without Wi-Fi Direct handshake. */
     BLUETOOTH_ONLY("仅蓝牙通道", preferWifiDirect = false),
+
+    /** Stream directly over Wear OS Data Layer to WearBridge's watch plugin for silent installation. */
+    WATCH_PLUGIN("手表插件通道", preferWifiDirect = false),
     ;
 
+    val usesWatchPluginChannel: Boolean
+        get() = this == WATCH_PLUGIN
+
+    val initialTransport: WatchApkTransport
+        get() = when (this) {
+            AUTO -> WatchApkTransport.WIFI_DIRECT
+            BLUETOOTH_ONLY -> WatchApkTransport.BLUETOOTH
+            WATCH_PLUGIN -> WatchApkTransport.WATCH_PLUGIN
+        }
+
     companion object {
-        fun fromName(name: String?): WatchApkTransferMode =
-            entries.firstOrNull { it.name == name } ?: AUTO
+        val selectableFallbackModes: List<WatchApkTransferMode> = listOf(AUTO, BLUETOOTH_ONLY)
+
+        fun fromName(name: String?): WatchApkTransferMode {
+            return entries.firstOrNull { it.name == name } ?: AUTO
+        }
+
+        /**
+         * Resolves the effective APK transfer mode. When the authenticated watch plugin channel is
+         * active, pushes always default to and lock onto [WATCH_PLUGIN]; otherwise falls back to
+         * the user's persisted Samsung channel choice ([AUTO] or [BLUETOOTH_ONLY]).
+         */
+        fun resolveEffective(
+            preferredMode: WatchApkTransferMode,
+            watchPluginChannelActive: Boolean,
+        ): WatchApkTransferMode {
+            if (watchPluginChannelActive) {
+                return WATCH_PLUGIN
+            }
+            if (preferredMode.usesWatchPluginChannel) {
+                return AUTO
+            }
+            return preferredMode
+        }
     }
 }
 
@@ -31,21 +67,24 @@ enum class WatchApkPushStage {
     ;
 
     companion object {
-        fun fromName(name: String?): WatchApkPushStage =
-            entries.firstOrNull { it.name == name } ?: IDLE
+        fun fromName(name: String?): WatchApkPushStage {
+            return entries.firstOrNull { it.name == name } ?: IDLE
+        }
     }
 }
 
-/** Transport channel reported by the watch plugin hook during/after APK transfer. */
+/** Transport channel reported during/after APK transfer. */
 enum class WatchApkTransport(val label: String) {
     UNKNOWN(""),
     WIFI_DIRECT("Wi-Fi Direct"),
     BLUETOOTH("蓝牙通道"),
+    WATCH_PLUGIN("手表插件"),
     ;
 
     companion object {
-        fun fromName(name: String?): WatchApkTransport =
-            entries.firstOrNull { it.name == name } ?: UNKNOWN
+        fun fromName(name: String?): WatchApkTransport {
+            return entries.firstOrNull { it.name == name } ?: UNKNOWN
+        }
     }
 }
 
@@ -73,6 +112,7 @@ data class WatchApkPushStatus(
     val lastTransport: WatchApkTransport = WatchApkTransport.UNKNOWN,
     val lastSuccess: Boolean? = null,
     val lastMessage: String = "",
+    val uploadProgress: Float? = null,
 )
 
 /**

@@ -731,6 +731,7 @@ internal class UpdateFlowController(
                                     tag = activePush.tag,
                                     transport = status.lastTransport,
                                     detail = status.lastMessage.ifBlank { "正在向手表推送手表插件 ${activePush.tag}…" },
+                                    progress = status.uploadProgress,
                                 ),
                             )
                         }
@@ -861,7 +862,7 @@ internal class UpdateFlowController(
             return
         }
 
-        val mode = watchApkRepository.currentTransferMode()
+        val mode = watchApkRepository.effectiveTransferMode()
         val pushStartedAt = System.currentTimeMillis()
         activeWatchPluginPush = ActiveWatchPluginPush(
             tag = info.tag,
@@ -872,12 +873,13 @@ internal class UpdateFlowController(
             it.copy(
                 installPhase = WatchPluginInstallPhase.Pushing(
                     tag = info.tag,
-                    transport = if (mode.preferWifiDirect) {
-                        WatchApkTransport.WIFI_DIRECT
+                    transport = mode.initialTransport,
+                    detail = if (mode.usesWatchPluginChannel) {
+                        "正在通过手表插件传输 ${info.tag}…"
                     } else {
-                        WatchApkTransport.BLUETOOTH
+                        "正在向手表插件下发 ${info.tag}…"
                     },
-                    detail = "正在向手表插件下发 ${info.tag}…",
+                    progress = if (mode.usesWatchPluginChannel) 0f else null,
                 ),
             )
         }
@@ -887,7 +889,9 @@ internal class UpdateFlowController(
         }
         emitMessage(pushResult.message, isError = !pushResult.ok)
         if (pushResult.ok) {
-            onWatchApkPushed(staged)
+            if (pushResult.needsHookAckTimeout) {
+                onWatchApkPushed(staged)
+            }
         } else {
             activeWatchPluginPush = null
             _watchPluginUpdate.update {

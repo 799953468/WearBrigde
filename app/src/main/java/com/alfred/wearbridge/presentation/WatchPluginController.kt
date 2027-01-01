@@ -44,20 +44,38 @@ internal class WatchPluginController(
         _stagedWatchApk,
         _stagingWatchApk,
         watchApkRepository.status,
-    ) { mode, stagedApk, isStaging, status ->
+        watchPluginRepository.state,
+    ) { mode, stagedApk, isStaging, status, pluginState ->
+        val pluginChannelActive = (pluginState.connected && pluginState.securityError == null) ||
+            (status.stage == WatchApkPushStage.SENDING && status.lastTransport == WatchApkTransport.WATCH_PLUGIN)
+        val effectiveMode = WatchApkTransferMode.resolveEffective(
+            preferredMode = mode,
+            watchPluginChannelActive = pluginChannelActive,
+        )
         status.toUiState(
-            transferMode = mode,
+            transferMode = effectiveMode,
+            isTransferModeLocked = pluginChannelActive,
             stagedApk = stagedApk,
             isStaging = isStaging,
         )
     }
 
-    fun initialWatchApkInstallState(): WatchApkInstallUiState =
-        watchApkRepository.status.value.toUiState(
-            transferMode = watchApkRepository.currentTransferMode(),
+    fun initialWatchApkInstallState(): WatchApkInstallUiState {
+        val status = watchApkRepository.status.value
+        val pluginState = watchPluginRepository.state.value
+        val pluginChannelActive = (pluginState.connected && pluginState.securityError == null) ||
+            (status.stage == WatchApkPushStage.SENDING && status.lastTransport == WatchApkTransport.WATCH_PLUGIN)
+        val effectiveMode = WatchApkTransferMode.resolveEffective(
+            preferredMode = watchApkRepository.currentTransferMode(),
+            watchPluginChannelActive = pluginChannelActive,
+        )
+        return status.toUiState(
+            transferMode = effectiveMode,
+            isTransferModeLocked = pluginChannelActive,
             stagedApk = null,
             isStaging = false,
         )
+    }
 
     fun refreshWatchPlugin() {
         watchPluginRepository.refreshConnection()
@@ -126,6 +144,9 @@ internal class WatchPluginController(
     }
 
     fun setWatchApkTransferMode(mode: WatchApkTransferMode) {
+        if (watchApkRepository.isWatchPluginChannelLocked()) {
+            return
+        }
         watchApkRepository.setTransferMode(mode)
     }
 
@@ -138,13 +159,13 @@ internal class WatchPluginController(
         if (_stagingWatchApk.value || watchApkRepository.currentStatus().stage == WatchApkPushStage.SENDING) {
             return
         }
-        val mode = watchApkRepository.currentTransferMode()
+        val mode = watchApkRepository.effectiveTransferMode()
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 watchApkRepository.pushStagedApk(staged = staged, mode = mode)
             }
             emitMessage(result.message, isError = !result.ok)
-            if (result.ok) {
+            if (result.ok && result.needsHookAckTimeout) {
                 scheduleWatchApkTimeout(staged)
             }
         }
@@ -204,10 +225,12 @@ internal class WatchPluginController(
 
     private fun WatchApkPushStatus.toUiState(
         transferMode: WatchApkTransferMode,
+        isTransferModeLocked: Boolean,
         stagedApk: StagedWatchApk?,
         isStaging: Boolean,
     ): WatchApkInstallUiState = WatchApkInstallUiState(
         transferMode = transferMode,
+        isTransferModeLocked = isTransferModeLocked,
         stagedApk = stagedApk,
         isStaging = isStaging,
         stage = stage,
@@ -215,6 +238,7 @@ internal class WatchPluginController(
         lastTransport = lastTransport,
         lastAtMs = lastAtMs,
         lastSuccess = lastSuccess,
+        uploadProgress = uploadProgress,
     )
 
     companion object {

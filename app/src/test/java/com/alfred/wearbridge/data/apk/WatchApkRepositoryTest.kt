@@ -6,6 +6,7 @@ import com.alfred.wearbridge.core.apk.WatchApkPushStage
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -462,6 +463,153 @@ class WatchApkRepositoryTest {
             ackMsg.startsWith("watchuniteplugin：手表插件无法读取或暂存安装包"),
         )
         assertTrue(ackMsg.contains("waterplugin"))
+    }
+
+    @Test
+    fun watchPluginChannelLocksDefaultModeWhenActiveAndRestoresFallbackWhenDisconnected() {
+        val prefs = FakePrefs()
+        var capturedCallbacks: WatchPluginApkPushCallbacks? = null
+        var capturedApk: StagedWatchApk? = null
+        var broadcastCalls = 0
+        var pluginActive = false
+        var clockMs = 100_000L
+
+        val repo = WatchApkRepository(
+            prefsOverride = prefs,
+            installedPluginFinder = { emptyList() },
+            broadcastSender = { _, _, _ ->
+                broadcastCalls++
+                true
+            },
+            watchPluginApkPusher = { staged, callbacks ->
+                capturedApk = staged
+                capturedCallbacks = callbacks
+                null
+            },
+            isWatchPluginChannelActive = { pluginActive },
+            nowMs = { clockMs },
+        )
+
+        // While watch plugin is inactive, user can pick Bluetooth fallback and WATCH_PLUGIN is not persisted
+        repo.setTransferMode(WatchApkTransferMode.BLUETOOTH_ONLY)
+        assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, repo.effectiveTransferMode())
+        repo.setTransferMode(WatchApkTransferMode.WATCH_PLUGIN)
+        assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, repo.currentTransferMode())
+
+        // Once watch plugin activates, effective mode locks onto WATCH_PLUGIN and ignores manual edits
+        pluginActive = true
+        assertTrue(repo.isWatchPluginChannelLocked())
+        assertEquals(WatchApkTransferMode.WATCH_PLUGIN, repo.effectiveTransferMode())
+        repo.setTransferMode(WatchApkTransferMode.AUTO)
+        assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, repo.currentTransferMode())
+        assertEquals(WatchApkTransferMode.WATCH_PLUGIN, repo.effectiveTransferMode())
+
+        // Pushing routes automatically via watch plugin even if AUTO was requested
+        val trigger = repo.pushStagedApk(sampleApk, WatchApkTransferMode.AUTO)
+        assertTrue(trigger.ok)
+        assertFalse(trigger.needsHookAckTimeout)
+        assertEquals(0, broadcastCalls)
+        assertEquals(sampleApk, capturedApk)
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, repo.currentStatus().lastTransport)
+        assertEquals(0f, repo.currentStatus().uploadProgress)
+
+        // Upload progress updates live state
+        clockMs = 101_000L
+        val callbacks = requireNotNull(capturedCallbacks)
+        callbacks.onUploadProgress(0.65f, sampleApk.stagedFileName)
+        assertEquals(0.65f, repo.currentStatus().uploadProgress)
+        assertTrue(repo.currentStatus().lastMessage.contains("65%"))
+
+        // Rogue Samsung plugin broadcast cannot clobber active WatchPlugin push
+        val rogueApplied = repo.recordPluginResult(
+            stage = WatchApkPushStage.FAILED,
+            success = false,
+            transport = WatchApkTransport.BLUETOOTH,
+            appName = sampleApk.displayName,
+            packageName = sampleApk.packageName,
+            fileName = sampleApk.stagedFileName,
+            detail = "蓝牙失败",
+            timeMs = 101_500L,
+            sourcePlugin = PackageNames.PLUGIN,
+            pushId = repo.currentPushId(),
+        )
+        assertFalse(rogueApplied)
+        assertEquals(WatchApkPushStage.SENDING, repo.currentStatus().stage)
+
+        // Command accepted -> switches from upload progress to installing
+        clockMs = 102_000L
+        callbacks.onInstallStarted("cmd-42", sampleApk.stagedFileName)
+        assertNull(repo.currentStatus().uploadProgress)
+        assertTrue(repo.currentStatus().lastMessage.contains("静默安装"))
+
+        callbacks.onInstallProgress("pm install -r -d")
+        assertEquals("手表插件：pm install -r -d", repo.currentStatus().lastMessage)
+
+        // Watch finishes silently installing
+        clockMs = 105_000L
+        callbacks.onFinished(ok = true, title = "安装完成", summary = "Success", detail = "")
+        val done = repo.currentStatus()
+        assertEquals(WatchApkPushStage.SENT, done.stage)
+        assertEquals(true, done.lastSuccess)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, done.lastTransport)
+        assertNull(done.uploadProgress)
+        assertTrue(done.lastMessage.contains("静默安装完成"))
+
+        // When watch plugin disconnects, fallback preference is cleanly restored and editable again
+        pluginActive = false
+        assertFalse(repo.isWatchPluginChannelLocked())
+        assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, repo.effectiveTransferMode())
+
+        // Cold restart preserves persisted fallback mode and last status
+        val reloaded = WatchApkRepository(prefsOverride = prefs)
+        assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, reloaded.currentTransferMode())
+        assertEquals(WatchApkPushStage.SENT, reloaded.currentStatus().stage)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, reloaded.currentStatus().lastTransport)
+    }
+
+    @Test
+    fun watchPluginChannelHandlesImmediateErrorAndIgnoresCallbacksAfterReset() {
+        val prefs = FakePrefs()
+        val failingRepo = WatchApkRepository(
+            prefsOverride = prefs,
+            watchPluginApkPusher = { _, _ -> "请先在手表上打开手表插件并完成连接" },
+            nowMs = { 200_000L },
+        )
+        val failTrigger = failingRepo.pushStagedApk(sampleApk, WatchApkTransferMode.WATCH_PLUGIN)
+        assertFalse(failTrigger.ok)
+        assertFalse(failTrigger.needsHookAckTimeout)
+        assertEquals(WatchApkPushStage.FAILED, failingRepo.currentStatus().stage)
+        assertEquals(false, failingRepo.currentStatus().lastSuccess)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, failingRepo.currentStatus().lastTransport)
+
+        // Resetting mid-transfer ignores subsequent stale callbacks from the cancelled push
+        var callbacks: WatchPluginApkPushCallbacks? = null
+        val resetRepo = WatchApkRepository(
+            prefsOverride = FakePrefs(),
+            watchPluginApkPusher = { _, cb ->
+                callbacks = cb
+                null
+            },
+            nowMs = { 210_000L },
+        )
+        assertTrue(resetRepo.pushStagedApk(sampleApk, WatchApkTransferMode.WATCH_PLUGIN).ok)
+        resetRepo.recordPluginResult(
+            stage = WatchApkPushStage.IDLE,
+            success = null,
+            transport = WatchApkTransport.UNKNOWN,
+            appName = null,
+            packageName = null,
+            fileName = null,
+            detail = "已取消等待",
+        )
+        assertEquals(WatchApkPushStage.IDLE, resetRepo.currentStatus().stage)
+
+        val resetCallbacks = requireNotNull(callbacks)
+        resetCallbacks.onUploadProgress(0.9f, sampleApk.stagedFileName)
+        resetCallbacks.onFinished(ok = false, title = "失败", summary = "err", detail = "迟到的失败")
+        assertEquals(WatchApkPushStage.IDLE, resetRepo.currentStatus().stage)
+        assertEquals("已取消等待", resetRepo.currentStatus().lastMessage)
     }
 
     private class FakePrefs : SharedPreferences {

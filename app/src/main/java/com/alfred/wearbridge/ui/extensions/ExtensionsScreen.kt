@@ -126,6 +126,7 @@ fun ExtensionsScreen(
                             plugin = state.watchPlugin,
                             pluginUpdate = state.watchPluginUpdate,
                             transferMode = state.watchApkInstall.transferMode,
+                            transferModeLocked = state.watchApkInstall.isTransferModeLocked,
                             onAction = onAction,
                             onOpenTerminal = { showTerminalSheet = true },
                         )

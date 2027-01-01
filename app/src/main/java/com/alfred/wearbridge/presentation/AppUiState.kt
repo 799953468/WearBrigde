@@ -47,10 +47,11 @@ data class WifiSyncUiState(
     val lastSuccess: Boolean? = null,
 )
 
-/** Live UI state for pushing a local `.apk` file to Galaxy Watch via the hooked watch plugin. */
+/** Live UI state for pushing a local `.apk` file to Galaxy Watch via the selected transfer channel. */
 @Immutable
 data class WatchApkInstallUiState(
     val transferMode: WatchApkTransferMode = WatchApkTransferMode.AUTO,
+    val isTransferModeLocked: Boolean = false,
     val stagedApk: StagedWatchApk? = null,
     val isStaging: Boolean = false,
     val stage: WatchApkPushStage = WatchApkPushStage.IDLE,
@@ -58,9 +59,13 @@ data class WatchApkInstallUiState(
     val lastTransport: WatchApkTransport = WatchApkTransport.UNKNOWN,
     val lastAtMs: Long = 0L,
     val lastSuccess: Boolean? = null,
+    val uploadProgress: Float? = null,
 ) {
     val isBusy: Boolean
         get() = isStaging || stage == WatchApkPushStage.SENDING
+
+    val uploadPercent: Int?
+        get() = uploadProgress?.let { (it * 100f).toInt().coerceIn(0, 100) }
 }
 
 /** Grouping of the 21 bridged Samsung Health -> Mi Health data categories. */
@@ -159,7 +164,11 @@ sealed interface WatchPluginInstallPhase {
         val tag: String,
         val transport: WatchApkTransport = WatchApkTransport.UNKNOWN,
         val detail: String = "正在推送手表插件到手表…",
-    ) : WatchPluginInstallPhase
+        val progress: Float? = null,
+    ) : WatchPluginInstallPhase {
+        val percent: Int?
+            get() = progress?.let { (it * 100f).toInt().coerceIn(0, 100) }
+    }
 
     @Immutable
     data class Pushed(

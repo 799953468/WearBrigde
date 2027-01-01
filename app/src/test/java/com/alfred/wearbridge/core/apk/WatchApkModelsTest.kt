@@ -90,9 +90,38 @@ class WatchApkModelsTest {
     fun enumFromNameFallbacks() {
         assertEquals(WatchApkTransferMode.AUTO, WatchApkTransferMode.fromName("UNKNOWN"))
         assertEquals(WatchApkTransferMode.BLUETOOTH_ONLY, WatchApkTransferMode.fromName("BLUETOOTH_ONLY"))
+        assertEquals(WatchApkTransferMode.WATCH_PLUGIN, WatchApkTransferMode.fromName("WATCH_PLUGIN"))
+        assertTrue(WatchApkTransferMode.WATCH_PLUGIN.usesWatchPluginChannel)
+        assertFalse(WatchApkTransferMode.AUTO.usesWatchPluginChannel)
+        assertFalse(WatchApkTransferMode.BLUETOOTH_ONLY.usesWatchPluginChannel)
+        assertFalse(WatchApkTransferMode.WATCH_PLUGIN.preferWifiDirect)
+        assertEquals(WatchApkTransport.WIFI_DIRECT, WatchApkTransferMode.AUTO.initialTransport)
+        assertEquals(WatchApkTransport.BLUETOOTH, WatchApkTransferMode.BLUETOOTH_ONLY.initialTransport)
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, WatchApkTransferMode.WATCH_PLUGIN.initialTransport)
+        assertEquals(
+            listOf(WatchApkTransferMode.AUTO, WatchApkTransferMode.BLUETOOTH_ONLY),
+            WatchApkTransferMode.selectableFallbackModes,
+        )
+        assertEquals(
+            WatchApkTransferMode.WATCH_PLUGIN,
+            WatchApkTransferMode.resolveEffective(WatchApkTransferMode.AUTO, watchPluginChannelActive = true),
+        )
+        assertEquals(
+            WatchApkTransferMode.WATCH_PLUGIN,
+            WatchApkTransferMode.resolveEffective(WatchApkTransferMode.BLUETOOTH_ONLY, watchPluginChannelActive = true),
+        )
+        assertEquals(
+            WatchApkTransferMode.BLUETOOTH_ONLY,
+            WatchApkTransferMode.resolveEffective(WatchApkTransferMode.BLUETOOTH_ONLY, watchPluginChannelActive = false),
+        )
+        assertEquals(
+            WatchApkTransferMode.AUTO,
+            WatchApkTransferMode.resolveEffective(WatchApkTransferMode.WATCH_PLUGIN, watchPluginChannelActive = false),
+        )
         assertEquals(WatchApkPushStage.IDLE, WatchApkPushStage.fromName(null))
         assertEquals(WatchApkPushStage.SENT, WatchApkPushStage.fromName("SENT"))
         assertEquals(WatchApkTransport.UNKNOWN, WatchApkTransport.fromName("INVALID"))
         assertEquals(WatchApkTransport.WIFI_DIRECT, WatchApkTransport.fromName("WIFI_DIRECT"))
+        assertEquals(WatchApkTransport.WATCH_PLUGIN, WatchApkTransport.fromName("WATCH_PLUGIN"))
     }
 }

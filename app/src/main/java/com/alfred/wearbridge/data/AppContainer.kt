@@ -114,9 +114,24 @@ class AppContainer(
         shell = shell,
         eventLogStore = eventLogStore,
     )
+    val watchPluginRepository: WatchPluginRepository = WatchPluginRepository(
+        context = appContext,
+        eventLogStore = eventLogStore,
+    )
     val watchApkRepository: WatchApkRepository = WatchApkRepository(
         context = appContext,
         eventLogStore = eventLogStore,
+        watchPluginApkPusher = { staged, callbacks ->
+            watchPluginRepository.silentInstallApkFile(
+                apkFile = File(staged.stagedFilePath),
+                fileName = staged.stagedFileName,
+                targetPackageName = staged.packageName,
+                downgrade = true,
+                grantAll = false,
+                callbacks = callbacks,
+            )
+        },
+        isWatchPluginChannelActive = { watchPluginRepository.isApkChannelReady },
     )
     val cameraBridgeController: CameraBridgeController = CameraBridgeController(
         context = appContext,
@@ -221,10 +236,6 @@ class AppContainer(
         capabilitiesProvider = { deviceCapabilityProbe.current() },
     )
     val keepAliveScheduler: KeepAliveScheduler = KeepAliveScheduler(appContext)
-    val watchPluginRepository: WatchPluginRepository = WatchPluginRepository(
-        context = appContext,
-        eventLogStore = eventLogStore,
-    )
     val updateRepository: UpdateRepository = UpdateRepository(configRepository)
     val updateDownloader: UpdateDownloader = UpdateDownloader(appContext)
     val updateInstaller: UpdateInstaller = UpdateInstaller(appContext)

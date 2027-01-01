@@ -1,18 +1,28 @@
 package com.alfred.wearbridge.data.watchlink
 
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.ApkSignatureVerifier
 import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
+import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 
 class WatchPluginRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val testCert = "97b3d506daaa28d9f74981aa15fc77d5682614cd2c0fc3c513daff43470e0f67"
     private val testAuthKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -63,10 +73,23 @@ class WatchPluginRepositoryTest {
 
     private data class SentMessage(val nodeId: String, val path: String, val payload: String)
 
+    private data class StreamRequest(
+        val nodeId: String,
+        val path: String,
+        val totalBytes: Long,
+        val onProgress: (Float?) -> Unit,
+        val onSuccess: (String) -> Unit,
+        val onFailure: (Throwable) -> Unit,
+        val sha256Hex: String,
+    )
+
     private class FakeTransport : WatchLinkTransport {
         val sent = mutableListOf<SentMessage>()
+        val streams = mutableListOf<StreamRequest>()
         var failNextSend: Throwable? = null
         var resolvedNodeId: String? = "watch-node-1"
+        var autoCompleteStream: Boolean = true
+        var failNextStream: Throwable? = null
 
         override fun sendMessage(
             nodeId: String,
@@ -87,6 +110,42 @@ class WatchPluginRepositoryTest {
 
         override fun resolveWatchNode(onResult: (String?) -> Unit) {
             onResult(resolvedNodeId)
+        }
+
+        override fun streamFileToChannel(
+            nodeId: String,
+            path: String,
+            openInputStream: () -> InputStream,
+            totalBytes: Long,
+            onProgress: (Float?) -> Unit,
+            onSuccess: (sha256Hex: String) -> Unit,
+            onFailure: (Throwable) -> Unit,
+        ) {
+            val failure = failNextStream
+            if (failure != null) {
+                failNextStream = null
+                onFailure(failure)
+                return
+            }
+            val bytes = openInputStream().use { it.readBytes() }
+            val sha = MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            val req = StreamRequest(
+                nodeId = nodeId,
+                path = path,
+                totalBytes = totalBytes,
+                onProgress = onProgress,
+                onSuccess = onSuccess,
+                onFailure = onFailure,
+                sha256Hex = sha,
+            )
+            streams.add(req)
+            if (autoCompleteStream) {
+                onProgress(0.5f)
+                onProgress(1f)
+                onSuccess(sha)
+            }
         }
     }
 
@@ -495,5 +554,177 @@ class WatchPluginRepositoryTest {
         assertNotNull(repo.state.value.lastResult)
         repo.clearLastResult()
         assertNull(repo.state.value.lastResult)
+    }
+
+    @Test
+    fun silentInstallApkFileStreamsComputesShaAndNotifiesFullLifecycle() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val apkFile = File(tempFolder.root, "demo.apk").apply {
+            writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4))
+        }
+
+        // Disconnected watch plugin rejects cleanly with helpful guidance
+        assertFalse(repo.isApkChannelReady)
+        val disconnectedErr = repo.silentInstallApkFile(apkFile = apkFile, fileName = "demo.apk")
+        assertNotNull(disconnectedErr)
+        val selfDisconnectedErr = repo.silentInstallApkFile(
+            apkFile = apkFile,
+            fileName = "WearDirtyFrag.apk",
+            targetPackageName = PackageNames.MODULE,
+        )
+        assertNotNull(selfDisconnectedErr)
+        assertTrue(selfDisconnectedErr!!.contains("仅蓝牙通道"))
+
+        val sessionKey = completeHandshake(repo, clock)
+        assertTrue(repo.isApkChannelReady)
+        val uploadTicks = mutableListOf<Float?>()
+        val installLines = mutableListOf<String>()
+        var startedCmdId: String? = null
+        val finished = mutableListOf<Triple<Boolean, String, String>>()
+
+        val err = repo.silentInstallApkFile(
+            apkFile = apkFile,
+            fileName = "demo.apk",
+            targetPackageName = "com.example.demo",
+            callbacks = object : WatchPluginApkPushCallbacks {
+                override fun onUploadProgress(progress: Float?, fileName: String) {
+                    uploadTicks.add(progress)
+                }
+
+                override fun onInstallStarted(commandId: String, fileName: String) {
+                    startedCmdId = commandId
+                }
+
+                override fun onInstallProgress(line: String) {
+                    installLines.add(line)
+                }
+
+                override fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {
+                    finished.add(Triple(ok, title, summary))
+                }
+            },
+        )
+        assertNull(err)
+        assertEquals(1, transport.streams.size)
+        assertTrue(transport.streams.first().path.startsWith(WatchLinkProtocol.PATH_APK_CHANNEL_PREFIX))
+        assertEquals(listOf(0f, 0.5f, 1f), uploadTicks)
+        assertEquals("cmd-1", startedCmdId)
+
+        val cmdSent = transport.sent.last { it.path == WatchLinkProtocol.PATH_COMMAND }
+        assertTrue(cmdSent.payload.contains("\"cmd\":\"SILENT_INSTALL_APK\""))
+        assertTrue(cmdSent.payload.contains(transport.streams.first().sha256Hex))
+        assertTrue(cmdSent.payload.contains("demo.apk"))
+
+        // Watch streams progress and final success result
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_PROGRESS,
+            buildProgress(sessionKey, "cmd-1", WatchPluginCommand.SILENT_INSTALL_APK, 1, "正在执行静默安装…", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertEquals(listOf("正在执行静默安装…"), installLines)
+        assertTrue(finished.isEmpty())
+
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.SILENT_INSTALL_APK, true, "静默安装完成", "已安装", "ok", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertEquals(1, finished.size)
+        assertEquals(Triple(true, "静默安装完成", "已安装"), finished.first())
+    }
+
+    @Test
+    fun silentInstallApkFileKeepsSessionAliveDuringLongUploadAndHandlesFailure() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport().apply { autoCompleteStream = false }
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val apkFile = File(tempFolder.root, "large.apk").apply {
+            writeBytes(ByteArray(256) { it.toByte() })
+        }
+        completeHandshake(repo, clock)
+
+        var finishResult: Pair<Boolean, String>? = null
+        val err = repo.silentInstallApkFile(
+            apkFile = apkFile,
+            fileName = "large.apk",
+            callbacks = object : WatchPluginApkPushCallbacks {
+                override fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {
+                    finishResult = ok to detail
+                }
+            },
+        )
+        assertNull(err)
+        assertTrue(repo.state.value.silentApkUploading)
+
+        val stream = transport.streams.single()
+        // Advance past standard idle OFFLINE_TIMEOUT_MS (10s) while progress chunks keep arriving.
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 5_000L)
+        assertTrue(repo.state.value.connected)
+        assertTrue(repo.state.value.silentApkUploading)
+        stream.onProgress(0.4f)
+        dispatcher.advanceAndRunDue(WatchLinkProtocol.OFFLINE_TIMEOUT_MS + 5_000L)
+        assertTrue(repo.state.value.connected)
+
+        // Stream failure finishes callback cleanly once
+        stream.onFailure(IllegalStateException("channel closed"))
+        assertFalse(repo.state.value.silentApkUploading)
+        val finished = requireNotNull(finishResult)
+        assertFalse(finished.first)
+        assertTrue(finished.second.contains("channel closed"))
+    }
+
+    @Test
+    fun silentInstallApkFileTreatsByeDuringDeliveredSelfUpdateAsTriggeredAndNormalApkAsFailed() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+        val apkFile = File(tempFolder.root, "plugin.apk").apply {
+            writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 9, 8, 7))
+        }
+
+        // Case 1: Normal third-party APK + /bye -> failed
+        completeHandshake(repo, clock, wn = "watch_nonce_0001", pn = "phone_nonce_0001")
+        val normalFinishes = mutableListOf<Boolean>()
+        assertNull(
+            repo.silentInstallApkFile(
+                apkFile = apkFile,
+                fileName = "thirdparty.apk",
+                targetPackageName = "com.example.other",
+                callbacks = object : WatchPluginApkPushCallbacks {
+                    override fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {
+                        normalFinishes.add(ok)
+                    }
+                },
+            ),
+        )
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_BYE, buildBye(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now))
+        assertEquals(listOf(false), normalFinishes)
+
+        // Case 2: Self-update (PackageNames.MODULE) + /bye after command delivery -> triggered success
+        completeHandshake(repo, clock, wn = "watch_nonce_0002", pn = "phone_nonce_0002")
+        val selfFinishes = mutableListOf<Pair<Boolean, String>>()
+        assertNull(
+            repo.silentInstallApkFile(
+                apkFile = apkFile,
+                fileName = "WearDirtyFrag.apk",
+                targetPackageName = PackageNames.MODULE,
+                callbacks = object : WatchPluginApkPushCallbacks {
+                    override fun onFinished(ok: Boolean, title: String, summary: String, detail: String) {
+                        selfFinishes.add(ok to detail)
+                    }
+                },
+            ),
+        )
+        repo.onMessage("watch-1", WatchLinkProtocol.PATH_BYE, buildBye(wn = "watch_nonce_0002", pn = "phone_nonce_0002", ts = clock.now))
+        assertEquals(1, selfFinishes.size)
+        assertTrue(selfFinishes.first().first)
+        assertTrue(selfFinishes.first().second.contains("覆盖安装"))
     }
 }
