@@ -87,7 +87,7 @@ android {
             .orNull
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        versionCode = overrideVersionCode ?: 16
+        versionCode = overrideVersionCode ?: 17
         versionName = overrideVersionName ?: "0.11.0"
         ndk {
             abiFilters += "arm64-v8a"
