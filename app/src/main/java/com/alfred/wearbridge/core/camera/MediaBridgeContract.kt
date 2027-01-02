@@ -1,5 +1,7 @@
 package com.alfred.wearbridge.core.camera
 
+import com.alfred.wearbridge.core.contract.PackageNames
+
 /**
  * Shared IPC contract, config keys, and protocol constants between the hooked Galaxy Wearable
  * plugin processes and the WearBridge companion app for:
@@ -22,6 +24,14 @@ object MediaBridgeContract {
     const val ACTION_CAMERA_THUMBNAIL = "com.alfred.wearbridge.action.CAMERA_THUMBNAIL"
     const val ACTION_CAMERA_STATE_PUSH = "com.alfred.wearbridge.action.CAMERA_STATE_PUSH"
     const val ACTION_RECORDER_FILE_RECEIVED = "com.alfred.wearbridge.action.RECORDER_FILE_RECEIVED"
+
+    // ---- Synchronous ContentProvider IPC (bypasses OEM cached-broadcast deferral / HyperOS Greezer) ----
+    const val COMMAND_PROVIDER_AUTHORITY = "${PackageNames.MODULE}.bridge.command"
+    const val COMMAND_PROVIDER_URI = "content://$COMMAND_PROVIDER_AUTHORITY"
+    const val METHOD_CAMERA_COMMAND = "camera_command"
+    const val EXTRA_HANDLED = "handled"
+    const val EXTRA_REPLY_COMMANDS = "reply_commands"
+    const val EXTRA_REPLY_VALUES = "reply_values"
 
     // ---- IPC Extras ----
     const val EXTRA_COMMAND = "command"

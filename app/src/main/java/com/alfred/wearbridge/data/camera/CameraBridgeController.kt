@@ -28,8 +28,17 @@ import com.alfred.wearbridge.data.shell.ShellResult
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+
+/** Result returned to synchronous IPC callers (`BridgeCommandProvider`). */
+data class CameraCommandCallResult(
+    val handled: Boolean,
+    val replies: List<Pair<String, String>> = emptyList(),
+)
 
 /** Snapshot of phone-side Tier A Camera Controller state. */
 data class CameraControllerState(
@@ -78,6 +87,7 @@ class CameraBridgeController internal constructor(
         DEFAULT_DISPLAY_WIDTH to DEFAULT_DISPLAY_HEIGHT
     },
     private val cameraAdapterProvider: () -> CameraLaunchAdapter = { DefaultSystemCameraAdapter() },
+    private val onStatusEvent: ((String) -> Unit)? = null,
 ) {
     /** Production constructor used by `AppContainer` and `BridgeReceiver`. */
     constructor(
@@ -135,11 +145,16 @@ class CameraBridgeController internal constructor(
                 context = context.applicationContext,
             )
         },
+        onStatusEvent = onPreviewStatus,
     )
 
     private val stateLock = Any()
     @Volatile
     private var state: CameraControllerState = CameraControllerState()
+    @Volatile
+    private var lastSessionStartMs: Long = Long.MIN_VALUE
+    @Volatile
+    private var sessionActive: Boolean = false
 
     private val activeTimerGeneration = AtomicInteger(0)
     private val timerCancelled = AtomicBoolean(false)
@@ -157,16 +172,11 @@ class CameraBridgeController internal constructor(
         watchBtMac: String? = null,
     ) {
         val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
-        if (normalizedCmd.isEmpty()) return
-
-        // Cancel any in-flight countdown immediately on the caller thread so `request-cancel-timer`
-        // interrupts a sleeping capture worker promptly.
-        if (normalizedCmd == MediaBridgeContract.CMD_REQUEST_CANCEL_TIMER ||
-            normalizedCmd == MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE
-        ) {
-            timerCancelled.set(true)
-            activeTimerGeneration.incrementAndGet()
+        if (normalizedCmd.isEmpty()) {
+            return
         }
+
+        cancelTimerIfRequested(normalizedCmd)
 
         val safePlugin = resolveTargetPluginPackage(pluginPackage)
         executor.execute {
@@ -178,63 +188,227 @@ class CameraBridgeController internal constructor(
         }
     }
 
+    /**
+     * Dispatches an incoming watch camera command and awaits completion for fast interactive
+     * commands (bounded by [maxWaitMs]) so `BroadcastReceiver.goAsync()` stays active until
+     * camera launch and preview startup finish.
+     */
+    fun handleCameraCommandAndAwait(
+        command: String,
+        value: String,
+        pluginPackage: String,
+        watchBtMac: String? = null,
+        maxWaitMs: Long = RECEIVER_SYNC_WAIT_MS,
+    ) {
+        val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
+        if (normalizedCmd.isEmpty()) {
+            return
+        }
+        if (isLongRunningCommand(normalizedCmd)) {
+            handleCameraCommand(normalizedCmd, value, pluginPackage, watchBtMac)
+            return
+        }
+
+        cancelTimerIfRequested(normalizedCmd)
+
+        val safePlugin = resolveTargetPluginPackage(pluginPackage)
+        val task = FutureTask {
+            try {
+                executeCommandSync(normalizedCmd, value, safePlugin, watchBtMac)
+            } catch (t: Throwable) {
+                logger("command '$normalizedCmd' failed: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }
+        executor.execute(task)
+        try {
+            task.get(maxWaitMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            logger("command '$normalizedCmd' exceeded receiver await window (${maxWaitMs}ms); continuing in background")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (t: Throwable) {
+            logger("command '$normalizedCmd' await failed: ${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Dispatches a command arriving over synchronous `BridgeCommandProvider` Binder IPC.
+     *
+     * Fast interactive commands (launch, resume, mode switch, zoom, timer, lens, flash, state
+     * query) execute on [executor] and return emitted state pushes directly in
+     * [CameraCommandCallResult.replies] so `WatchCameraControllerHook` can deliver them to the
+     * watch immediately without hopping back through `BroadcastQueue`. If execution exceeds
+     * [maxWaitMs], any already-collected and subsequent replies seamlessly fall back to
+     * [broadcastStatePush].
+     */
+    fun handleCameraCommandForProvider(
+        command: String,
+        value: String,
+        pluginPackage: String,
+        watchBtMac: String? = null,
+        maxWaitMs: Long = PROVIDER_SYNC_WAIT_MS,
+    ): CameraCommandCallResult {
+        val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
+        if (normalizedCmd.isEmpty()) {
+            return CameraCommandCallResult(handled = false)
+        }
+        if (isLongRunningCommand(normalizedCmd)) {
+            handleCameraCommand(normalizedCmd, value, pluginPackage, watchBtMac)
+            return CameraCommandCallResult(handled = true, replies = emptyList())
+        }
+
+        cancelTimerIfRequested(normalizedCmd)
+
+        val safePlugin = resolveTargetPluginPackage(pluginPackage)
+        val replyLock = Any()
+        val collectedReplies = mutableListOf<Pair<String, String>>()
+        var callerTimedOut = false
+
+        val statePushSink: (String, String, String) -> Unit = { pkg, cmd, replyVal ->
+            var fallbackBroadcast = false
+            synchronized(replyLock) {
+                if (callerTimedOut) {
+                    fallbackBroadcast = true
+                } else {
+                    collectedReplies.add(cmd to replyVal)
+                }
+            }
+            if (fallbackBroadcast) {
+                broadcastStatePush(pkg, cmd, replyVal)
+            }
+        }
+
+        val task = FutureTask {
+            try {
+                executeCommandSync(
+                    command = normalizedCmd,
+                    value = value,
+                    pluginPackage = safePlugin,
+                    watchBtMac = watchBtMac,
+                    statePushSink = statePushSink,
+                    deferPresentationSettle = true,
+                )
+            } catch (t: Throwable) {
+                logger("provider command '$normalizedCmd' failed: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }
+        executor.execute(task)
+
+        return try {
+            task.get(maxWaitMs, TimeUnit.MILLISECONDS)
+            val replies = synchronized(replyLock) {
+                collectedReplies.toList()
+            }
+            CameraCommandCallResult(handled = true, replies = replies)
+        } catch (_: TimeoutException) {
+            logger("provider command '$normalizedCmd' exceeded ${maxWaitMs}ms; falling back to broadcast for replies")
+            val toFlush = synchronized(replyLock) {
+                callerTimedOut = true
+                val copy = collectedReplies.toList()
+                collectedReplies.clear()
+                copy
+            }
+            for ((replyCmd, replyVal) in toFlush) {
+                broadcastStatePush(safePlugin, replyCmd, replyVal)
+            }
+            CameraCommandCallResult(handled = true, replies = emptyList())
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            val toFlush = synchronized(replyLock) {
+                callerTimedOut = true
+                val copy = collectedReplies.toList()
+                collectedReplies.clear()
+                copy
+            }
+            for ((replyCmd, replyVal) in toFlush) {
+                broadcastStatePush(safePlugin, replyCmd, replyVal)
+            }
+            CameraCommandCallResult(handled = true, replies = emptyList())
+        } catch (t: Throwable) {
+            logger("provider command '$normalizedCmd' wait failed: ${t.message ?: t.javaClass.simpleName}")
+            CameraCommandCallResult(handled = true, replies = emptyList())
+        }
+    }
+
+    private fun cancelTimerIfRequested(normalizedCmd: String) {
+        // Cancel any in-flight countdown immediately on the caller thread so `request-cancel-timer`
+        // interrupts a sleeping capture worker promptly.
+        if (normalizedCmd == MediaBridgeContract.CMD_REQUEST_CANCEL_TIMER ||
+            normalizedCmd == MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE
+        ) {
+            timerCancelled.set(true)
+            activeTimerGeneration.incrementAndGet()
+        }
+    }
+
     /** Synchronous command execution exposed internally for deterministic pure-JVM unit tests. */
     internal fun executeCommandSync(
         command: String,
         value: String,
         pluginPackage: String,
         watchBtMac: String? = null,
+        statePushSink: (String, String, String) -> Unit = broadcastStatePush,
+        deferPresentationSettle: Boolean = false,
     ) {
         val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(command.trim())
         val targetPlugin = resolveTargetPluginPackage(pluginPackage)
         when (normalizedCmd) {
             MediaBridgeContract.CMD_REQUEST_CAMERA_START -> {
-                val snap = state
-                val adapter = cameraAdapterProvider()
-                ensureScreenAwakeForCamera()
-                launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
-                previewStreamer.startOrReconnect(watchBtMac, adapter.portraitCropCenterY)
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
-                // Cancel the watch's 30s mirroring timeout and hide the connecting spinner
-                // before pushing CurrentStates (ServiceConnection delays ON_PRESENTATION_INITIALIZED by 200ms).
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED, "")
-                safeSleep(PRESENTATION_SETTLE_MS)
-                pushCurrentStates(targetPlugin)
-                broadcastStatePush(
-                    targetPlugin,
-                    MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
-                    CameraProtocolCodec.buildSpecialStatesZoomJson(),
+                startOrRecoverSession(
+                    targetPlugin = targetPlugin,
+                    watchBtMac = watchBtMac,
+                    statePushSink = statePushSink,
+                    deferPresentationSettle = deferPresentationSettle,
                 )
             }
 
             MediaBridgeContract.CMD_NOTIFY_APP_RESUMED -> {
-                ensureScreenAwakeForCamera()
-                previewStreamer.startOrReconnect(
-                    watchBtMac,
-                    cameraAdapterProvider().portraitCropCenterY,
-                )
+                val startedAt = lastSessionStartMs
+                val elapsedSinceStart = if (startedAt == Long.MIN_VALUE) {
+                    Long.MAX_VALUE
+                } else {
+                    nowMs() - startedAt
+                }
+                val recentlyStarted = sessionActive && elapsedSinceStart in 0L until RESUME_DEBOUNCE_MS
+                if (recentlyStarted) {
+                    ensureScreenAwakeForCamera()
+                    previewStreamer.startOrReconnect(
+                        watchBtMac,
+                        cameraAdapterProvider().portraitCropCenterY,
+                    )
+                } else {
+                    logger("resumed without recent active launch; recovering phone camera and watch state handshake")
+                    startOrRecoverSession(
+                        targetPlugin = targetPlugin,
+                        watchBtMac = watchBtMac,
+                        statePushSink = statePushSink,
+                        deferPresentationSettle = deferPresentationSettle,
+                    )
+                }
             }
 
             MediaBridgeContract.CMD_NOTIFY_APP_PAUSED -> {
-                // Watch pauses/resumes H.264 frames directly over the BT control socket (PAUS/RESU).
+                // Watch pauses/resumes H.264 frames directly over the BT control socket (PAUS/RESU),
+                // but leaving the watch app means a later resume should recover the phone camera & handshake.
+                sessionActive = false
             }
 
             MediaBridgeContract.CMD_REQUEST_SWITCH_TO_PHOTO -> {
                 val snap = updateState { it.copy(modeName = "Photo", isRecording = false) }
                 launchCameraWithFallback(mode = "Photo", frontLens = snap.lensState == "front")
-                pushCameraModeState(targetPlugin, "Photo")
-                pushCurrentStates(targetPlugin)
+                pushCameraModeState(targetPlugin, "Photo", statePushSink)
+                pushCurrentStates(targetPlugin, statePushSink)
             }
 
             MediaBridgeContract.CMD_REQUEST_SWITCH_TO_VIDEO -> {
                 val snap = updateState { it.copy(modeName = "Video") }
                 launchCameraWithFallback(mode = "Video", frontLens = snap.lensState == "front")
-                pushCameraModeState(targetPlugin, "Video")
-                pushCurrentStates(targetPlugin)
+                pushCameraModeState(targetPlugin, "Video", statePushSink)
+                pushCurrentStates(targetPlugin, statePushSink)
             }
 
             MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE -> {
-                handleTakePicture(targetPlugin)
+                handleTakePicture(targetPlugin, statePushSink)
             }
 
             MediaBridgeContract.CMD_REQUEST_START_RECORDING -> {
@@ -245,29 +419,29 @@ class CameraBridgeController internal constructor(
                     safeSleep(MODE_SWITCH_SETTLE_MS)
                 }
                 triggerShutterKeyEvent()
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_START_RECORDING, "")
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_START_RECORDING, "")
             }
 
             MediaBridgeContract.CMD_REQUEST_STOP_RECORDING -> {
                 val baselineMs = nowMs()
                 triggerShutterKeyEvent()
                 updateState { it.copy(isRecording = false) }
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_STOP_RECORDING, "")
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_STOP_RECORDING, "")
                 pollAndBroadcastThumbnail(targetPlugin, baselineMs)
             }
 
             MediaBridgeContract.CMD_REQUEST_PAUSE_RECORDING -> {
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_PAUSE_RECORDING, "")
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_PAUSE_RECORDING, "")
             }
 
             MediaBridgeContract.CMD_REQUEST_RESUME_RECORDING -> {
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_RESUME_RECORDING, "")
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_RESUME_RECORDING, "")
             }
 
             MediaBridgeContract.CMD_SET_TIMER_STATE -> {
                 val seconds = CameraProtocolCodec.parseTimerSeconds(value)
                 updateState { it.copy(timerSeconds = seconds) }
-                broadcastStatePush(
+                statePushSink(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_TIMER_STATE,
                     CameraProtocolCodec.timerSecondsToProtocolValue(seconds),
@@ -277,7 +451,7 @@ class CameraBridgeController internal constructor(
             MediaBridgeContract.CMD_REQUEST_CANCEL_TIMER -> {
                 timerCancelled.set(true)
                 activeTimerGeneration.incrementAndGet()
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
             }
 
             MediaBridgeContract.CMD_SET_ZOOM_LEVEL -> {
@@ -289,7 +463,7 @@ class CameraBridgeController internal constructor(
                 } else if (nextZoom < prevZoom) {
                     shell.exec(CMD_KEYEVENT_ZOOM_OUT, timeoutSec = 5L)
                 }
-                broadcastStatePush(
+                statePushSink(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
                     CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
@@ -301,7 +475,7 @@ class CameraBridgeController internal constructor(
                     it.copy(zoomLevel = CameraProtocolCodec.stepZoom(it.zoomLevel, increase = true))
                 }.zoomLevel
                 shell.exec(CMD_KEYEVENT_ZOOM_IN, timeoutSec = 5L)
-                broadcastStatePush(
+                statePushSink(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
                     CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
@@ -313,7 +487,7 @@ class CameraBridgeController internal constructor(
                     it.copy(zoomLevel = CameraProtocolCodec.stepZoom(it.zoomLevel, increase = false))
                 }.zoomLevel
                 shell.exec(CMD_KEYEVENT_ZOOM_OUT, timeoutSec = 5L)
-                broadcastStatePush(
+                statePushSink(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_ZOOM_LEVEL,
                     CameraProtocolCodec.zoomMultiplierToProtocolValue(nextZoom).toString(),
@@ -328,7 +502,7 @@ class CameraBridgeController internal constructor(
                     mode = nextState.modeName,
                     frontLens = nextState.lensState == "front",
                 )
-                broadcastStatePush(
+                statePushSink(
                     targetPlugin,
                     MediaBridgeContract.EVT_ON_SET_LENS_STATE,
                     nextState.lensState,
@@ -339,11 +513,11 @@ class CameraBridgeController internal constructor(
                 val nextFlash = updateState {
                     it.copy(flashState = CameraProtocolCodec.normalizeFlashState(value, it.flashState))
                 }.flashState
-                broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_SET_FLASH_STATE, nextFlash)
+                statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_SET_FLASH_STATE, nextFlash)
             }
 
             MediaBridgeContract.CMD_REQUEST_CURRENT_STATES -> {
-                pushCurrentStates(targetPlugin)
+                pushCurrentStates(targetPlugin, statePushSink)
             }
 
             MediaBridgeContract.CMD_SET_TOUCH_FOCUS -> {
@@ -367,6 +541,8 @@ class CameraBridgeController internal constructor(
             MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE -> {
                 timerCancelled.set(true)
                 activeTimerGeneration.incrementAndGet()
+                sessionActive = false
+                lastSessionStartMs = Long.MIN_VALUE
                 updateState { it.copy(isRecording = false) }
                 previewStreamer.stop()
             }
@@ -377,17 +553,48 @@ class CameraBridgeController internal constructor(
         }
     }
 
-    private fun handleTakePicture(pluginPackage: String) {
+    private fun startOrRecoverSession(
+        targetPlugin: String,
+        watchBtMac: String?,
+        statePushSink: (String, String, String) -> Unit,
+        deferPresentationSettle: Boolean,
+    ) {
+        val snap = state
+        val adapter = cameraAdapterProvider()
+        ensureScreenAwakeForCamera()
+        launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
+        previewStreamer.startOrReconnect(watchBtMac, adapter.portraitCropCenterY)
+        lastSessionStartMs = nowMs()
+        sessionActive = true
+        statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
+        // Cancel the watch's 30s mirroring timeout and hide the connecting spinner
+        // before pushing CurrentStates (ServiceConnection delays ON_PRESENTATION_INITIALIZED by 200ms).
+        statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED, "")
+        if (!deferPresentationSettle) {
+            safeSleep(PRESENTATION_SETTLE_MS)
+        }
+        pushCurrentStates(targetPlugin, statePushSink)
+        statePushSink(
+            targetPlugin,
+            MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
+            CameraProtocolCodec.buildSpecialStatesZoomJson(),
+        )
+    }
+
+    private fun handleTakePicture(
+        pluginPackage: String,
+        statePushSink: (String, String, String) -> Unit = broadcastStatePush,
+    ) {
         val timerSec = state.timerSeconds
         if (timerSec > 0) {
             val generation = activeTimerGeneration.incrementAndGet()
             timerCancelled.set(false)
-            broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_TIMER_START, "")
+            statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_TIMER_START, "")
             val totalMs = timerSec * 1000L
             var elapsed = 0L
             while (elapsed < totalMs) {
                 if (timerCancelled.get() || activeTimerGeneration.get() != generation) {
-                    broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
+                    statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
                     return
                 }
                 val chunk = minOf(TIMER_POLL_SLICE_MS, totalMs - elapsed)
@@ -395,16 +602,16 @@ class CameraBridgeController internal constructor(
                 elapsed += chunk
             }
             if (timerCancelled.get() || activeTimerGeneration.get() != generation) {
-                broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
+                statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_CANCEL_TIMER, "")
                 return
             }
         }
 
         val captureBaselineMs = nowMs()
-        broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_START_CAPTURE, "")
+        statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_START_CAPTURE, "")
         triggerShutterKeyEvent()
-        broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_STOP_CAPTURE, "")
-        broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_PICTURE_TAKEN, "")
+        statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_STOP_CAPTURE, "")
+        statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_PICTURE_TAKEN, "")
         pollAndBroadcastThumbnail(pluginPackage, captureBaselineMs)
     }
 
@@ -426,7 +633,9 @@ class CameraBridgeController internal constructor(
                 return
             }
             if (!launchCameraIntent(mode, frontLens)) {
+                val msg = "拉起手机相机失败（Root 与 Intent 均失败，mode=$mode）"
                 logger("camera launch failed via both root and intent (mode=$mode, frontLens=$frontLens)")
+                onStatusEvent?.invoke(msg)
             }
             return
         }
@@ -434,7 +643,9 @@ class CameraBridgeController internal constructor(
             return
         }
         if (!launchCameraViaRoot(mode, frontLens)) {
+            val msg = "拉起手机相机失败（Intent 与 Root 均失败，mode=$mode）"
             logger("camera launch failed via both intent and root (mode=$mode, frontLens=$frontLens)")
+            onStatusEvent?.invoke(msg)
         }
     }
 
@@ -473,16 +684,23 @@ class CameraBridgeController internal constructor(
         }
     }
 
-    private fun pushCameraModeState(pluginPackage: String, modeName: String) {
+    private fun pushCameraModeState(
+        pluginPackage: String,
+        modeName: String,
+        statePushSink: (String, String, String) -> Unit = broadcastStatePush,
+    ) {
         val payload = CameraProtocolCodec.buildCameraStateJson(
             modeName = modeName,
             isSupported = true,
             timestampMs = nowMs(),
         )
-        broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_SET_CAMERA_STATE, payload)
+        statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_SET_CAMERA_STATE, payload)
     }
 
-    private fun pushCurrentStates(pluginPackage: String) {
+    private fun pushCurrentStates(
+        pluginPackage: String,
+        statePushSink: (String, String, String) -> Unit = broadcastStatePush,
+    ) {
         val snap = state
         val payload = CameraProtocolCodec.buildCurrentStatesJson(
             modeName = snap.modeName,
@@ -492,7 +710,7 @@ class CameraBridgeController internal constructor(
             zoomLevel = snap.zoomLevel,
             isRecording = snap.isRecording,
         )
-        broadcastStatePush(pluginPackage, MediaBridgeContract.EVT_ON_SET_CURRENT_STATES, payload)
+        statePushSink(pluginPackage, MediaBridgeContract.EVT_ON_SET_CURRENT_STATES, payload)
     }
 
     private fun updateState(transform: (CameraControllerState) -> CameraControllerState): CameraControllerState {
@@ -525,10 +743,18 @@ class CameraBridgeController internal constructor(
         private const val DEFAULT_DISPLAY_HEIGHT = 2400
         private const val SCREEN_WAKE_SETTLE_MS = 150L
         private const val PRESENTATION_SETTLE_MS = 250L
+        private const val RESUME_DEBOUNCE_MS = 2_500L
+        private const val PROVIDER_SYNC_WAIT_MS = 6_000L
+        private const val RECEIVER_SYNC_WAIT_MS = 5_000L
         private const val MODE_SWITCH_SETTLE_MS = 600L
         private const val TIMER_POLL_SLICE_MS = 200L
         private const val THUMBNAIL_POLL_ATTEMPTS = 8
         private const val THUMBNAIL_POLL_INTERVAL_MS = 450L
+
+        internal fun isLongRunningCommand(normalizedCmd: String): Boolean {
+            return normalizedCmd == MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE ||
+                normalizedCmd == MediaBridgeContract.CMD_REQUEST_STOP_RECORDING
+        }
 
         private val defaultExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "WearBridge-CameraBridge").apply { isDaemon = true }
@@ -559,7 +785,9 @@ class CameraBridgeController internal constructor(
             }
             val output = result.text
             if (output.contains("Error:", ignoreCase = true) ||
-                output.contains("Exception", ignoreCase = true)
+                output.contains("Exception", ignoreCase = true) ||
+                output.contains("Permission Denial", ignoreCase = true) ||
+                output.contains("Unable to resolve", ignoreCase = true)
             ) {
                 return false
             }
@@ -724,13 +952,14 @@ class CameraBridgeController internal constructor(
         ) {
             try {
                 BridgeBroadcasts.send(
-                    context,
-                    Intent(MediaBridgeContract.ACTION_CAMERA_THUMBNAIL).apply {
+                    context = context,
+                    intent = Intent(MediaBridgeContract.ACTION_CAMERA_THUMBNAIL).apply {
                         setPackage(pluginPackage)
                         putExtra(MediaBridgeContract.EXTRA_THUMBNAIL_BYTES, thumbnail.jpegBytes)
                         putExtra(MediaBridgeContract.EXTRA_MIME_TYPE, thumbnail.mimeType)
                         putExtra(MediaBridgeContract.EXTRA_TIMESTAMP, thumbnail.timestampMs)
                     },
+                    foreground = true,
                 )
             } catch (t: Throwable) {
                 Log.w(PackageNames.LOG_TAG, "CameraBridgeController: thumbnail broadcast failed", t)
@@ -745,13 +974,14 @@ class CameraBridgeController internal constructor(
         ) {
             try {
                 BridgeBroadcasts.send(
-                    context,
-                    Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
+                    context = context,
+                    intent = Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
                         setPackage(pluginPackage)
                         putExtra(MediaBridgeContract.EXTRA_COMMAND, command)
                         putExtra(MediaBridgeContract.EXTRA_VALUE, value)
                         putExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE, pluginPackage)
                     },
+                    foreground = true,
                 )
             } catch (t: Throwable) {
                 Log.w(PackageNames.LOG_TAG, "CameraBridgeController: state push broadcast failed", t)

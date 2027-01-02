@@ -30,6 +30,7 @@ import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.data.apk.WatchApkRepository
 import com.alfred.wearbridge.data.camera.CameraBridgeController
+import com.alfred.wearbridge.data.camera.CameraCommandCallResult
 import com.alfred.wearbridge.data.compat.CompatReportValidator
 import com.alfred.wearbridge.data.compat.CompatRepository
 import com.alfred.wearbridge.data.compat.CompatScanOrchestrator
@@ -522,28 +523,66 @@ class BridgeEventProcessor(
         }
     }
 
-    /** Routes an incoming Watch Camera Controller command to [CameraBridgeController]. */
+    /** Routes an incoming Watch Camera Controller command from `BridgeReceiver` to [CameraBridgeController]. */
     fun onCameraCommand(intent: Intent) {
         val config = configRepository.currentSyncConfig()
-        if (!config.cameraControllerEnabled) return
+        if (!config.cameraControllerEnabled) {
+            return
+        }
         val command = intent.getStringExtra(MediaBridgeContract.EXTRA_COMMAND)?.trim().orEmpty()
-        if (command.isEmpty()) return
+        if (command.isEmpty()) {
+            return
+        }
         val value = intent.getStringExtra(MediaBridgeContract.EXTRA_VALUE).orEmpty()
         val pluginPackage = intent.getStringExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE).orEmpty()
         val watchBtMac = intent.getStringExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC)
 
-        cameraBridgeController?.handleCameraCommand(command, value, pluginPackage, watchBtMac)
         if (config.reportEvents) {
-            val detail = if (value.isBlank()) {
-                "手表相机指令：$command"
-            } else {
-                "手表相机指令：$command ($value)"
-            }
-            eventLogStore.add(
-                message = detail,
-                direction = SyncDirection.WATCH_TO_PHONE,
-            )
+            recordCameraCommandEvent(command, value)
         }
+        cameraBridgeController?.handleCameraCommandAndAwait(command, value, pluginPackage, watchBtMac)
+    }
+
+    /**
+     * Routes an incoming Watch Camera Controller command from `BridgeCommandProvider` synchronous
+     * Binder IPC and returns immediate watch state replies in the same call.
+     */
+    fun onCameraCommandFromProvider(
+        command: String,
+        value: String,
+        pluginPackage: String,
+        watchBtMac: String?,
+    ): CameraCommandCallResult {
+        val config = configRepository.currentSyncConfig()
+        if (!config.cameraControllerEnabled) {
+            return CameraCommandCallResult(handled = true, replies = emptyList())
+        }
+        val cleanCmd = command.trim()
+        if (cleanCmd.isEmpty()) {
+            return CameraCommandCallResult(handled = false)
+        }
+        if (config.reportEvents) {
+            recordCameraCommandEvent(cleanCmd, value)
+        }
+        val controller = cameraBridgeController ?: return CameraCommandCallResult(handled = false)
+        return controller.handleCameraCommandForProvider(
+            command = cleanCmd,
+            value = value,
+            pluginPackage = pluginPackage,
+            watchBtMac = watchBtMac,
+        )
+    }
+
+    private fun recordCameraCommandEvent(command: String, value: String) {
+        val detail = if (value.isBlank()) {
+            "手表相机指令：$command"
+        } else {
+            "手表相机指令：$command ($value)"
+        }
+        eventLogStore.add(
+            message = detail,
+            direction = SyncDirection.WATCH_TO_PHONE,
+        )
     }
 
     /** Routes a received Watch Voice Recorder file notification to [VoiceRecorderBridge]. */

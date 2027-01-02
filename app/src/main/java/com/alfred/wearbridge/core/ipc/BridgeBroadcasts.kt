@@ -17,10 +17,14 @@ import android.os.Bundle
  */
 object BridgeBroadcasts {
 
-    /** Creates an Android 14+ [BroadcastOptions] bundle opting in to share sender UID and package. */
+    /**
+     * Creates an Android 14+ [BroadcastOptions] bundle opting in to share sender UID and package,
+     * and disabling broadcast deferral so interactive IPC is delivered promptly.
+     */
     fun shareIdentityOptions(): Bundle {
         return BroadcastOptions.makeBasic()
             .setShareIdentityEnabled(true)
+            .setDeferralPolicy(BroadcastOptions.DEFERRAL_POLICY_NONE)
             .toBundle()
     }
 
@@ -29,7 +33,11 @@ object BridgeBroadcasts {
         context: Context,
         intent: Intent,
         receiverPermission: String? = null,
+        foreground: Boolean = false,
     ) {
+        if (foreground) {
+            intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        }
         context.sendBroadcast(intent, receiverPermission, shareIdentityOptions())
     }
 }

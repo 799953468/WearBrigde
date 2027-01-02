@@ -35,6 +35,8 @@ interface CameraLaunchAdapter {
 
 /** Xiaomi Camera (`com.android.camera`) adapter preserving full Xiaomi-specific launch fallback and crop calibration. */
 object XiaomiCameraAdapter : CameraLaunchAdapter {
+    private const val XIAOMI_CAMERA_CLASS = "com.android.camera.Camera"
+
     override val id: String = DeviceCapabilities.PROVIDER_XIAOMI_CAMERA
     override val targetPackage: String = PackageNames.CAMERA
     override val mediaStorePathPrefix: String = "DCIM/Camera%"
@@ -45,12 +47,21 @@ object XiaomiCameraAdapter : CameraLaunchAdapter {
         mode: String,
         frontLens: Boolean,
         secureLockscreen: Boolean,
-    ): List<Intent> = buildActions(mode, secureLockscreen).map { action ->
-        Intent(action).apply {
-            setPackage(PackageNames.CAMERA)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
-            putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
+    ): List<Intent> {
+        val isVideo = mode.equals("Video", ignoreCase = true)
+        return buildActions(mode, secureLockscreen).map { action ->
+            Intent(action).apply {
+                // HyperOS MiuiCamera declares BOTH `.Camera` and `.AssistantCamera` for
+                // STILL_IMAGE_CAMERA_SECURE, so pinning only the package opens ResolverActivity.
+                if (!isVideo && action == MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE) {
+                    setClassName(PackageNames.CAMERA, XIAOMI_CAMERA_CLASS)
+                } else {
+                    setPackage(PackageNames.CAMERA)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
+                putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
+            }
         }
     }
 
@@ -59,9 +70,22 @@ object XiaomiCameraAdapter : CameraLaunchAdapter {
         frontLens: Boolean,
         secureLockscreen: Boolean,
     ): List<String> {
-        val action = primaryRootAction(mode, secureLockscreen)
+        val isVideo = mode.equals("Video", ignoreCase = true)
         val facing = if (frontLens) 1 else 0
         val useFront = if (frontLens) "true" else "false"
+        if (!isVideo && secureLockscreen) {
+            return listOf(
+                "am start -a ${MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE} " +
+                    "-n ${MediaBridgeContract.XIAOMI_CAMERA_ACTIVITY} " +
+                    "--ei android.intent.extras.CAMERA_FACING $facing " +
+                    "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+                "am start -a ${MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA} -p ${PackageNames.CAMERA} " +
+                    "--ei android.intent.extras.CAMERA_FACING $facing " +
+                    "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+                "am start -n ${MediaBridgeContract.XIAOMI_CAMERA_ACTIVITY}",
+            )
+        }
+        val action = primaryRootAction(mode, secureLockscreen = false)
         return listOf(
             "am start -a $action -p ${PackageNames.CAMERA} " +
                 "--ei android.intent.extras.CAMERA_FACING $facing " +
@@ -224,23 +248,26 @@ class DefaultSystemCameraAdapter(
         frontLens: Boolean,
         secureLockscreen: Boolean,
     ): List<String> {
-        val action = primaryRootAction(mode, secureLockscreen)
+        val actions = buildActions(mode, secureLockscreen)
         val facing = if (frontLens) 1 else 0
         val useFront = if (frontLens) "true" else "false"
-        val implicitCmd = "am start -a $action " +
-            "--ei android.intent.extras.CAMERA_FACING $facing " +
-            "--ez android.intent.extra.USE_FRONT_CAMERA $useFront"
+        val commands = ArrayList<String>(actions.size * 2)
         val pkg = targetPackage
-        return if (pkg != null) {
-            listOf(
-                "am start -a $action -p $pkg " +
+        for (action in actions) {
+            if (pkg != null) {
+                commands.add(
+                    "am start -a $action -p $pkg " +
+                        "--ei android.intent.extras.CAMERA_FACING $facing " +
+                        "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+                )
+            }
+            commands.add(
+                "am start -a $action " +
                     "--ei android.intent.extras.CAMERA_FACING $facing " +
                     "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
-                implicitCmd,
             )
-        } else {
-            listOf(implicitCmd)
         }
+        return commands
     }
 
     private fun createCameraIntent(

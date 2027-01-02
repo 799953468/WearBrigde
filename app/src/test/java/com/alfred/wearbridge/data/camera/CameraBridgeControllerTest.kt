@@ -10,7 +10,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class CameraBridgeControllerTest {
 
@@ -363,6 +366,188 @@ class CameraBridgeControllerTest {
 
         assertTrue(shellCommands.isNotEmpty())
         assertEquals(listOf("Photo" to false), launched)
+    }
+
+    @Test
+    fun appResumedRecoversCameraAndHandshakeWhenNotImmediatelyFollowingLaunch() {
+        val shellCommands = mutableListOf<String>()
+        val pushedStates = mutableListOf<Pair<String, String>>()
+        val streamerCalls = mutableListOf<String>()
+        var clockMs = 100_000L
+
+        val fakeStreamer = object : CameraPreviewStreamer {
+            override fun startOrReconnect(watchBtMac: String?) {
+                streamerCalls.add("start:${watchBtMac.orEmpty()}")
+            }
+
+            override fun stop() {
+                streamerCalls.add("stop")
+            }
+        }
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ -> false },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, cmd, value -> pushedStates.add(cmd to value) },
+            sleepMs = {},
+            nowMs = { clockMs },
+            logger = {},
+            previewStreamer = fakeStreamer,
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+        )
+
+        // 1. Resume arrives without prior launch (watch PreviewActivity reopened from recents).
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+        )
+        assertEquals(1, shellCommands.size)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_CAMERA_STARTED })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES })
+        assertEquals(listOf("start:B0:64:E0:0D:8F:E3"), streamerCalls)
+
+        // 2. Immediate follow-up resume within debounce window does NOT re-launch camera or re-push states.
+        shellCommands.clear()
+        pushedStates.clear()
+        clockMs += 500L
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+        )
+        assertTrue(shellCommands.isEmpty())
+        assertTrue(pushedStates.isEmpty())
+        assertEquals(2, streamerCalls.size)
+
+        // 3. Pause + resume recovers phone camera & state handshake even within 500ms.
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_PAUSED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+        )
+        clockMs += 500L
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+        )
+        assertEquals(1, shellCommands.size)
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED })
+        assertTrue(pushedStates.any { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES })
+    }
+
+    @Test
+    fun providerDispatchReturnsImmediateStateRepliesWithoutUsingBroadcastQueue() {
+        val broadcastStates = mutableListOf<Pair<String, String>>()
+        val shellCommands = mutableListOf<String>()
+        val sleptDurations = mutableListOf<Long>()
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ -> false },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { _, cmd, value -> broadcastStates.add(cmd to value) },
+            sleepMs = { ms -> sleptDurations.add(ms) },
+            nowMs = { 200_000L },
+            logger = {},
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+        )
+
+        val result = controller.handleCameraCommandForProvider(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+        )
+
+        assertTrue(result.handled)
+        assertTrue("Provider call should return replies inline without broadcast", broadcastStates.isEmpty())
+        assertEquals(
+            listOf(
+                MediaBridgeContract.EVT_ON_CAMERA_STARTED,
+                MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED,
+                MediaBridgeContract.EVT_ON_SET_CURRENT_STATES,
+                MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
+            ),
+            result.replies.map { it.first },
+        )
+        assertTrue("Presentation settle sleep should be deferred to provider caller", sleptDurations.isEmpty())
+        assertEquals(1, shellCommands.size)
+    }
+
+    @Test
+    fun providerDispatchFallsBackToBroadcastWhenExecutionExceedsTimeout() {
+        val startedLatch = CountDownLatch(1)
+        val releaseLatch = CountDownLatch(1)
+        val broadcastDoneLatch = CountDownLatch(4)
+        val broadcastStates = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+        val bgExecutor = Executors.newSingleThreadExecutor()
+
+        try {
+            val controller = CameraBridgeController(
+                context = null,
+                shell = FakeShell {
+                    startedLatch.countDown()
+                    releaseLatch.await(2L, TimeUnit.SECONDS)
+                    ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }")
+                },
+                executor = bgExecutor,
+                launchCameraIntent = { _, _ -> false },
+                fetchLatestThumbnail = { null },
+                broadcastThumbnail = { _, _ -> },
+                broadcastStatePush = { _, cmd, value ->
+                    broadcastStates.add(cmd to value)
+                    broadcastDoneLatch.countDown()
+                },
+                sleepMs = {},
+                nowMs = { 210_000L },
+                logger = {},
+                isAppInForeground = { false },
+                cameraAdapterProvider = { XiaomiCameraAdapter },
+            )
+
+            val result = controller.handleCameraCommandForProvider(
+                command = MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+                value = "",
+                pluginPackage = PackageNames.PLUGIN,
+                maxWaitMs = 50L,
+            )
+
+            assertTrue(result.handled)
+            assertTrue(result.replies.isEmpty())
+            assertTrue(startedLatch.await(2L, TimeUnit.SECONDS))
+            releaseLatch.countDown()
+            assertTrue(
+                "Late replies after provider timeout must be delivered via broadcast fallback",
+                broadcastDoneLatch.await(2L, TimeUnit.SECONDS),
+            )
+            assertTrue(broadcastStates.any { it.first == MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED })
+            assertTrue(broadcastStates.any { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES })
+        } finally {
+            releaseLatch.countDown()
+            bgExecutor.shutdownNow()
+        }
     }
 
     private class FakeShell(

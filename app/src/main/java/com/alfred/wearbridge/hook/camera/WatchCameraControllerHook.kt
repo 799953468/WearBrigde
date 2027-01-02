@@ -9,9 +9,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
@@ -20,6 +23,7 @@ import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.hook.compat.ManagedHookModule
 import com.alfred.wearbridge.hook.compat.ResolvedHookContext
+import com.alfred.wearbridge.hook.runtime.AppCreateBus
 import com.alfred.wearbridge.hook.runtime.HookLog
 import com.alfred.wearbridge.hook.runtime.HookRuntime
 import com.alfred.wearbridge.hook.runtime.HookTarget
@@ -29,11 +33,13 @@ import com.alfred.wearbridge.hook.runtime.runOrNull
 import com.alfred.wearbridge.hook.runtime.safely
 import java.lang.reflect.Constructor
 import java.lang.reflect.Modifier
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -76,6 +82,8 @@ internal object WatchCameraControllerHook {
         "com.samsung.android.companionapps.CompanionAppsApplication"
 
     private const val MEMORY_CHECK_FALLBACK_DELAY_MS = 1_500L
+    private const val HANDSHAKE_DEBOUNCE_MS = 2_500L
+    private const val PRESENTATION_SETTLE_MS = 250L
 
     private data class PendingThumbnail(
         val bitmap: Bitmap,
@@ -87,6 +95,7 @@ internal object WatchCameraControllerHook {
     private val cachedContextRef = AtomicReference<Context?>(null)
     private val serviceConnectionRef = AtomicReference<Any?>(null)
     private val pendingThumbnailRef = AtomicReference<PendingThumbnail?>(null)
+    private val lastHandshakeElapsedMs = AtomicLong(Long.MIN_VALUE)
     @Volatile
     private var hostPackageName: String = PackageNames.PLUGIN
 
@@ -103,6 +112,18 @@ internal object WatchCameraControllerHook {
 
     private val worker
         get() = com.alfred.wearbridge.hook.runtime.HookExecutors.scheduler
+
+    // Dedicated lazy FIFO executor for synchronous ContentProvider.call() IPC to WearBridge so
+    // camera launch commands stay strictly ordered without stalling shared hook schedulers.
+    private val cameraIpcWorker: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "WearBridge-CamIpc").apply { isDaemon = true }
+        }
+    }
+
+    private val commandProviderUri: Uri by lazy {
+        Uri.parse(MediaBridgeContract.COMMAND_PROVIDER_URI)
+    }
 
     private val bridgeReceiverComponent = ComponentName(
         PackageNames.MODULE,
@@ -284,11 +305,22 @@ internal object WatchCameraControllerHook {
 
                 if (CameraProtocolCodec.isBridgedCommand(msgId)) {
                     val normalizedCmd = CameraProtocolCodec.normalizeIncomingCommand(msgId)
-                    if (sc != null && ctx != null &&
-                        (msgId == MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED ||
-                            msgId == MediaBridgeContract.CMD_REQUEST_CAMERA_START)
+                    if (msgId == MediaBridgeContract.CMD_NOTIFY_APP_PAUSED ||
+                        msgId == MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE ||
+                        msgId == MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED
                     ) {
-                        sendLaunchHandshakeToWatch(sc, ctx)
+                        lastHandshakeElapsedMs.set(Long.MIN_VALUE)
+                    } else if (sc != null && ctx != null) {
+                        val isExplicitLaunch =
+                            msgId == MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED ||
+                                msgId == MediaBridgeContract.CMD_REQUEST_CAMERA_START
+                        val isResumeNeedingHandshake =
+                            msgId == MediaBridgeContract.CMD_NOTIFY_APP_RESUMED &&
+                                isHandshakeStale()
+                        if (isExplicitLaunch || isResumeNeedingHandshake) {
+                            sendLaunchHandshakeToWatch(sc, ctx)
+                            lastHandshakeElapsedMs.set(SystemClock.elapsedRealtime())
+                        }
                     }
                     forwardCommandToWearBridge(ctx, cl, normalizedCmd, value)
                     return@hookExecutable if (
@@ -305,8 +337,15 @@ internal object WatchCameraControllerHook {
             },
         )
 
-        resolveContext(cl)?.let { ctx ->
-            ensureReceiverRegistered(context, ctx, cl)
+        val initialCtx = context.app ?: resolveContext(cl)
+        if (initialCtx != null) {
+            captureContext(initialCtx)
+            ensureReceiverRegistered(context, initialCtx, cl)
+        } else {
+            AppCreateBus.whenCreated { app ->
+                captureContext(app)
+                ensureReceiverRegistered(context, app, cl)
+            }
         }
         HookLog.i("watch camera controller managed hooks installed in ${target.processName}")
     }
@@ -449,15 +488,27 @@ internal object WatchCameraControllerHook {
 
     private fun handleIncomingStatePush(context: Context, cl: ClassLoader, intent: Intent) {
         val command = intent.getStringExtra(MediaBridgeContract.EXTRA_COMMAND)?.trim().orEmpty()
-        if (command.isEmpty()) return
+        if (command.isEmpty()) {
+            return
+        }
         val value = intent.getStringExtra(MediaBridgeContract.EXTRA_VALUE)
+        deliverStatePushToWatch(context, cl, command, value)
+    }
 
+    private fun deliverStatePushToWatch(
+        context: Context,
+        cl: ClassLoader,
+        command: String,
+        value: String?,
+    ) {
         if (command == MediaBridgeContract.EVT_ENABLE_WATCH_APP) {
             triggerWatchAppOobeSync(context, cl)
             return
         }
 
-        if (!isEnabled()) return
+        if (!isEnabled()) {
+            return
+        }
         val sc = resolveServiceConnection(context, cl) ?: return
         when (command) {
             MediaBridgeContract.EVT_ON_SET_SUPPORTED -> {
@@ -479,6 +530,15 @@ internal object WatchCameraControllerHook {
                 sendStringMessageToWatch(sc, command, payload)
             }
         }
+    }
+
+    private fun isHandshakeStale(): Boolean {
+        val last = lastHandshakeElapsedMs.get()
+        if (last == Long.MIN_VALUE) {
+            return true
+        }
+        val elapsed = SystemClock.elapsedRealtime() - last
+        return elapsed < 0L || elapsed >= HANDSHAKE_DEBOUNCE_MS
     }
 
     private fun triggerWatchAppOobeSync(context: Context, cl: ClassLoader) {
@@ -529,11 +589,102 @@ internal object WatchCameraControllerHook {
             HookLog.e("camera controller: context unavailable, cannot forward $command")
             return
         }
+        val appContext = context.applicationContext ?: context
+        val watchBtMac = resolveWatchBluetoothMac(cl)
         try {
-            val watchBtMac = resolveWatchBluetoothMac(cl)
+            cameraIpcWorker.execute {
+                val deliveredViaProvider = tryForwardCommandViaProvider(
+                    context = appContext,
+                    cl = cl,
+                    command = command,
+                    value = value,
+                    watchBtMac = watchBtMac,
+                )
+                if (!deliveredViaProvider) {
+                    forwardCommandViaBroadcastFallback(
+                        context = appContext,
+                        command = command,
+                        value = value,
+                        watchBtMac = watchBtMac,
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            HookLog.e("camera controller: cameraIpcWorker rejected command=$command", t)
+            forwardCommandViaBroadcastFallback(appContext, command, value, watchBtMac)
+        }
+    }
+
+    private fun tryForwardCommandViaProvider(
+        context: Context,
+        cl: ClassLoader,
+        command: String,
+        value: String,
+        watchBtMac: String?,
+    ): Boolean {
+        val extras = Bundle().apply {
+            putString(MediaBridgeContract.EXTRA_COMMAND, command)
+            putString(MediaBridgeContract.EXTRA_VALUE, value)
+            putString(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE, hostPackageName)
+            if (watchBtMac != null) {
+                putString(MediaBridgeContract.EXTRA_WATCH_BT_MAC, watchBtMac)
+            }
+        }
+        val response = try {
+            context.contentResolver.call(
+                commandProviderUri,
+                MediaBridgeContract.METHOD_CAMERA_COMMAND,
+                null,
+                extras,
+            )
+        } catch (t: Throwable) {
+            HookLog.i(
+                "camera controller: provider call failed for command=$command " +
+                    "(${t.javaClass.simpleName}: ${t.message}); falling back to broadcast",
+            )
+            return false
+        }
+
+        if (response == null || !response.getBoolean(MediaBridgeContract.EXTRA_HANDLED, false)) {
+            HookLog.i(
+                "camera controller: provider did not handle command=$command; falling back to broadcast",
+            )
+            return false
+        }
+
+        val replyCommands = response.getStringArrayList(MediaBridgeContract.EXTRA_REPLY_COMMANDS).orEmpty()
+        val replyValues = response.getStringArrayList(MediaBridgeContract.EXTRA_REPLY_VALUES).orEmpty()
+        HookLog.i(
+            "camera controller: delivered command=$command via provider (replies=${replyCommands.size})",
+        )
+        for (index in replyCommands.indices) {
+            val replyCmd = replyCommands[index]
+            val replyVal = replyValues.getOrNull(index)
+            deliverStatePushToWatch(context, cl, replyCmd, replyVal)
+            if (replyCmd == MediaBridgeContract.EVT_ON_PRESENTATION_INITIALIZED &&
+                index < replyCommands.lastIndex
+            ) {
+                try {
+                    Thread.sleep(PRESENTATION_SETTLE_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        return true
+    }
+
+    private fun forwardCommandViaBroadcastFallback(
+        context: Context,
+        command: String,
+        value: String,
+        watchBtMac: String?,
+    ) {
+        try {
             BridgeBroadcasts.send(
-                context,
-                Intent(MediaBridgeContract.ACTION_CAMERA_COMMAND).apply {
+                context = context,
+                intent = Intent(MediaBridgeContract.ACTION_CAMERA_COMMAND).apply {
                     component = bridgeReceiverComponent
                     addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                     putExtra(MediaBridgeContract.EXTRA_COMMAND, command)
@@ -543,8 +694,9 @@ internal object WatchCameraControllerHook {
                         putExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC, watchBtMac)
                     }
                 },
+                foreground = true,
             )
-            HookLog.i("camera controller: forwarded command=$command to WearBridge")
+            HookLog.i("camera controller: forwarded command=$command to WearBridge via broadcast fallback")
         } catch (t: Throwable) {
             HookLog.e("camera controller: failed to forward command=$command", t)
         }

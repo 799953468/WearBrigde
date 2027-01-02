@@ -268,6 +268,20 @@ class PlatformAdaptersTest {
         assertTrue(xiaomiCmds[0].contains("-p ${PackageNames.CAMERA}"))
         assertTrue(xiaomiCmds[1].contains("com.android.camera/.Camera"))
 
+        // HyperOS secure lockscreen MUST pin explicit component `-n com.android.camera/.Camera`
+        // to avoid ResolverActivity disambiguation between `.Camera` and `.AssistantCamera`.
+        val xiaomiLockCmds = xiaomiAdapter.buildRootLaunchCommands(
+            mode = "Photo",
+            frontLens = false,
+            secureLockscreen = true,
+        )
+        assertEquals(3, xiaomiLockCmds.size)
+        assertTrue(xiaomiLockCmds[0].contains("STILL_IMAGE_CAMERA_SECURE"))
+        assertTrue(xiaomiLockCmds[0].contains("-n com.android.camera/.Camera"))
+        assertFalse(xiaomiLockCmds[0].contains("-p com.android.camera"))
+        assertTrue(xiaomiLockCmds[1].contains("STILL_IMAGE_CAMERA"))
+        assertTrue(xiaomiLockCmds[2].contains("com.android.camera/.Camera"))
+
         val pixelCaps = DeviceCapabilities(
             profile = DeviceProfile(romFamily = RomFamily.PIXEL_AOSP, sdkInt = 35),
             items = mapOf(
@@ -292,8 +306,10 @@ class PlatformAdaptersTest {
         val implicitOnly = DefaultSystemCameraAdapter(resolvedPackage = "bad;pkg")
         assertNull(implicitOnly.targetPackage)
         val implicitCmds = implicitOnly.buildRootLaunchCommands("Photo", frontLens = false, secureLockscreen = true)
-        assertEquals(1, implicitCmds.size)
+        assertEquals(2, implicitCmds.size)
         assertTrue(implicitCmds[0].contains("STILL_IMAGE_CAMERA_SECURE"))
+        assertTrue(implicitCmds[1].contains("STILL_IMAGE_CAMERA"))
+        assertFalse(implicitCmds[1].contains("STILL_IMAGE_CAMERA_SECURE"))
         assertFalse(implicitCmds[0].contains("-p "))
 
         val colorOsCaps = DeviceCapabilities(
