@@ -158,8 +158,73 @@ class WatchLinkProtocolTest {
         // Every defined command round-trips cleanly via fromWire.
         for (cmd in WatchPluginCommand.entries) {
             assertEquals(cmd, WatchPluginCommand.fromWire(cmd.wire))
+            assertTrue(cmd.title.isNotBlank())
+            assertTrue(cmd.description.isNotBlank())
         }
+        assertEquals(WatchPluginCommand.GMS_UNLOCK, WatchPluginCommand.fromWire("GMS_UNLOCK"))
+        assertEquals(WatchPluginCommand.OMC_UNLOCK, WatchPluginCommand.fromWire("OMC_UNLOCK"))
         assertEquals(WatchPluginCommand.POWER_OPTIMIZE, WatchPluginCommand.fromWire("POWER_OPTIMIZE"))
+        assertEquals(WatchPluginCommand.BATTERY_CTRL, WatchPluginCommand.fromWire("BATTERY_CTRL"))
+        assertEquals(WatchPluginCommand.BT_AUDIO_TUNE, WatchPluginCommand.fromWire("BT_AUDIO_TUNE"))
+    }
+
+    @Test
+    fun newUnlockCommands_encodeSignAndDecodeProgressAndResult() {
+        val cases = listOf(
+            Triple(
+                WatchPluginCommand.OMC_UNLOCK,
+                """{"action":"patch_csc","enableGoogle":true,"removeChinaNal":true,"restart":true}""",
+                "OMC_UNLOCK",
+            ),
+            Triple(
+                WatchPluginCommand.BATTERY_CTRL,
+                """{"action":"charge_limit","percent":85}""",
+                "BATTERY_CTRL",
+            ),
+            Triple(
+                WatchPluginCommand.BT_AUDIO_TUNE,
+                """{"action":"enable_hd","ldac":true,"aptxHd":true,"maxDevices":2}""",
+                "BT_AUDIO_TUNE",
+            ),
+        )
+
+        cases.forEachIndexed { idx, (cmd, args, wire) ->
+            val id = "cmd-new-$idx"
+            val ts = 1_700_000_010_000L + idx
+            val encoded = WatchLinkProtocol.encodeCommand(
+                sessionKey = sessionKey,
+                id = id,
+                command = cmd,
+                phoneNonce = "phone-nonce-1234",
+                watchNonce = "watch-nonce-5678",
+                timestampMs = ts,
+                args = args,
+            )
+            val expectedSig = WatchLinkAuth.signCommand(
+                sessionKey = sessionKey,
+                id = id,
+                cmd = wire,
+                phoneNonce = "phone-nonce-1234",
+                watchNonce = "watch-nonce-5678",
+                ts = ts,
+                args = args,
+            )
+            assertTrue(encoded.contains("\"cmd\":\"$wire\""))
+            assertTrue(encoded.contains("\"sig\":\"$expectedSig\""))
+
+            val progress = WatchLinkProtocol.parseProgress(
+                """{"v":2,"id":"$id","cmd":"$wire","seq":1,"line":"running $wire","pn":"phone-nonce-1234","wn":"watch-nonce-5678","ts":$ts,"sig":"s1"}""",
+            )
+            assertNotNull(progress)
+            assertEquals(cmd, progress!!.cmd)
+
+            val result = WatchLinkProtocol.parseResult(
+                """{"v":2,"id":"$id","cmd":"$wire","ok":true,"title":"ok","summary":"done","text":"log","pn":"phone-nonce-1234","wn":"watch-nonce-5678","ts":$ts,"sig":"s2"}""",
+            )
+            assertNotNull(result)
+            assertEquals(cmd, result!!.cmd)
+            assertTrue(result.ok)
+        }
     }
 
     @Test

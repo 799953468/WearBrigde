@@ -145,6 +145,51 @@ internal fun ToolkitPresetChip(
     }
 }
 
+/**
+ * Stateful multi-select chip used inside unlock option sheets.
+ */
+@Composable
+internal fun ToolkitMultiSelectChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WearBridgeTheme.colors
+    val containerColor = if (selected) colors.primaryContainer else colors.well
+    val borderColor = if (selected) colors.primary else colors.controlBorder
+    val borderWidth = if (selected) WearBridgeTokens.SelectedBorder else WearBridgeTokens.HairlineBorder
+    val contentColor = if (selected) colors.onPrimaryContainer else colors.inkPrimary
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .clickable(
+                role = Role.Checkbox,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(WearBridgeTokens.ChipShape)
+                .background(containerColor)
+                .border(borderWidth, borderColor, WearBridgeTokens.ChipShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (selected) "✓ $text" else text,
+                style = WearBridgeTheme.typography.label.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun ToolkitSubBlock(
     title: String,
@@ -437,9 +482,13 @@ internal fun ToolkitInputField(
 }
 
 internal fun watchPluginArgsObj(vararg pairs: Pair<String, Any>): String {
+    return watchPluginArgsList(pairs.asList())
+}
+
+internal fun watchPluginArgsList(entries: List<Pair<String, Any>>): String {
     return buildString(128) {
         append('{')
-        pairs.forEachIndexed { idx, (key, value) ->
+        entries.forEachIndexed { idx, (key, value) ->
             PureJson.appendKey(this, key, first = idx == 0)
             when (value) {
                 is Boolean -> append(value)

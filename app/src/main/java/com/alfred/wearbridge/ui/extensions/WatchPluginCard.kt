@@ -84,7 +84,7 @@ private val watchPluginShortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:s
  * Includes:
  * - Connection, certificate verification, and device/version status header (`更新` / `刷新`)
  * - 7-phase watch plugin APK installation & update manager + [WatchPluginReleaseSheet]
- * - 4 distinct collapsible accordion groups covering all 55+ privileged watch commands ([WatchPluginToolkitSections])
+ * - 5 distinct collapsible accordion groups covering all privileged watch commands ([WatchPluginToolkitSections])
  * - Live streaming & final command output surfaced via sticky [WatchPluginTerminalBar] + [WatchPluginTerminalSheet]
  */
 @Composable
@@ -275,7 +275,7 @@ fun WatchPluginCard(
             }
         }
 
-        // 4 Distinct Collapsible Accordion Groups (55+ Privileged Commands)
+        // 5 Distinct Collapsible Accordion Groups
         WatchPluginToolkitSections(
             watchPlugin = plugin,
             onAction = onAction,
@@ -539,7 +539,7 @@ fun WatchPluginTerminalSheet(
                     contentPadding = PaddingValues(16.dp),
                 ) {
                     Text(
-                        text = "尚未产生命令输出。展开下方 4 组工具箱并执行任意手表命令后，实时流式进度与完整返回日志将汇聚在此处。",
+                        text = "尚未产生命令输出。展开下方 5 组工具箱并执行任意手表命令后，实时流式进度与完整返回日志将汇聚在此处。",
                         style = type.cardSummary,
                         color = colors.inkSecondary,
                     )

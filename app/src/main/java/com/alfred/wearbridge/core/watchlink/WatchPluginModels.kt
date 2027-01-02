@@ -40,13 +40,13 @@ enum class WatchPluginCommand(
     ),
     SHEALTH_LABS(
         wire = "SHEALTH_LABS",
-        title = "三星健康实验室",
-        description = "读取并解锁手表三星健康的抗氧化指数、血管负荷、经期肤温等实验室开关",
+        title = "三星健康与日常解锁",
+        description = "解锁三星健康实验室开关、国行隐藏组件（药物追踪、铁人三项、GPX 路线、冥想、Together）与日常程序卡片",
     ),
     SYSTEM_TWEAKS(
         wire = "SYSTEM_TWEAKS",
-        title = "系统参数调优",
-        description = "调整动画速度、息屏超时、DPI、腕部检测、无线调试与手势助手",
+        title = "系统参数与按键调优",
+        description = "调整动画速度、息屏超时、DPI、无线调试地址、实体按键映射、默认语音助手、NFC 钱包角色与快捷手势",
     ),
     MODE_CONTROL(
         wire = "MODE_CONTROL",
@@ -66,12 +66,27 @@ enum class WatchPluginCommand(
     GMS_UNLOCK(
         wire = "GMS_UNLOCK",
         title = "GMS 国行解锁",
-        description = "去除 cn.google / wear_le / services_updater 国行特性、切换 checkin 域、清理 Chimera 模块缓存并软重启 zygote 生效",
+        description = "去除 cn.google / wear_le / services_updater 国行特性、联动 OMC/钱包 Pro 解锁、扩展组件与 NLP 定位源切换",
+    ),
+    OMC_UNLOCK(
+        wire = "OMC_UNLOCK",
+        title = "OMC 与系统特性解锁",
+        description = "仅在内存覆写 cscfeature.xml、放行特权版 Google Wallet 与 7 套三星官方字体，并配置原生 RRO 覆盖（仅 AZL2）",
     ),
     POWER_OPTIMIZE(
         wire = "POWER_OPTIMIZE",
         title = "省电与后台压制",
         description = "耗电体检、Deep Doze 与冻结器调优、单包与批量后台压制及分级精简",
+    ),
+    BATTERY_CTRL(
+        wire = "BATTERY_CTRL",
+        title = "电池保护与旁路供电",
+        description = "读取真实电池循环与健康度 (ASOC)、自定义 60%~100% 充电保护上限、旁路停充与长期存放模式",
+    ),
+    BT_AUDIO_TUNE(
+        wire = "BT_AUDIO_TUNE",
+        title = "蓝牙高清音频调优",
+        description = "放开高通芯片被屏蔽的 LDAC / aptX HD / aptX / LHDC v5 高清蓝牙编码、并发设备上限与实验性 LE Audio（仅 AZL2）",
     ),
     ;
 

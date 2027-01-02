@@ -1019,4 +1019,71 @@ class WatchPluginRepositoryTest {
         assertEquals(false, byeOk)
         assertTrue("log_tx_00000003" in staging.clearedIds)
     }
+
+    @Test
+    fun newUnlockCommands_dispatchSignedArgsAndReceiveAuthenticatedResults() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            ids = listOf("cmd-omc", "cmd-batt", "cmd-bt"),
+        )
+
+        val sessionKey = completeHandshake(repo, clock)
+        val commandPlan = listOf(
+            Triple("cmd-omc", WatchPluginCommand.OMC_UNLOCK, """{"action":"overlays_apply","overlays":"all"}"""),
+            Triple("cmd-batt", WatchPluginCommand.BATTERY_CTRL, """{"action":"charge_limit","percent":80}"""),
+            Triple("cmd-bt", WatchPluginCommand.BT_AUDIO_TUNE, """{"action":"enable_hd","ldac":true,"maxDevices":2}"""),
+        )
+
+        for ((expectedId, command, argsJson) in commandPlan) {
+            assertNull(repo.sendCommand(command, argsJson))
+            assertTrue(repo.state.value.executing)
+            assertEquals(command, repo.state.value.activeCommand)
+            assertEquals(expectedId, repo.state.value.activeCommandId)
+
+            val sentCmd = transport.sent.last { it.path == WatchLinkProtocol.PATH_COMMAND }
+            assertTrue(sentCmd.payload.contains("\"cmd\":\"${command.wire}\""))
+            assertTrue(sentCmd.payload.contains("\"id\":\"$expectedId\""))
+
+            repo.onMessage(
+                "watch-1",
+                WatchLinkProtocol.PATH_PROGRESS,
+                buildProgress(
+                    sessionKey = sessionKey,
+                    id = expectedId,
+                    cmd = command,
+                    seq = 1,
+                    line = "step 1",
+                    pn = "phone_nonce_0001",
+                    wn = "watch_nonce_0001",
+                    ts = clock.now,
+                ),
+            )
+            assertEquals(listOf("step 1"), repo.state.value.progressLines)
+
+            repo.onMessage(
+                "watch-1",
+                WatchLinkProtocol.PATH_RESULT,
+                buildResult(
+                    sessionKey = sessionKey,
+                    id = expectedId,
+                    cmd = command,
+                    ok = true,
+                    title = "${command.title}完成",
+                    summary = "已生效",
+                    text = "ok",
+                    pn = "phone_nonce_0001",
+                    wn = "watch_nonce_0001",
+                    ts = clock.now,
+                ),
+            )
+            assertFalse(repo.state.value.executing)
+            assertEquals(command, repo.state.value.lastResult?.command)
+            assertEquals(true, repo.state.value.lastResult?.ok)
+        }
+    }
 }

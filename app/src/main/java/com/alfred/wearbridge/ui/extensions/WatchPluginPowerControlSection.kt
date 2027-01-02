@@ -1,32 +1,143 @@
 package com.alfred.wearbridge.ui.extensions
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
+import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 
 /**
- * Accordion 3: 省电优化与后台控制 (Power Optimize).
+ * Accordion 4: 省电优化与电池保护 (Battery Health/Charge Limit/Bypass + Power Optimize).
  */
 @Composable
 internal fun WatchPluginPowerControlSection(
     canSend: Boolean,
     onOpenBgSuppressDialog: () -> Unit,
+    onOpenChargeLimitDialog: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
 
     CollapsibleSectionCard(
-        title = "省电优化与后台控制",
-        subtitle = "耗电诊断、深度休眠调优与后台唤醒限制",
+        title = "省电优化与电池保护",
+        subtitle = "电池健康、充电上限/旁路供电、耗电诊断与后台压制",
         icon = WearBridgeIcons.BatteryBolt,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
         initiallyExpanded = false,
     ) {
+        ToolkitStructuredBlock(
+            title = "电池健康与充电保护",
+            subtitle = "读取循环与健康度 (ASOC)、自定义上限与旁路停充（重启自动恢复）",
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "电池体检",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "status"),
+                        )
+                    },
+                )
+            },
+        ) {
+            PresetActionRow(
+                title = "充电上限",
+                enabled = canSend,
+                options = listOf(
+                    "80%" to {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "charge_limit", "percent" to 80),
+                        )
+                    },
+                    "85%" to {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "charge_limit", "percent" to 85),
+                        )
+                    },
+                    "90%" to {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "charge_limit", "percent" to 90),
+                        )
+                    },
+                    "100%" to {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "charge_limit", "reset" to true),
+                        )
+                    },
+                ),
+            )
+            DualCommandControlRow(
+                title = "旁路停充 (Slate)",
+                enabled = canSend,
+                onEnable = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "开启旁路停充模式 (Slate)？",
+                            summary = "将写入 batt_slate_mode=1 暂停电池充电，适合长时间挂在无线充电座上调试防高温鼓包（关闭或冷重启自动恢复）。",
+                            confirmText = "立即开启",
+                            command = WatchPluginCommand.BATTERY_CTRL,
+                            args = watchPluginArgsObj("action" to "bypass_charging", "enabled" to true),
+                        ),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.BATTERY_CTRL,
+                        watchPluginArgsObj("action" to "bypass_charging", "enabled" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "长期存放模式",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.BATTERY_CTRL,
+                        watchPluginArgsObj("action" to "store_mode", "enabled" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.BATTERY_CTRL,
+                        watchPluginArgsObj("action" to "store_mode", "enabled" to false),
+                    )
+                },
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            ) {
+                ToolkitCommandChip(
+                    text = "自定义上限 (60~100%)",
+                    enabled = canSend,
+                    onClick = onOpenChargeLimitDialog,
+                )
+                ToolkitCommandChip(
+                    text = "还原电池策略",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "restore"),
+                        )
+                    },
+                )
+            }
+        }
+
+        CardDivider()
+
         ToolkitSubBlock(
             title = "耗电体检与一键省电",
             subtitle = "健康与传感器组件自动豁免",

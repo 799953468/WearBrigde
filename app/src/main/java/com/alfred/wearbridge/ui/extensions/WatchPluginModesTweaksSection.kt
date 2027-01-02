@@ -19,13 +19,16 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * Accordion 4: 模式直控、参数调优与 CSC 伪装 (Modes + Tweaks + Diag + CSC).
+ * Accordion 5: 模式直控、按键音频与系统调优 (Modes + Tweaks + Keys/Roles/Gestures + BT HD Audio + Diag).
  */
 @Composable
 internal fun WatchPluginModesTweaksSection(
     canSend: Boolean,
     onOpenDpiDialog: () -> Unit,
     onOpenGestureDialog: () -> Unit,
+    onOpenHomeKeysSheet: () -> Unit,
+    onOpenAssistantRoleSheet: () -> Unit,
+    onOpenBtAudioSheet: () -> Unit,
     onOpenPermDialog: () -> Unit,
     onExportWatchLogsZip: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
@@ -34,8 +37,8 @@ internal fun WatchPluginModesTweaksSection(
     val colors = WearBridgeTheme.colors
 
     CollapsibleSectionCard(
-        title = "模式直控与系统调优",
-        subtitle = "模式开关、显示参数调优、日志诊断与地区伪装",
+        title = "模式直控、按键与音频调优",
+        subtitle = "模式开关、按键角色手势、蓝牙高清音频、参数与诊断",
         icon = WearBridgeIcons.WatchTerminal,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
@@ -263,12 +266,22 @@ internal fun WatchPluginModesTweaksSection(
                 verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
             ) {
                 ToolkitCommandChip(
+                    text = "查看无线 ADB 地址",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "adb_info"),
+                        )
+                    },
+                )
+                ToolkitCommandChip(
                     text = "调整 DPI",
                     enabled = canSend,
                     onClick = onOpenDpiDialog,
                 )
                 ToolkitCommandChip(
-                    text = "助手 / 手势绑定",
+                    text = "抬腕 / 手势启动",
                     enabled = canSend,
                     onClick = onOpenGestureDialog,
                 )
@@ -277,7 +290,309 @@ internal fun WatchPluginModesTweaksSection(
 
         CardDivider()
 
-        // Sub-block C: Diagnostics & Permission Grant
+        // Sub-block C: Physical Keys, Default Roles & Quick Gestures
+        ToolkitStructuredBlock(
+            title = "按键映射、默认角色与快捷手势",
+            subtitle = "Home 键长按/双击、默认语音助手、NFC 钱包与捏合/甩腕手势",
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "查看手势",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "quick_gestures"),
+                        )
+                    },
+                )
+            },
+        ) {
+            PresetActionRow(
+                title = "默认 NFC 钱包",
+                enabled = canSend,
+                options = listOf(
+                    "状态" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "wallet_role", "target" to "status"),
+                        )
+                    },
+                    "三星" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "wallet_role", "target" to "samsung_pay"),
+                        )
+                    },
+                    "Google" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "wallet_role", "target" to "google_wallet"),
+                        )
+                    },
+                ),
+            )
+            PresetActionRow(
+                title = "默认语音助手",
+                enabled = canSend,
+                options = listOf(
+                    "状态" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "assistant_role", "target" to "status"),
+                        )
+                    },
+                    "Gemini" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj(
+                                "action" to "assistant_role",
+                                "target" to "gemini",
+                                "bindLongPress" to true,
+                            ),
+                        )
+                    },
+                    "Bixby" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj(
+                                "action" to "assistant_role",
+                                "target" to "bixby",
+                                "bindLongPress" to true,
+                            ),
+                        )
+                    },
+                ),
+            )
+            DualCommandControlRow(
+                title = "双指捏合",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "quickAction" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "quickAction" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "手势接听",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "answerCall" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "answerCall" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "甩腕消通知",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "dismissAlert" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "dismissAlert" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "表盘次动作",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "watchfaceSecondAction" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "watchfaceSecondAction" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "无障碍手势",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "a11yGesture" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "quick_gestures", "a11yGesture" to false),
+                    )
+                },
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            ) {
+                ToolkitCommandChip(
+                    text = "实体按键映射…",
+                    enabled = canSend,
+                    onClick = onOpenHomeKeysSheet,
+                )
+                ToolkitCommandChip(
+                    text = "高级助手接管…",
+                    enabled = canSend,
+                    onClick = onOpenAssistantRoleSheet,
+                )
+                ToolkitCommandChip(
+                    text = "还原按键映射",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "home_keys", "restore" to true),
+                        )
+                    },
+                )
+            }
+        }
+
+        CardDivider()
+
+        // Sub-block D: Bluetooth HD Audio Tuning (AZL2)
+        ToolkitStructuredBlock(
+            title = "蓝牙高清音频调优（仅 AZL2）",
+            subtitle = "放开 LDAC / aptX HD / aptX / LHDC v5 与多设备上限（开关蓝牙后生效）",
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "音频状态",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.BT_AUDIO_TUNE,
+                            watchPluginArgsObj("action" to "status"),
+                        )
+                    },
+                )
+            },
+        ) {
+            PresetActionRow(
+                title = "并发音频设备",
+                enabled = canSend,
+                options = listOf(
+                    "1 台" to {
+                        onDispatch(
+                            WatchPluginCommand.BT_AUDIO_TUNE,
+                            watchPluginArgsObj("action" to "set_max_devices", "count" to 1),
+                        )
+                    },
+                    "2 台" to {
+                        onDispatch(
+                            WatchPluginCommand.BT_AUDIO_TUNE,
+                            watchPluginArgsObj("action" to "set_max_devices", "count" to 2),
+                        )
+                    },
+                    "3 台" to {
+                        onDispatch(
+                            WatchPluginCommand.BT_AUDIO_TUNE,
+                            watchPluginArgsObj("action" to "set_max_devices", "count" to 3),
+                        )
+                    },
+                    "5 台" to {
+                        onDispatch(
+                            WatchPluginCommand.BT_AUDIO_TUNE,
+                            watchPluginArgsObj("action" to "set_max_devices", "count" to 5),
+                        )
+                    },
+                ),
+            )
+            DualCommandControlRow(
+                title = "LE Audio（实验）",
+                enabled = canSend,
+                onEnable = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "开启实验性 LE Audio？",
+                            summary = "将写入 BAP/CSIP/VCP/MCP/CCP 属性。注意固件未启用 LE Audio 硬件卸载，属软解实验项，开关一次蓝牙后生效。",
+                            confirmText = "确认开启",
+                            command = WatchPluginCommand.BT_AUDIO_TUNE,
+                            args = watchPluginArgsObj("action" to "le_audio", "enabled" to true, "restartBt" to false),
+                        ),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.BT_AUDIO_TUNE,
+                        watchPluginArgsObj("action" to "le_audio", "enabled" to false, "restartBt" to false),
+                    )
+                },
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+            ) {
+                ToolkitCommandChip(
+                    text = "解锁 LDAC / aptX HD",
+                    enabled = canSend,
+                    onClick = {
+                        onAskConfirm(
+                            PendingCommandConfirm(
+                                title = "一键解锁蓝牙高清音频编码？",
+                                summary = "将通过 init 上下文属性放开 LDAC、aptX HD 与 aptX，并将最大并发音频设备设为 2；默认不主动重启蓝牙，在手表开关一次蓝牙后生效。",
+                                confirmText = "立即解锁",
+                                command = WatchPluginCommand.BT_AUDIO_TUNE,
+                                args = watchPluginArgsObj(
+                                    "action" to "enable_hd",
+                                    "ldac" to true,
+                                    "aptxHd" to true,
+                                    "aptx" to true,
+                                    "lhdcv5" to false,
+                                    "maxDevices" to 2,
+                                    "restartBt" to false,
+                                ),
+                            ),
+                        )
+                    },
+                )
+                ToolkitCommandChip(
+                    text = "自定义编码与选项…",
+                    enabled = canSend,
+                    onClick = onOpenBtAudioSheet,
+                )
+                ToolkitCommandChip(
+                    text = "还原出厂音频",
+                    enabled = canSend,
+                    onClick = {
+                        onAskConfirm(
+                            PendingCommandConfirm(
+                                title = "还原出厂蓝牙音频参数？",
+                                summary = "将所有高清编码优先级、并发设备数与 LE Audio 属性恢复为出厂默认值。",
+                                confirmText = "立即还原",
+                                command = WatchPluginCommand.BT_AUDIO_TUNE,
+                                args = watchPluginArgsObj("action" to "restore", "restartBt" to false),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+
+        CardDivider()
+
+        // Sub-block E: Diagnostics & Permission Grant
         ToolkitSubBlock(
             title = "免电脑诊断与权限工具",
         ) {
@@ -315,141 +630,6 @@ internal fun WatchPluginModesTweaksSection(
                 text = "授予权限 / 通知监听",
                 enabled = canSend,
                 onClick = onOpenPermDialog,
-            )
-        }
-
-        CardDivider()
-
-        // Sub-block D: GMS CN unlock (soft zygote restart + Chimera rebuild)
-        ToolkitSubBlock(
-            title = "GMS 国行解锁（软重启）",
-            subtitle = "去除国行特性、切换 checkin 域并自动重建 Chimera 模块缓存（不动蓝牙配对）",
-        ) {
-            ToolkitCommandChip(
-                text = "查看 GMS 状态",
-                enabled = canSend,
-                onClick = { onDispatch(WatchPluginCommand.GMS_UNLOCK, watchPluginArgsObj("action" to "status")) },
-            )
-            ToolkitCommandChip(
-                text = "解锁 GMS（软重启）",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "解锁国行 GMS 限制？",
-                            summary = "将绑定清空两个特性 XML、切换 gms.checkin.sw_domain、设置全球版开关为 1，并在软重启 zygote 前自动清理 Chimera 旧缓存（不动 node.db 蓝牙配对）。若特性已解仅缺 Chimera 模块，则会直接免软重启重建。",
-                            confirmText = "立即解锁",
-                            command = WatchPluginCommand.GMS_UNLOCK,
-                            args = watchPluginArgsObj("action" to "apply"),
-                        ),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "重建 Chimera 缓存",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "仅重建 GMS Chimera 模块缓存？",
-                            summary = "适用于已去除 wear_le 特性但 SmartDevice 模块未展开的情况。仅移走 current_config.fb 并重启 GMS（不软重启 zygote、不清理蓝牙配对），约 5~15 秒生效。",
-                            confirmText = "立即重建",
-                            command = WatchPluginCommand.GMS_UNLOCK,
-                            args = watchPluginArgsObj("action" to "rebuild_chimera"),
-                        ),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "还原国行（软重启）",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "还原国行 GMS 特性？",
-                            summary = "将卸载两个特性 XML 的绑定挂载、恢复 checkin 域与原始全球版开关，并在软重启 zygote 前清理 Chimera 缓存以还原国行模块集。",
-                            confirmText = "立即还原",
-                            command = WatchPluginCommand.GMS_UNLOCK,
-                            args = watchPluginArgsObj("action" to "restore"),
-                        ),
-                    )
-                },
-            )
-        }
-
-        CardDivider()
-
-        // Sub-block E: Runtime CSC Spoof (Experimental)
-        ToolkitSubBlock(
-            title = "运行时 CSC 地区伪装（实验性）",
-            subtitle = "仅改内存，重启手表自动复原",
-        ) {
-            ToolkitCommandChip(
-                text = "查看当前 CSC",
-                enabled = canSend,
-                onClick = { onDispatch(WatchPluginCommand.CSC_SPOOF, watchPluginArgsObj("action" to "status")) },
-            )
-            ToolkitCommandChip(
-                text = "新加坡 XSP/SG",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "运行时伪装为新加坡 (XSP/SG)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码并重启手表健康应用，重启手表即自动复原。",
-                            confirmText = "立即伪装",
-                            command = WatchPluginCommand.CSC_SPOOF,
-                            args = watchPluginArgsObj(
-                                "action" to "spoof",
-                                "salesCode" to "XSP",
-                                "countryIso" to "SG",
-                            ),
-                        ),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "美版 XAA/US",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "运行时伪装为美版 (XAA/US)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
-                            confirmText = "立即伪装",
-                            command = WatchPluginCommand.CSC_SPOOF,
-                            args = watchPluginArgsObj(
-                                "action" to "spoof",
-                                "salesCode" to "XAA",
-                                "countryIso" to "US",
-                            ),
-                        ),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "韩版 KOO/KR",
-                enabled = canSend,
-                onClick = {
-                    onAskConfirm(
-                        PendingCommandConfirm(
-                            title = "运行时伪装为韩版 (KOO/KR)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
-                            confirmText = "立即伪装",
-                            command = WatchPluginCommand.CSC_SPOOF,
-                            args = watchPluginArgsObj(
-                                "action" to "spoof",
-                                "salesCode" to "KOO",
-                                "countryIso" to "KR",
-                            ),
-                        ),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "还原出厂 CSC",
-                enabled = canSend,
-                onClick = { onDispatch(WatchPluginCommand.CSC_SPOOF, watchPluginArgsObj("action" to "restore")) },
             )
         }
     }

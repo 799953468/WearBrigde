@@ -8,11 +8,12 @@ import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 
 /**
- * Accordion 1: 健康监测与实验室解锁 (SHM + Watch SHealth Labs + Apnea).
+ * Accordion 1: 健康监测与实验室解锁 (SHM + Watch SHealth Labs/Components/Routines + Apnea).
  */
 @Composable
 internal fun WatchPluginHealthLabsSection(
     canSend: Boolean,
+    onOpenSHealthComponentsSheet: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
@@ -20,7 +21,7 @@ internal fun WatchPluginHealthLabsSection(
 
     CollapsibleSectionCard(
         title = "健康监测与实验室解锁",
-        subtitle = "心电图、血压、睡眠呼吸暂停与健康实验室",
+        subtitle = "心电图、血压、呼吸暂停、健康实验室、隐藏组件与日常程序",
         icon = WearBridgeIcons.HeartPulse,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
@@ -170,6 +171,84 @@ internal fun WatchPluginHealthLabsSection(
                 text = "恢复默认配置",
                 enabled = canSend,
                 onClick = { onDispatch(WatchPluginCommand.SHEALTH_LABS, watchPluginArgsObj("action" to "restore_labs")) },
+            )
+        }
+
+        CardDivider()
+
+        ToolkitSubBlock(
+            title = "三星健康隐藏组件与日常程序",
+            subtitle = "药物追踪 · 铁人三项 · GPX 路线 · 冥想 · Together · 日常程序卡片",
+        ) {
+            ToolkitCommandChip(
+                text = "一键全套解锁",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "一键全套解锁三星健康与日常程序？",
+                            summary = "将同时解锁手表端三星健康实验室开关、5 组国行隐藏组件（药物追踪、铁人三项、GPX 路线、正念冥想、Together）以及 3 个模式与日常程序卡片。",
+                            confirmText = "全套解锁",
+                            command = WatchPluginCommand.SHEALTH_LABS,
+                            args = watchPluginArgsObj("action" to "unlock_all"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "解锁隐藏组件",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "解锁三星健康全部推荐隐藏组件？",
+                            summary = "启用药物追踪、多项目/铁人三项、GPX 运动路线、正念冥想与 Together 挑战（默认不含与血管负荷互斥的血压趋势卡片）。",
+                            confirmText = "立即解锁",
+                            command = WatchPluginCommand.SHEALTH_LABS,
+                            args = watchPluginArgsObj("action" to "unlock_components", "groups" to "all"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "按需选择组件…",
+                enabled = canSend,
+                onClick = onOpenSHealthComponentsSheet,
+            )
+            ToolkitCommandChip(
+                text = "恢复组件禁用",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "恢复禁用三星健康隐藏组件？",
+                            summary = "将全部 6 组三星健康隐藏组件恢复为禁用状态。",
+                            confirmText = "恢复禁用",
+                            command = WatchPluginCommand.SHEALTH_LABS,
+                            args = watchPluginArgsObj("action" to "restore_components", "groups" to "all"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "解锁日常程序卡片",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SHEALTH_LABS,
+                        watchPluginArgsObj("action" to "unlock_routines"),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "还原日常程序卡片",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SHEALTH_LABS,
+                        watchPluginArgsObj("action" to "restore_routines"),
+                    )
+                },
             )
         }
     }

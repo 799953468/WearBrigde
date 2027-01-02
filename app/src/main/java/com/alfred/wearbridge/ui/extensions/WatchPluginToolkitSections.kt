@@ -20,11 +20,12 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 private val silentApkMimeTypes = arrayOf("*/*")
 
 /**
- * 4 distinct collapsible accordion groups organizing all 55+ watch-side privileged actions:
- * 1. 健康监测与实验室解锁 (SHM 7 + SHealth Labs 4) -> [WatchPluginHealthLabsSection]
- * 2. 系统保护与应用管理 (OTA 3 + Native Apps 5 + Data Layer Silent APK & Package Manage 5) -> [WatchPluginSystemAppsSection]
- * 3. 省电优化与后台控制 (Power Audit/Doze 6 + Bg Suppress & Tier Debloat 7) -> [WatchPluginPowerControlSection]
- * 4. 模式直控与系统调优 (Modes + Tweaks + Diagnostics 4 + CSC 5) -> [WatchPluginModesTweaksSection]
+ * 5 distinct collapsible accordion groups organizing all watch-side privileged actions:
+ * 1. 健康监测与实验室解锁 (SHM + SHealth Labs/Hidden Components/Routines) -> [WatchPluginHealthLabsSection]
+ * 2. 国行 GMS、OMC 与地区解锁 (GMS Pro/Components/NLP + OMC CSC/Wallet/Fonts/RRO + Runtime CSC) -> [WatchPluginRegionUnlockSection]
+ * 3. 系统保护与应用管理 (OTA + Native Apps + Direct APK & Package Manage) -> [WatchPluginSystemAppsSection]
+ * 4. 省电优化与电池保护 (Battery Health/Charge Limit/Bypass + Power Audit/Doze/Bg Suppress/Debloat) -> [WatchPluginPowerControlSection]
+ * 5. 模式直控、按键与音频调优 (Modes + Tweaks + Keys/Roles/Gestures + BT HD Audio + Diagnostics) -> [WatchPluginModesTweaksSection]
  *
  * Uses a unified tactile button hierarchy ([ToolkitCommandChip] & uniform [CompactSegmentButton])
  * so peer watch-plugin operations never mix arbitrary solid-blue, pale-blue, and borderless-white chips.
@@ -46,6 +47,15 @@ fun WatchPluginToolkitSections(
     var showPermDialog by remember { mutableStateOf(false) }
     var showGestureDialog by remember { mutableStateOf(false) }
     var showBgSuppressDialog by remember { mutableStateOf(false) }
+    var showSHealthComponentsSheet by remember { mutableStateOf(false) }
+    var showGmsComponentsSheet by remember { mutableStateOf(false) }
+    var showOmcCscSheet by remember { mutableStateOf(false) }
+    var showOmcFontsSheet by remember { mutableStateOf(false) }
+    var showOmcOverlaysSheet by remember { mutableStateOf(false) }
+    var showChargeLimitDialog by remember { mutableStateOf(false) }
+    var showBtAudioSheet by remember { mutableStateOf(false) }
+    var showHomeKeysSheet by remember { mutableStateOf(false) }
+    var showAssistantRoleSheet by remember { mutableStateOf(false) }
 
     val silentApkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -69,6 +79,17 @@ fun WatchPluginToolkitSections(
     ) {
         WatchPluginHealthLabsSection(
             canSend = canSend,
+            onOpenSHealthComponentsSheet = { showSHealthComponentsSheet = true },
+            onDispatch = dispatch,
+            onAskConfirm = askConfirm,
+        )
+
+        WatchPluginRegionUnlockSection(
+            canSend = canSend,
+            onOpenGmsComponentsSheet = { showGmsComponentsSheet = true },
+            onOpenOmcCscSheet = { showOmcCscSheet = true },
+            onOpenOmcFontsSheet = { showOmcFontsSheet = true },
+            onOpenOmcOverlaysSheet = { showOmcOverlaysSheet = true },
             onDispatch = dispatch,
             onAskConfirm = askConfirm,
         )
@@ -86,6 +107,7 @@ fun WatchPluginToolkitSections(
         WatchPluginPowerControlSection(
             canSend = canSend,
             onOpenBgSuppressDialog = { showBgSuppressDialog = true },
+            onOpenChargeLimitDialog = { showChargeLimitDialog = true },
             onDispatch = dispatch,
             onAskConfirm = askConfirm,
         )
@@ -94,6 +116,9 @@ fun WatchPluginToolkitSections(
             canSend = canSend,
             onOpenDpiDialog = { showDpiDialog = true },
             onOpenGestureDialog = { showGestureDialog = true },
+            onOpenHomeKeysSheet = { showHomeKeysSheet = true },
+            onOpenAssistantRoleSheet = { showAssistantRoleSheet = true },
+            onOpenBtAudioSheet = { showBtAudioSheet = true },
             onOpenPermDialog = { showPermDialog = true },
             onExportWatchLogsZip = { onAction(AppUiAction.ExportAllLogsZip) },
             onDispatch = dispatch,
@@ -185,6 +210,191 @@ fun WatchPluginToolkitSections(
         onExecute = { action, pkg ->
             showBgSuppressDialog = false
             dispatch(WatchPluginCommand.POWER_OPTIMIZE, watchPluginArgsObj("action" to action, "pkg" to pkg))
+        },
+    )
+
+    // Sheet 6: Samsung Health Hidden Components
+    SHealthComponentsSheet(
+        show = showSHealthComponentsSheet,
+        onDismiss = { showSHealthComponentsSheet = false },
+        onExecute = { enable, groupsCsv, includeBpTrend ->
+            showSHealthComponentsSheet = false
+            val action = if (enable) "unlock_components" else "restore_components"
+            dispatch(
+                WatchPluginCommand.SHEALTH_LABS,
+                watchPluginArgsObj(
+                    "action" to action,
+                    "groups" to groupsCsv,
+                    "includeBpTrend" to includeBpTrend,
+                ),
+            )
+        },
+    )
+
+    // Sheet 7: GMS Extra Component Groups
+    GmsComponentsSheet(
+        show = showGmsComponentsSheet,
+        onDismiss = { showGmsComponentsSheet = false },
+        onExecute = { enable, groupsCsv ->
+            showGmsComponentsSheet = false
+            val action = if (enable) "enable_components" else "disable_components"
+            dispatch(
+                WatchPluginCommand.GMS_UNLOCK,
+                watchPluginArgsObj("action" to action, "groups" to groupsCsv),
+            )
+        },
+    )
+
+    // Sheet 8: OMC cscfeature.xml Patch Options
+    OmcCscPatchSheet(
+        show = showOmcCscSheet,
+        onDismiss = { showOmcCscSheet = false },
+        onApply = { enableGoogle, removeChinaNal, restoreWifiText, weatherGlobal, removeChnAgps, restart ->
+            showOmcCscSheet = false
+            dispatch(
+                WatchPluginCommand.OMC_UNLOCK,
+                watchPluginArgsObj(
+                    "action" to "patch_csc",
+                    "enableGoogle" to enableGoogle,
+                    "removeChinaNal" to removeChinaNal,
+                    "restoreWifiText" to restoreWifiText,
+                    "weatherGlobal" to weatherGlobal,
+                    "removeChnAgps" to removeChnAgps,
+                    "restart" to restart,
+                ),
+            )
+        },
+    )
+
+    // Sheet 9: OMC Preloaded Samsung Fonts
+    OmcFontsSheet(
+        show = showOmcFontsSheet,
+        onDismiss = { showOmcFontsSheet = false },
+        onUnlock = { fontsCsv, restart ->
+            showOmcFontsSheet = false
+            dispatch(
+                WatchPluginCommand.OMC_UNLOCK,
+                watchPluginArgsObj(
+                    "action" to "unlock_fonts",
+                    "fonts" to fontsCsv,
+                    "restart" to restart,
+                ),
+            )
+        },
+    )
+
+    // Sheet 10: OMC Native Fabricated RRO Overlays
+    OmcOverlaysSheet(
+        show = showOmcOverlaysSheet,
+        onDismiss = { showOmcOverlaysSheet = false },
+        onExecute = { apply, overlaysCsv ->
+            showOmcOverlaysSheet = false
+            val action = if (apply) "overlays_apply" else "overlays_restore"
+            dispatch(
+                WatchPluginCommand.OMC_UNLOCK,
+                watchPluginArgsObj("action" to action, "overlays" to overlaysCsv),
+            )
+        },
+    )
+
+    // Dialog 11: Custom Battery Charge Limit
+    CustomChargeLimitDialog(
+        show = showChargeLimitDialog,
+        onDismiss = { showChargeLimitDialog = false },
+        onApply = { percent ->
+            showChargeLimitDialog = false
+            dispatch(
+                WatchPluginCommand.BATTERY_CTRL,
+                watchPluginArgsObj("action" to "charge_limit", "percent" to percent),
+            )
+        },
+        onReset = {
+            showChargeLimitDialog = false
+            dispatch(
+                WatchPluginCommand.BATTERY_CTRL,
+                watchPluginArgsObj("action" to "charge_limit", "reset" to true),
+            )
+        },
+    )
+
+    // Sheet 12: Bluetooth HD Audio Configuration
+    BtAudioConfigSheet(
+        show = showBtAudioSheet,
+        onDismiss = { showBtAudioSheet = false },
+        onApply = { ldac, aptxHd, aptx, lhdcv5, maxDevices, restartBt ->
+            showBtAudioSheet = false
+            dispatch(
+                WatchPluginCommand.BT_AUDIO_TUNE,
+                watchPluginArgsObj(
+                    "action" to "enable_hd",
+                    "ldac" to ldac,
+                    "aptxHd" to aptxHd,
+                    "aptx" to aptx,
+                    "lhdcv5" to lhdcv5,
+                    "maxDevices" to maxDevices,
+                    "restartBt" to restartBt,
+                ),
+            )
+        },
+    )
+
+    // Sheet 13: Physical Home Keys Remap
+    HomeKeysRemapSheet(
+        show = showHomeKeysSheet,
+        onDismiss = { showHomeKeysSheet = false },
+        onReadCurrent = {
+            showHomeKeysSheet = false
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj("action" to "home_keys"),
+            )
+        },
+        onRestoreFactory = {
+            showHomeKeysSheet = false
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj("action" to "home_keys", "restore" to true),
+            )
+        },
+        onApply = { longPress, doublePress, actionButton ->
+            showHomeKeysSheet = false
+            val args = ArrayList<Pair<String, Any>>()
+            args.add("action" to "home_keys")
+            if (longPress != null) {
+                args.add("longPress" to longPress)
+            }
+            if (doublePress != null) {
+                args.add("doublePress" to doublePress)
+            }
+            if (actionButton != null) {
+                args.add("actionButton" to actionButton)
+            }
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, watchPluginArgsList(args))
+        },
+    )
+
+    // Sheet 14: Default Assistant Role Takeover
+    AssistantRoleSheet(
+        show = showAssistantRoleSheet,
+        onDismiss = { showAssistantRoleSheet = false },
+        onTakeover = { target, bindLongPress, bindRaiseToTalk ->
+            showAssistantRoleSheet = false
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj(
+                    "action" to "assistant_role",
+                    "target" to target,
+                    "bindLongPress" to bindLongPress,
+                    "bindRaiseToTalk" to bindRaiseToTalk,
+                ),
+            )
+        },
+        onClear = {
+            showAssistantRoleSheet = false
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj("action" to "assistant_role", "target" to "none"),
+            )
         },
     )
 }
