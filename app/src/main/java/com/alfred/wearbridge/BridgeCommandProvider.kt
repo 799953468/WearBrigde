@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import android.os.Messenger
 import android.os.Process
 import android.util.Log
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
@@ -83,6 +84,12 @@ class BridgeCommandProvider : ContentProvider() {
             PackageNames.PLUGIN
         }
         val watchBtMac = extras?.getString(MediaBridgeContract.EXTRA_WATCH_BT_MAC)
+        val watchAppVersion = extras?.getString(MediaBridgeContract.EXTRA_WATCH_APP_VERSION)
+        val watchMirroringType = extras?.getString(MediaBridgeContract.EXTRA_WATCH_MIRRORING_TYPE)
+        val replyMessenger = extras?.getParcelable(
+            MediaBridgeContract.EXTRA_REPLY_MESSENGER,
+            Messenger::class.java,
+        )
 
         val processor = WearBridgeApp.from(appContext).bridgeEventProcessor
         val result = processor.onCameraCommandFromProvider(
@@ -90,6 +97,9 @@ class BridgeCommandProvider : ContentProvider() {
             value = value,
             pluginPackage = pluginPackage,
             watchBtMac = watchBtMac,
+            watchAppVersion = watchAppVersion,
+            watchMirroringType = watchMirroringType,
+            replyMessenger = replyMessenger,
         )
 
         val replyCommands = ArrayList<String>(result.replies.size)

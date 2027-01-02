@@ -471,6 +471,18 @@ object WearBridgeHookCatalog {
                             "(Ljava/lang/String;Ljava/lang/String;)V",
                         ),
                     ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        ownerClassName = CAM_SERVICE_CONN,
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        paramTypes = listOf("java.lang.String", "java.lang.String"),
+                        usingStrings = listOf(
+                            MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+                            MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+                        ),
+                    ),
+                ),
+                postValidators = listOf(
+                    MemberValidator.ParamCount(exact = 2),
                 ),
             ),
             HookPointSpec(

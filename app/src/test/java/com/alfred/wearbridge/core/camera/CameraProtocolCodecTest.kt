@@ -69,6 +69,11 @@ class CameraProtocolCodecTest {
             MediaBridgeContract.CMD_SET_ZOOM_LEVEL,
             MediaBridgeContract.CMD_SET_LENS_STATE,
             MediaBridgeContract.CMD_SET_FLASH_STATE,
+            MediaBridgeContract.CMD_REQUEST_MOTION_PHOTO,
+            MediaBridgeContract.CMD_CANCEL_PHONE_RECORDING,
+            MediaBridgeContract.CMD_REQUEST_START_BURST,
+            MediaBridgeContract.CMD_REQUEST_STOP_BURST,
+            MediaBridgeContract.CMD_REQUEST_STOP_SINGLE_TAKE,
             MediaBridgeContract.CMD_SET_TOUCH_FOCUS,
         )
         for (cmd in bridged) {
@@ -89,6 +94,10 @@ class CameraProtocolCodecTest {
             MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE,
             CameraProtocolCodec.normalizeIncomingCommand(MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED),
         )
+        assertEquals(
+            MediaBridgeContract.CMD_REQUEST_STOP_RECORDING,
+            CameraProtocolCodec.normalizeIncomingCommand(MediaBridgeContract.CMD_CANCEL_PHONE_RECORDING),
+        )
     }
 
     @Test
@@ -96,7 +105,10 @@ class CameraProtocolCodecTest {
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds(null))
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds("off"))
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds("disabled"))
+        assertEquals(0, CameraProtocolCodec.parseTimerSeconds("false"))
         assertEquals(0, CameraProtocolCodec.parseTimerSeconds("0s"))
+        assertEquals(3, CameraProtocolCodec.parseTimerSeconds("on"))
+        assertEquals(3, CameraProtocolCodec.parseTimerSeconds("true"))
         assertEquals(2, CameraProtocolCodec.parseTimerSeconds("2"))
         assertEquals(3, CameraProtocolCodec.parseTimerSeconds("3s"))
         assertEquals(5, CameraProtocolCodec.parseTimerSeconds("TIMER_5S"))
@@ -114,6 +126,8 @@ class CameraProtocolCodecTest {
     fun clampsAndStepsZoomLevelsAndResolvesLensAndFlash() {
         assertEquals(1.0, CameraProtocolCodec.parseZoomLevel("0.2"), 0.001)
         assertEquals(2.5, CameraProtocolCodec.parseZoomLevel("2.5x"), 0.001)
+        assertEquals(1.5, CameraProtocolCodec.parseZoomLevel("150"), 0.001)
+        assertEquals(10.0, CameraProtocolCodec.parseZoomLevel("1000"), 0.001)
         assertEquals(10.0, CameraProtocolCodec.parseZoomLevel("99.0"), 0.001)
         assertEquals(1.0, CameraProtocolCodec.clampZoomLevel(Double.NaN), 0.001)
         assertEquals(1.5, CameraProtocolCodec.stepZoom(1.0, increase = true), 0.001)
@@ -155,9 +169,16 @@ class CameraProtocolCodecTest {
     @Test
     fun parsesWatchMajorVersionAndBuildsCurrentStatesSnapshot() {
         assertEquals(5, CameraProtocolCodec.parseWatchMajorVersion("5.0.00.31"))
+        assertEquals(5, CameraProtocolCodec.parseWatchMajorVersion("""{"appVersion":"5.0.00.33"}"""))
         assertEquals(2, CameraProtocolCodec.parseWatchMajorVersion("2.1.00.10"))
         assertEquals(0, CameraProtocolCodec.parseWatchMajorVersion(""))
         assertEquals(0, CameraProtocolCodec.parseWatchMajorVersion(null))
+
+        val v2Profile = WatchCameraProtocolProfile.resolve("2.1.00.10", "wifi")
+        val legacyStatesJson = CameraProtocolCodec.buildCurrentStatesJson(profile = v2Profile)
+        assertTrue(legacyStatesJson.contains("\"modeName\":\"Photo\""))
+        assertFalse(legacyStatesJson.contains("\"supportFlashType\""))
+        assertFalse(legacyStatesJson.contains("\"resizableMode\""))
 
         val statesJson = CameraProtocolCodec.buildCurrentStatesJson(
             modeName = "Photo",
@@ -180,9 +201,18 @@ class CameraProtocolCodecTest {
         assertTrue(statesJson.contains("\"previewWidth\":640"))
         assertTrue(statesJson.contains("\"previewHeight\":640"))
         assertTrue(statesJson.contains("\"callStatus\":\"call_state_off\""))
+        assertTrue(statesJson.contains("\"motionPhotoState\":\"off\""))
         val specialStatesJson = CameraProtocolCodec.buildSpecialStatesZoomJson()
         assertTrue(specialStatesJson.contains("\"supportTouchFocus\":true"))
+        assertTrue(specialStatesJson.contains("\"oneui\":70000"))
         assertTrue(specialStatesJson.contains("\"oneUiVersion\":70000"))
+        assertTrue(specialStatesJson.contains("\"mirroring_type\":\"bt\""))
+
+        val motionPhotoJson = CameraProtocolCodec.buildSpecialStatesMotionPhotoJson("on")
+        assertEquals("""{"motionPhotoState":"on"}""", motionPhotoJson)
+        assertEquals("on", CameraProtocolCodec.normalizeMotionPhotoState("on", "off"))
+        assertEquals("off", CameraProtocolCodec.normalizeMotionPhotoState("0", "on"))
+        assertEquals("auto", CameraProtocolCodec.normalizeMotionPhotoState("auto", "off"))
 
         val touchCoords = CameraProtocolCodec.parseTouchFocusCoordinates("""{"touchX":320.5,"touchY":180.25}""")
         assertNotNull(touchCoords)

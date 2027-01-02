@@ -33,8 +33,13 @@ object MediaBridgeContract {
     const val EXTRA_HANDLED = "handled"
     const val EXTRA_REPLY_COMMANDS = "reply_commands"
     const val EXTRA_REPLY_VALUES = "reply_values"
+    const val EXTRA_REPLY_MESSENGER = "reply_messenger"
     const val EXTRA_SESSION_GEN = "session_gen"
     const val EXTRA_STOP_REASON = "stop_reason"
+
+    // ---- Binder Messenger callback message codes (WearBridge -> Watch Plugin async push) ----
+    const val MSG_CAMERA_STATE_PUSH = 1
+    const val MSG_CAMERA_THUMBNAIL_PUSH = 2
 
     // ---- Camera preview background stop reasons ----
     const val REASON_CAMERA_BACKGROUNDED = "camera_backgrounded"
@@ -46,6 +51,8 @@ object MediaBridgeContract {
     const val EXTRA_VALUE = "value"
     const val EXTRA_PLUGIN_PACKAGE = "plugin_package"
     const val EXTRA_WATCH_BT_MAC = "watch_bt_mac"
+    const val EXTRA_WATCH_APP_VERSION = "watch_app_version"
+    const val EXTRA_WATCH_MIRRORING_TYPE = "watch_mirroring_type"
     const val EXTRA_THUMBNAIL_BYTES = "thumbnail_bytes"
     const val EXTRA_MIME_TYPE = "mime_type"
     const val EXTRA_TIMESTAMP = "timestamp"
@@ -64,11 +71,15 @@ object MediaBridgeContract {
     const val PATH_CAMERA_CONTROLLER = "/camera_controller"
     const val PATH_CAMERA_CONTROLLER_OOBE = "/camera_controller_oobe"
     const val PATH_CAMERA_CONTROLLER_IMAGE = "/camera_controller_image"
+    const val ONE_UI_VERSION_BT_MIRRORING_MIN = 50101
+    const val ONE_UI_VERSION_ASSIST_PANEL_MIN = 90000
     const val OOBE_ENABLE_ONE_UI_VERSION = 70000
     const val OOBE_ENABLE_ONE_UI_VERSION_STR = "70000"
     const val OOBE_APP_DISABLE = "app_disable"
 
-    // ---- Camera Controller Watch -> Phone command IDs (verified against ProviderConstant.java) ----
+    // ---- Camera Controller Watch -> Phone command IDs (verified against ProviderConstant.java & v5.0.00.33) ----
+    const val CMD_NOTIFY_APP_VERSION = "notify-app-version"
+    const val CMD_NOTIFY_MIRRORING_TYPE = "notify-camera-controller-mirroring-type"
     const val CMD_REQUEST_CAMERA_START = "request-camera-start"
     const val CMD_NOTIFY_APP_LAUNCHED = "notify-camera-controller-app-launched"
     const val CMD_NOTIFY_APP_PAUSED = "notify-camera-controller-app-paused"
@@ -76,8 +87,12 @@ object MediaBridgeContract {
     const val CMD_REQUEST_CAMERA_TERMINATE = "request-camera-terminate"
     const val CMD_NOTIFY_APP_TERMINATED = "notify-camera-controller-app-terminated"
     const val CMD_REQUEST_TAKE_PICTURE = "request-take-picture"
+    const val CMD_REQUEST_START_BURST = "request-start-burst"
+    const val CMD_REQUEST_STOP_BURST = "request-stop-burst"
+    const val CMD_REQUEST_STOP_SINGLE_TAKE = "request-stop-single-take-capture"
     const val CMD_REQUEST_START_RECORDING = "request-start-recording"
     const val CMD_REQUEST_STOP_RECORDING = "request-stop-recording"
+    const val CMD_CANCEL_PHONE_RECORDING = "cancel-phone-recording"
     const val CMD_REQUEST_PAUSE_RECORDING = "request-pause-recording"
     const val CMD_REQUEST_RESUME_RECORDING = "request-resume-recording"
     const val CMD_REQUEST_SWITCH_TO_PHOTO = "request-switch-to-photo"
@@ -90,17 +105,19 @@ object MediaBridgeContract {
     const val CMD_DECREASE_ZOOM_VALUE = "decrease-zoom-value"
     const val CMD_SET_LENS_STATE = "set-lens-state"
     const val CMD_SET_FLASH_STATE = "set-flash-state"
+    const val CMD_REQUEST_MOTION_PHOTO = "request-motion-photo"
     const val CMD_SET_TOUCH_FOCUS = "set-touch-focus"
     const val CMD_REQUEST_WFD_ON = "request-wfd-on"
     const val CMD_REQUEST_WFD_DISCONNECT = "request-wfd-disconnect"
     const val CMD_NOTIFY_IS_WATCH_MEMORY_FULL = "notify-is-watch-memory-full"
 
-    // ---- Camera Controller Phone -> Watch state/event IDs (verified against ProviderConstant.java) ----
+    // ---- Camera Controller Phone -> Watch state/event IDs (verified against ProviderConstant.java & v5.0.00.33) ----
     const val EVT_ON_CAMERA_STARTED = "on-camera-started"
     const val EVT_ON_CAMERA_TERMINATED = "on-camera-terminated"
     const val EVT_ON_PICTURE_TAKEN = "on-picture-taken"
     const val EVT_ON_START_CAPTURE = "on-start-capture"
     const val EVT_ON_STOP_CAPTURE = "on-stop-capture"
+    const val EVT_ON_STOP_BURST = "on-stop-burst"
     const val EVT_ON_START_RECORDING = "on-start-recording"
     const val EVT_ON_STOP_RECORDING = "on-stop-recording"
     const val EVT_ON_PAUSE_RECORDING = "on-pause-recording"
@@ -116,8 +133,10 @@ object MediaBridgeContract {
     const val EVT_ON_SET_ZOOM_RANGE = "on-set-zoom-range"
     const val EVT_ON_SET_LENS_STATE = "on-set-lens-state"
     const val EVT_ON_SET_FLASH_STATE = "on-set-flash-state"
+    const val EVT_ON_SET_MOTION_PHOTO = "on-set-motion-photo"
     const val EVT_ON_SET_SUPPORTED = "on-set-supported"
     const val EVT_ON_SUPPORT_PHOTO_VIDEO_MODE_CHANGE = "on-support-photo-video-mode-change"
+    const val EVT_ON_UPDATE_THUMBNAIL = "on-update-thumbnail"
     const val EVT_ON_UPDATE_THUMBNAIL2 = "on-update-thumbnail2"
     const val EVT_REQUEST_IS_WATCH_MEMORY_FULL = "request-is-watch-memory-full"
     const val EVT_SCREEN_UNLOCKED = "screen-unlocked"

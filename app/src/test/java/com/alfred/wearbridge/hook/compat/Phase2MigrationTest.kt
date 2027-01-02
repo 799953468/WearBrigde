@@ -245,6 +245,33 @@ class Phase2MigrationTest {
         val disabledCam = missingGuardManifest.units.getValue(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)
         assertEquals(StaticUnitStatus.INCOMPATIBLE_STATIC, disabledCam.status)
         assertTrue(disabledCam.summaryReason!!.contains("DEPENDENCY_UNAVAILABLE"))
+
+        // Future plugin build renames ServiceConnection.parseReceivedMessageFromConsumer -> DexKit signature resolves it!
+        val renamedParseMethods = cameraMethods.map { m ->
+            if (m.name == "parseReceivedMessageFromConsumer") {
+                m.copy(
+                    name = "handleConsumerMessage",
+                    paramTypes = listOf("java.lang.String", "java.lang.String"),
+                    strings = setOf(
+                        MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+                        MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+                    ),
+                )
+            } else {
+                m
+            }
+        }
+        val renamedManifest = runScan(PackageNames.PLUGIN, "2.3.1", 203010000L, InMemoryDexSession(methods = renamedParseMethods))
+        val renamedCamUnit = renamedManifest.units.getValue(WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER)
+        assertEquals(StaticUnitStatus.DEGRADED, renamedCamUnit.status)
+        assertEquals(
+            "handleConsumerMessage",
+            renamedCamUnit.points.getValue("service_conn_parse_msg").members.single().name,
+        )
+        assertEquals(
+            StrategyKind.DEX_SIGNATURE,
+            renamedCamUnit.points.getValue("service_conn_parse_msg").strategyUsed,
+        )
     }
 
     @Test

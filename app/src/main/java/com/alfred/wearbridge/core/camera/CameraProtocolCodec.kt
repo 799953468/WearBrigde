@@ -37,8 +37,12 @@ object CameraProtocolCodec {
         MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE,
         MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED,
         MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE,
+        MediaBridgeContract.CMD_REQUEST_START_BURST,
+        MediaBridgeContract.CMD_REQUEST_STOP_BURST,
+        MediaBridgeContract.CMD_REQUEST_STOP_SINGLE_TAKE,
         MediaBridgeContract.CMD_REQUEST_START_RECORDING,
         MediaBridgeContract.CMD_REQUEST_STOP_RECORDING,
+        MediaBridgeContract.CMD_CANCEL_PHONE_RECORDING,
         MediaBridgeContract.CMD_REQUEST_PAUSE_RECORDING,
         MediaBridgeContract.CMD_REQUEST_RESUME_RECORDING,
         MediaBridgeContract.CMD_REQUEST_SWITCH_TO_PHOTO,
@@ -51,6 +55,7 @@ object CameraProtocolCodec {
         MediaBridgeContract.CMD_DECREASE_ZOOM_VALUE,
         MediaBridgeContract.CMD_SET_LENS_STATE,
         MediaBridgeContract.CMD_SET_FLASH_STATE,
+        MediaBridgeContract.CMD_REQUEST_MOTION_PHOTO,
         MediaBridgeContract.CMD_SET_TOUCH_FOCUS,
     )
 
@@ -81,11 +86,48 @@ object CameraProtocolCodec {
     /** Returns `true` when [msgId] touches Samsung `SemWifiDisplay` APIs unavailable on AOSP. */
     fun isUnsafeWfdCommand(msgId: String?): Boolean = msgId != null && msgId in UNSAFE_WFD_COMMANDS
 
-    /** Normalizes watch launch events into [MediaBridgeContract.CMD_REQUEST_CAMERA_START]. */
-    fun normalizeIncomingCommand(msgId: String): String = when (msgId) {
-        MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED -> MediaBridgeContract.CMD_REQUEST_CAMERA_START
-        MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED -> MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE
-        else -> msgId
+    /** Normalizes watch launch/terminate/recording aliases into canonical command IDs. */
+    fun normalizeIncomingCommand(msgId: String): String {
+        return when (msgId) {
+            MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED -> MediaBridgeContract.CMD_REQUEST_CAMERA_START
+            MediaBridgeContract.CMD_NOTIFY_APP_TERMINATED -> MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE
+            MediaBridgeContract.CMD_CANCEL_PHONE_RECORDING -> MediaBridgeContract.CMD_REQUEST_STOP_RECORDING
+            else -> msgId
+        }
+    }
+
+    /**
+     * Extracts the watch Camera Controller app version from either a JSON `notify-app-version`
+     * payload (`{"appVersion":"5.0.00.33"}`) or a legacy plain version string (`"3.0.00.10"`).
+     */
+    fun parseWatchVersionPayload(raw: String?): String? {
+        if (raw.isNullOrBlank()) {
+            return null
+        }
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val fromJson = extractJsonRawOrStringValue(trimmed, "appVersion")
+                ?: extractJsonRawOrStringValue(trimmed, "version")
+            return fromJson?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        return trimmed.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Extracts the watch mirroring mode token (`"bt"`, `"wifi"`, `"none"`) from either a JSON
+     * `notify-camera-controller-mirroring-type` payload (`{"mirroringType":"bt"}`) or a plain string.
+     */
+    fun parseMirroringTypePayload(raw: String?): String? {
+        if (raw.isNullOrBlank()) {
+            return null
+        }
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val fromJson = extractJsonRawOrStringValue(trimmed, "mirroringType")
+                ?: extractJsonRawOrStringValue(trimmed, "mirroring_type")
+            return fromJson?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        return trimmed.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -124,7 +166,7 @@ object CameraProtocolCodec {
 
     /**
      * Encodes the `on-set-current-states` JSON snapshot matching Samsung Watch Camera Controller
-     * `com.samsung.android.watch.cameracontroller.model.message.CurrentStates` (v5.0.00.31).
+     * `com.samsung.android.watch.cameracontroller.model.message.CurrentStates` across v2.x–v5.0.00.33+.
      *
      * Key type constraints enforced by the watch app's Gson deserialization:
      * - `isSupported`, `zoomLevel`, `zoomMin`, `zoomMax`, `zoomStep`, `timeStamp`,
@@ -141,10 +183,13 @@ object CameraProtocolCodec {
         flashState: String = "off",
         zoomLevel: Double = 1.0,
         isRecording: Boolean = false,
+        motionPhotoState: String = "off",
+        profile: WatchCameraProtocolProfile = WatchCameraProtocolProfile.DEFAULT,
     ): String {
         val normalizedTimer = normalizeTimerSeconds(timerSeconds)
         val timerToken = timerSecondsToProtocolValue(normalizedTimer)
         val normalizedFlash = normalizeFlashState(flashState, current = "off")
+        val normalizedMotionPhoto = normalizeMotionPhotoState(motionPhotoState, current = "off")
         val zoomProtocol = zoomMultiplierToProtocolValue(zoomLevel)
         return buildString {
             append('{')
@@ -163,28 +208,55 @@ object CameraProtocolCodec {
             append("\"previewHeight\":").append(DEFAULT_PREVIEW_HEIGHT).append(',')
             append("\"orientation\":0,")
             append("\"callStatus\":\"call_state_off\",")
-            append("\"isStorageAvailable\":1,")
-            append("\"supportNewTimerConcept\":false,")
-            append("\"isStorageFull\":false,")
-            append("\"supportSingletakeVideoSnapshot\":false,")
-            append("\"motionPhotoState\":\"off\",")
-            append("\"motionPhotoSupportedMode\":false,")
-            append("\"supportMotionPhotoAuto\":false,")
-            append("\"supportFlashType\":\"notSupport\",")
-            append("\"switchCameraAvailable\":true,")
-            append("\"unavailableTemporarily\":\"\",")
-            append("\"resizableMode\":false")
+            append("\"isStorageAvailable\":1")
+            if (profile.includeExtendedV5CurrentStateFields) {
+                append(",\"supportNewTimerConcept\":false,")
+                append("\"isStorageFull\":false,")
+                append("\"supportSingletakeVideoSnapshot\":false,")
+                append("\"motionPhotoState\":\"").append(escapeJson(normalizedMotionPhoto)).append("\",")
+                append("\"motionPhotoSupportedMode\":false,")
+                append("\"supportMotionPhotoAuto\":false,")
+                append("\"supportFlashType\":\"notSupport\",")
+                append("\"switchCameraAvailable\":true,")
+                append("\"unavailableTemporarily\":\"\",")
+                append("\"resizableMode\":false")
+            }
             append('}')
         }
     }
 
     /**
      * Encodes `on-set-special-states` payload enabling watch zoom controls, tap-to-focus, and
-     * refreshing `oneUiVersion` (`70000`) so the watch persists `isBtMirroringSupported() == true`.
+     * refreshing `oneui` (`SyncConstants$MessageKey.ONE_UI_VERSION = "oneui"`) plus `mirroring_type`
+     * (`SyncConstants$MessageKey.PHONE_MIRRORING_TYPE = "mirroring_type"`) so the watch persists
+     * `phoneOneUiVersion` and keeps Bluetooth mirroring active across v3.x–v5.0.00.33+.
+     *
+     * Also keeps `"oneUiVersion"` alongside `"oneui"` for legacy compatibility.
      */
-    fun buildSpecialStatesZoomJson(): String =
-        "{\"supportZoom\":true,\"isZoomAvailable\":true,\"zoomCategory\":\"LEVEL\"," +
-            "\"supportTouchFocus\":true,\"oneUiVersion\":${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION}}"
+    fun buildSpecialStatesZoomJson(
+        oneUiVersion: Int = MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION,
+        mirroringType: String? = WatchMirroringMode.BT.wireToken,
+    ): String {
+        return buildString {
+            append('{')
+            append("\"supportZoom\":true,")
+            append("\"isZoomAvailable\":true,")
+            append("\"zoomCategory\":\"LEVEL\",")
+            append("\"supportTouchFocus\":true,")
+            append("\"oneui\":").append(oneUiVersion).append(',')
+            append("\"oneUiVersion\":").append(oneUiVersion)
+            if (!mirroringType.isNullOrBlank()) {
+                append(",\"mirroring_type\":\"").append(escapeJson(mirroringType.trim())).append('"')
+            }
+            append('}')
+        }
+    }
+
+    /** Encodes a targeted `on-set-special-states` update for `motionPhotoState` (v5.0.00.33+ / OneUI 9). */
+    fun buildSpecialStatesMotionPhotoJson(motionPhotoState: String): String {
+        val normalized = normalizeMotionPhotoState(motionPhotoState, current = "off")
+        return "{\"motionPhotoState\":\"${escapeJson(normalized)}\"}"
+    }
 
     /**
      * Parses watch `set-touch-focus` JSON payload `{"touchX":320.0,"touchY":240.0}` into
@@ -229,16 +301,24 @@ object CameraProtocolCodec {
     }
 
     /**
-     * Parses watch timer strings (`"off"`, `"0"`, `"2"`, `"3"`, `"3s"`, `"5"`, `"5s"`, `"10"`, `"10s"`,
-     * `"TIMER_5S"`, etc.) into one of the supported Tier A countdown durations: `0`, `2`, `3`, `5`, or `10` seconds.
+     * Parses watch timer strings (`"off"`, `"on"`, `"0"`, `"2"`, `"3"`, `"3s"`, `"5"`, `"5s"`,
+     * `"10"`, `"10s"`, `"TIMER_5S"`, etc.) into one of the supported Tier A countdown durations:
+     * `0`, `2`, `3`, `5`, or `10` seconds.
+     *
+     * Watch builds using `supportNewTimerConcept` send `"on"` (3-second countdown) / `"off"`.
      */
     fun parseTimerSeconds(raw: String?): Int {
-        if (raw.isNullOrBlank()) return 0
+        if (raw.isNullOrBlank()) {
+            return 0
+        }
         val normalized = raw.trim().lowercase()
         if (normalized == "off" || normalized == "none" || normalized == "disabled" ||
-            normalized == "0" || normalized == "0s" || normalized == "-1"
+            normalized == "false" || normalized == "0" || normalized == "0s" || normalized == "-1"
         ) {
             return 0
+        }
+        if (normalized == "on" || normalized == "true") {
+            return 3
         }
         val digits = normalized.filter { it.isDigit() }
         val parsed = digits.toIntOrNull() ?: return 0
@@ -270,12 +350,22 @@ object CameraProtocolCodec {
     fun zoomMultiplierToProtocolValue(level: Double): Int =
         (clampZoomLevel(level) * ZOOM_PROTOCOL_SCALE).roundToInt()
 
-    /** Parses a watch zoom level string and clamps it within `[MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL]`. */
+    /**
+     * Parses a watch zoom level string (either multiplier `"1.5"`/`"2.5x"` or Samsung's
+     * percentage-scaled integer `"100"`..`"1000"`) and clamps it within `[MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL]`.
+     */
     fun parseZoomLevel(raw: String?, fallback: Double = MIN_ZOOM_LEVEL): Double {
-        if (raw.isNullOrBlank()) return clampZoomLevel(fallback)
+        if (raw.isNullOrBlank()) {
+            return clampZoomLevel(fallback)
+        }
         val cleaned = raw.trim().removeSuffix("x").removeSuffix("X")
         val parsed = cleaned.toDoubleOrNull() ?: return clampZoomLevel(fallback)
-        return clampZoomLevel(parsed)
+        val normalized = if (parsed >= ZOOM_PROTOCOL_SCALE.toDouble()) {
+            parsed / ZOOM_PROTOCOL_SCALE.toDouble()
+        } else {
+            parsed
+        }
+        return clampZoomLevel(normalized)
     }
 
     fun clampZoomLevel(level: Double): Double {
@@ -322,14 +412,27 @@ object CameraProtocolCodec {
         }
     }
 
+    /** Normalizes motion photo state tokens (`"off"`, `"on"`, `"auto"`). */
+    fun normalizeMotionPhotoState(requested: String?, current: String = "off"): String {
+        return when (requested?.trim()?.lowercase()) {
+            "off", "0", "false" -> "off"
+            "on", "1", "true" -> "on"
+            "auto", "2" -> "auto"
+            else -> if (current.equals("on", ignoreCase = true)) {
+                "off"
+            } else {
+                "on"
+            }
+        }
+    }
+
     /**
-     * Parses the major version number from the watch Camera Controller app version string
-     * (e.g. `"5.0.00.31"` -> `5`), matching `AidlStubBinder.onUpdateThumbnail2` (`major >= 3`).
+     * Parses the major version number from the watch Camera Controller app version string or JSON
+     * `notify-app-version` payload (e.g. `"5.0.00.33"` or `{"appVersion":"5.0.00.33"}` -> `5`),
+     * matching `AidlStubBinder.onUpdateThumbnail2` (`major >= 3`).
      */
     fun parseWatchMajorVersion(versionName: String?): Int {
-        if (versionName.isNullOrBlank()) return 0
-        val firstSegment = versionName.trim().substringBefore('.')
-        return firstSegment.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        return WatchCameraVersion.parse(versionName)?.major ?: 0
     }
 
     /**

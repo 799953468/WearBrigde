@@ -660,6 +660,133 @@ class CameraBridgeControllerTest {
         assertTrue(pushedStates.isEmpty())
     }
 
+    @Test
+    fun adaptsSessionPayloadsAcrossWatchVersionsAndPrefersBinderCallbackOverBroadcast() {
+        val binderStates = mutableListOf<Triple<String, String, String>>()
+        val binderThumbnails = mutableListOf<Pair<String, CapturedThumbnail>>()
+        val broadcastStates = mutableListOf<Pair<String, String>>()
+        val broadcastThumbnails = mutableListOf<Pair<String, CapturedThumbnail>>()
+        val streamerCalls = mutableListOf<String>()
+        var binderAlive = true
+
+        val fakeThumb = CapturedThumbnail(
+            jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+            mimeType = MediaBridgeContract.MIME_IMAGE_JPEG,
+            timestampMs = 400_005_000L,
+        )
+        val fakeStreamer = object : CameraPreviewStreamer {
+            override fun startOrReconnect(watchBtMac: String?) {
+                streamerCalls.add("start:${watchBtMac.orEmpty()}")
+            }
+
+            override fun stop() {
+                streamerCalls.add("stop")
+            }
+        }
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }") },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ -> false },
+            fetchLatestThumbnail = { fakeThumb },
+            broadcastThumbnail = { pkg, thumb -> broadcastThumbnails.add(pkg to thumb) },
+            broadcastStatePush = { _, cmd, value -> broadcastStates.add(cmd to value) },
+            sleepMs = {},
+            nowMs = { 400_000_000L },
+            logger = {},
+            previewStreamer = fakeStreamer,
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+            sendStatePushViaBinder = { pkg, cmd, value ->
+                if (binderAlive) {
+                    binderStates.add(Triple(pkg, cmd, value))
+                    true
+                } else {
+                    false
+                }
+            },
+            sendThumbnailViaBinder = { pkg, thumb ->
+                if (binderAlive) {
+                    binderThumbnails.add(pkg to thumb)
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+
+        // 1. Watch 5.0.00.33 (BT): includes "oneui":70000, "mirroring_type":"bt", extended CurrentStates, starts BT streamer.
+        val v533Result = controller.handleCameraCommandForProvider(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+            watchAppVersion = """{"appVersion":"5.0.00.33"}""",
+            watchMirroringType = """{"mirroringType":"bt"}""",
+        )
+        assertTrue(v533Result.handled)
+        assertEquals("5.0.00.33", controller.currentState().watchAppVersion)
+        assertEquals("bt", controller.currentState().watchMirroringType)
+        assertEquals(1, streamerCalls.size)
+        val specialReply = v533Result.replies.first { it.first == MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES }.second
+        assertTrue(specialReply.contains("\"oneui\":70000"))
+        assertTrue(specialReply.contains("\"mirroring_type\":\"bt\""))
+        val currentReply = v533Result.replies.first { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES }.second
+        assertTrue(currentReply.contains("\"motionPhotoState\":\"off\""))
+
+        // 2. OneUI 9 / 5.0.00.33 motion photo toggle returns on-set-special-states with motionPhotoState.
+        val motionResult = controller.handleCameraCommandForProvider(
+            command = MediaBridgeContract.CMD_REQUEST_MOTION_PHOTO,
+            value = "on",
+            pluginPackage = PackageNames.PLUGIN,
+        )
+        assertEquals("on", controller.currentState().motionPhotoState)
+        assertTrue(
+            motionResult.replies.any {
+                it.first == MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES &&
+                    it.second.contains("\"motionPhotoState\":\"on\"")
+            },
+        )
+
+        // 3. Async capture & thumbnail prefer Binder callback channel when alive (bypassing BroadcastQueue).
+        controller.handleCameraCommandForProvider(
+            command = MediaBridgeContract.CMD_REQUEST_TAKE_PICTURE,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN,
+        )
+        assertTrue(broadcastStates.isEmpty())
+        assertTrue(broadcastThumbnails.isEmpty())
+        assertTrue(binderStates.any { it.second == MediaBridgeContract.EVT_ON_PICTURE_TAKEN })
+        assertEquals(1, binderThumbnails.size)
+
+        // 4. When Binder callback is unavailable/dead, async background-stop & push fall back cleanly to broadcast.
+        binderAlive = false
+        controller.pushStateToPlugin(
+            pluginPackage = PackageNames.PLUGIN,
+            command = MediaBridgeContract.EVT_ENABLE_WATCH_APP,
+            value = "123",
+        )
+        assertTrue(broadcastStates.any { it.first == MediaBridgeContract.EVT_ENABLE_WATCH_APP })
+
+        // 5. Legacy v2.x Wi-Fi watch skips BT RFCOMM streamer and omits extended v5 CurrentStates fields.
+        streamerCalls.clear()
+        val v2Result = controller.handleCameraCommandForProvider(
+            command = MediaBridgeContract.CMD_REQUEST_CAMERA_START,
+            value = "",
+            pluginPackage = PackageNames.WATER_PLUGIN,
+            watchBtMac = "B0:64:E0:0D:8F:E3",
+            watchAppVersion = "2.1.00.10",
+            watchMirroringType = "wifi",
+        )
+        assertTrue(v2Result.handled)
+        assertTrue("Legacy v2 wifi watch must not start BT RFCOMM streamer", streamerCalls.isEmpty())
+        val v2Current = v2Result.replies.first { it.first == MediaBridgeContract.EVT_ON_SET_CURRENT_STATES }.second
+        assertFalse(v2Current.contains("\"resizableMode\""))
+        val v2Special = v2Result.replies.first { it.first == MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES }.second
+        assertFalse(v2Special.contains("\"mirroring_type\""))
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {

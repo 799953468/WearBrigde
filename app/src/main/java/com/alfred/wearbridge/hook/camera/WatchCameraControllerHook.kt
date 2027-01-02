@@ -13,10 +13,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import android.os.SystemClock
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
+import com.alfred.wearbridge.core.camera.WatchCameraProtocolProfile
+import com.alfred.wearbridge.core.camera.WatchThumbnailProtocol
 import com.alfred.wearbridge.core.compat.CircuitBreakerEngine
 import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -84,23 +89,33 @@ internal object WatchCameraControllerHook {
     private const val MEMORY_CHECK_FALLBACK_DELAY_MS = 1_500L
     private const val HANDSHAKE_DEBOUNCE_MS = 2_500L
     private const val PRESENTATION_SETTLE_MS = 250L
+    private const val AUTO_OOBE_HEAL_DEBOUNCE_MS = 30_000L
 
     private data class PendingThumbnail(
         val bitmap: Bitmap,
         val type: Int,
+        val legacyV1: Boolean,
         val fallbackTask: ScheduledFuture<*>?,
     )
 
     private val receiverRegistered = AtomicBoolean(false)
     private val cachedContextRef = AtomicReference<Context?>(null)
+    private val cachedClassLoaderRef = AtomicReference<ClassLoader?>(null)
     private val serviceConnectionRef = AtomicReference<Any?>(null)
     private val pendingThumbnailRef = AtomicReference<PendingThumbnail?>(null)
+    private val watchAppVersionRef = AtomicReference<String?>(null)
+    private val watchMirroringTypeRef = AtomicReference<String?>(null)
     private val lastHandshakeElapsedMs = AtomicLong(Long.MIN_VALUE)
+    private val lastAutoOobeHealElapsedMs = AtomicLong(Long.MIN_VALUE)
     @Volatile
     private var hostPackageName: String = PackageNames.PLUGIN
 
     @Volatile
     private var resolvedNodeManagerCtor: Constructor<*>? = null
+
+    private val replyMessengerLock = Any()
+    @Volatile
+    private var replyMessengerInstance: Messenger? = null
 
     val managedModule: ManagedHookModule = object : ManagedHookModule {
         override val unitId: String = WearBridgeHookCatalog.UNIT_PLUGIN_CAMERA_CONTROLLER
@@ -150,6 +165,7 @@ internal object WatchCameraControllerHook {
 
         hostPackageName = target.packageName
         val cl = target.classLoader
+        cachedClassLoaderRef.set(cl)
         resolvedNodeManagerCtor = context.optionalCtor("node_manager_ctor")
 
         // 1. SupportApi capability flags (all REQUIRED -> fail-fast & atomic rollback if unbound).
@@ -289,8 +305,29 @@ internal object WatchCameraControllerHook {
                     ?: return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
                 val value = (chain.args.getOrNull(1) as? String).orEmpty()
 
-                if (msgId == "notify-camera-controller-mirroring-type") {
-                    HookLog.i("camera controller: watch mirroring type=$value")
+                if (msgId == MediaBridgeContract.CMD_NOTIFY_APP_VERSION) {
+                    val parsedVersion = CameraProtocolCodec.parseWatchVersionPayload(value)
+                    if (parsedVersion != null) {
+                        watchAppVersionRef.set(parsedVersion)
+                        HookLog.i("camera controller: watch app version=$parsedVersion")
+                    }
+                    return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
+                }
+
+                if (msgId == MediaBridgeContract.CMD_NOTIFY_MIRRORING_TYPE) {
+                    val parsedType = CameraProtocolCodec.parseMirroringTypePayload(value)
+                    if (parsedType != null) {
+                        watchMirroringTypeRef.set(parsedType)
+                    }
+                    val profile = resolveCurrentWatchProfile(sc)
+                    HookLog.i(
+                        "camera controller: watch mirroring type=$value " +
+                            "(parsed=${parsedType ?: "unknown"}, watchVersion=${profile.version?.raw ?: "unknown"})",
+                    )
+                    if (profile.shouldHealOobeOneUiVersion && ctx != null) {
+                        maybeTriggerAutoOobeHeal(ctx, cl)
+                    }
+                    return@hookExecutable CircuitBreakerEngine.BeforeResult.Proceed
                 }
 
                 if (CameraProtocolCodec.isUnsafeWfdCommand(msgId)) {
@@ -322,7 +359,13 @@ internal object WatchCameraControllerHook {
                             lastHandshakeElapsedMs.set(SystemClock.elapsedRealtime())
                         }
                     }
-                    forwardCommandToWearBridge(ctx, cl, normalizedCmd, value)
+                    forwardCommandToWearBridge(
+                        context = ctx,
+                        cl = cl,
+                        sc = sc,
+                        command = normalizedCmd,
+                        value = value,
+                    )
                     return@hookExecutable if (
                         msgId == MediaBridgeContract.CMD_NOTIFY_APP_PAUSED ||
                         msgId == MediaBridgeContract.CMD_NOTIFY_APP_RESUMED
@@ -404,7 +447,22 @@ internal object WatchCameraControllerHook {
 
     private fun handleIncomingThumbnail(context: Context, cl: ClassLoader, intent: Intent) {
         val bytes = intent.getByteArrayExtra(MediaBridgeContract.EXTRA_THUMBNAIL_BYTES) ?: return
-        if (bytes.isEmpty()) return
+        val mime = intent.getStringExtra(MediaBridgeContract.EXTRA_MIME_TYPE).orEmpty()
+        handleThumbnailBytes(context, cl, bytes, mime)
+    }
+
+    private fun handleThumbnailBytes(
+        context: Context,
+        cl: ClassLoader,
+        bytes: ByteArray,
+        mime: String,
+    ) {
+        if (!isEnabled()) {
+            return
+        }
+        if (bytes.isEmpty()) {
+            return
+        }
 
         val bitmap = decodeBoundedBitmap(bytes) ?: run {
             HookLog.e("camera controller: failed to decode thumbnail bytes (${bytes.size}B)")
@@ -415,46 +473,65 @@ internal object WatchCameraControllerHook {
             HookLog.e("camera controller: ServiceConnection unavailable for thumbnail reply")
             return
         }
-        val mime = intent.getStringExtra(MediaBridgeContract.EXTRA_MIME_TYPE).orEmpty()
         val thumbType = if (mime.startsWith("video/", ignoreCase = true)) {
             MediaBridgeContract.THUMBNAIL_TYPE_VIDEO
         } else {
             MediaBridgeContract.THUMBNAIL_TYPE_PHOTO
         }
 
-        val watchVersion = runOrNull {
-            Reflect.callMethod(sc, "getCameraControllerAppVersion") as? String
-        }
-        val major = CameraProtocolCodec.parseWatchMajorVersion(watchVersion)
-        if (major >= 3) {
-            // Match AidlStubBinder.onUpdateThumbnail2 (v3+): query watch memory first, with a
-            // short fallback flush so the thumbnail always lands even if watch skips the reply.
-            val fallbackTask = worker.schedule(
-                {
-                    flushPendingThumbnail(sc)
-                },
-                MEMORY_CHECK_FALLBACK_DELAY_MS,
-                TimeUnit.MILLISECONDS,
-            )
-            val previous = pendingThumbnailRef.getAndSet(
-                PendingThumbnail(bitmap = bitmap, type = thumbType, fallbackTask = fallbackTask),
-            )
-            previous?.fallbackTask?.cancel(false)
-            previous?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-            sendStringMessageToWatch(sc, MediaBridgeContract.EVT_REQUEST_IS_WATCH_MEMORY_FULL, null)
-        } else {
-            pushThumbnailBitmapNow(sc, bitmap, thumbType)
+        val profile = resolveCurrentWatchProfile(sc)
+        when (profile.thumbnailProtocol) {
+            WatchThumbnailProtocol.MEMORY_CHECK_V3_PLUS -> {
+                // Match AidlStubBinder.onUpdateThumbnail2 (v3+): query watch memory first, with a
+                // short fallback flush so the thumbnail always lands even if watch skips the reply.
+                val fallbackTask = worker.schedule(
+                    {
+                        flushPendingThumbnail(sc)
+                    },
+                    MEMORY_CHECK_FALLBACK_DELAY_MS,
+                    TimeUnit.MILLISECONDS,
+                )
+                val previous = pendingThumbnailRef.getAndSet(
+                    PendingThumbnail(
+                        bitmap = bitmap,
+                        type = thumbType,
+                        legacyV1 = false,
+                        fallbackTask = fallbackTask,
+                    ),
+                )
+                previous?.fallbackTask?.cancel(false)
+                previous?.bitmap?.let {
+                    if (!it.isRecycled) {
+                        it.recycle()
+                    }
+                }
+                sendStringMessageToWatch(sc, MediaBridgeContract.EVT_REQUEST_IS_WATCH_MEMORY_FULL, null)
+            }
+
+            WatchThumbnailProtocol.DIRECT_V2 -> {
+                pushThumbnailBitmapNow(sc, bitmap, thumbType, legacyV1 = false)
+            }
+
+            WatchThumbnailProtocol.LEGACY_V1 -> {
+                pushThumbnailBitmapNow(sc, bitmap, thumbType, legacyV1 = true)
+            }
         }
     }
 
     private fun handleWatchMemoryReply(sc: Any?, value: String) {
-        if (sc == null) return
+        if (sc == null) {
+            return
+        }
         if (value.equals("false", ignoreCase = true)) {
             flushPendingThumbnail(sc)
         } else {
             val discarded = pendingThumbnailRef.getAndSet(null)
             discarded?.fallbackTask?.cancel(false)
-            discarded?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            discarded?.bitmap?.let {
+                if (!it.isRecycled) {
+                    it.recycle()
+                }
+            }
             HookLog.i("camera controller: watch reported memory full, skipped thumbnail push")
         }
     }
@@ -462,21 +539,39 @@ internal object WatchCameraControllerHook {
     private fun flushPendingThumbnail(sc: Any) {
         val pending = pendingThumbnailRef.getAndSet(null) ?: return
         pending.fallbackTask?.cancel(false)
-        if (pending.bitmap.isRecycled) return
-        pushThumbnailBitmapNow(sc, pending.bitmap, pending.type)
+        if (pending.bitmap.isRecycled) {
+            return
+        }
+        pushThumbnailBitmapNow(sc, pending.bitmap, pending.type, legacyV1 = pending.legacyV1)
     }
 
-    private fun pushThumbnailBitmapNow(sc: Any, bitmap: Bitmap, type: Int) {
+    private fun pushThumbnailBitmapNow(sc: Any, bitmap: Bitmap, type: Int, legacyV1: Boolean) {
         try {
-            sendIntMessageToWatch(sc, MediaBridgeContract.EVT_ON_UPDATE_THUMBNAIL2, type)
-            val sendBitmapMethod = Reflect.findMethodExact(
-                sc.javaClass,
-                "sendBitmap",
-                Bitmap::class.java,
-                Int::class.javaPrimitiveType!!,
+            val sendBitmapMethod = runOrNull {
+                Reflect.findMethodExact(
+                    sc.javaClass,
+                    "sendBitmap",
+                    Bitmap::class.java,
+                    Int::class.javaPrimitiveType!!,
+                )
+            } ?: Reflect.findMatchingMethod(sc.javaClass) { method ->
+                method.name.contains("send", ignoreCase = true) &&
+                    method.parameterTypes.size == 2 &&
+                    method.parameterTypes[0] == Bitmap::class.java &&
+                    method.parameterTypes[1] == Int::class.javaPrimitiveType
+            } ?: throw NoSuchMethodException("ServiceConnection.sendBitmap(Bitmap, int) not found")
+
+            if (legacyV1) {
+                sendStringMessageToWatch(sc, MediaBridgeContract.EVT_ON_UPDATE_THUMBNAIL, null)
+                sendBitmapMethod.invoke(sc, bitmap, -1)
+            } else {
+                sendIntMessageToWatch(sc, MediaBridgeContract.EVT_ON_UPDATE_THUMBNAIL2, type)
+                sendBitmapMethod.invoke(sc, bitmap, type)
+            }
+            HookLog.i(
+                "camera controller: pushed thumbnail (${bitmap.width}x${bitmap.height}, " +
+                    "type=$type, legacyV1=$legacyV1)",
             )
-            sendBitmapMethod.invoke(sc, bitmap, type)
-            HookLog.i("camera controller: pushed thumbnail (${bitmap.width}x${bitmap.height}, type=$type)")
         } catch (t: Throwable) {
             HookLog.e("camera controller: sendBitmap failed", t)
         } finally {
@@ -585,6 +680,7 @@ internal object WatchCameraControllerHook {
     private fun forwardCommandToWearBridge(
         context: Context?,
         cl: ClassLoader,
+        sc: Any?,
         command: String,
         value: String,
     ) {
@@ -594,6 +690,8 @@ internal object WatchCameraControllerHook {
         }
         val appContext = context.applicationContext ?: context
         val watchBtMac = resolveWatchBluetoothMac(cl)
+        val watchAppVersion = resolveCachedWatchVersion(sc)
+        val watchMirroringType = watchMirroringTypeRef.get()
         try {
             cameraIpcWorker.execute {
                 val deliveredViaProvider = tryForwardCommandViaProvider(
@@ -602,6 +700,8 @@ internal object WatchCameraControllerHook {
                     command = command,
                     value = value,
                     watchBtMac = watchBtMac,
+                    watchAppVersion = watchAppVersion,
+                    watchMirroringType = watchMirroringType,
                 )
                 if (!deliveredViaProvider) {
                     forwardCommandViaBroadcastFallback(
@@ -609,12 +709,21 @@ internal object WatchCameraControllerHook {
                         command = command,
                         value = value,
                         watchBtMac = watchBtMac,
+                        watchAppVersion = watchAppVersion,
+                        watchMirroringType = watchMirroringType,
                     )
                 }
             }
         } catch (t: Throwable) {
             HookLog.e("camera controller: cameraIpcWorker rejected command=$command", t)
-            forwardCommandViaBroadcastFallback(appContext, command, value, watchBtMac)
+            forwardCommandViaBroadcastFallback(
+                context = appContext,
+                command = command,
+                value = value,
+                watchBtMac = watchBtMac,
+                watchAppVersion = watchAppVersion,
+                watchMirroringType = watchMirroringType,
+            )
         }
     }
 
@@ -624,13 +733,25 @@ internal object WatchCameraControllerHook {
         command: String,
         value: String,
         watchBtMac: String?,
+        watchAppVersion: String?,
+        watchMirroringType: String?,
     ): Boolean {
+        val replyMessenger = ensureReplyMessenger(context, cl)
         val extras = Bundle().apply {
             putString(MediaBridgeContract.EXTRA_COMMAND, command)
             putString(MediaBridgeContract.EXTRA_VALUE, value)
             putString(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE, hostPackageName)
             if (watchBtMac != null) {
                 putString(MediaBridgeContract.EXTRA_WATCH_BT_MAC, watchBtMac)
+            }
+            if (!watchAppVersion.isNullOrBlank()) {
+                putString(MediaBridgeContract.EXTRA_WATCH_APP_VERSION, watchAppVersion)
+            }
+            if (!watchMirroringType.isNullOrBlank()) {
+                putString(MediaBridgeContract.EXTRA_WATCH_MIRRORING_TYPE, watchMirroringType)
+            }
+            if (replyMessenger != null) {
+                putParcelable(MediaBridgeContract.EXTRA_REPLY_MESSENGER, replyMessenger)
             }
         }
         val response = try {
@@ -658,7 +779,8 @@ internal object WatchCameraControllerHook {
         val replyCommands = response.getStringArrayList(MediaBridgeContract.EXTRA_REPLY_COMMANDS).orEmpty()
         val replyValues = response.getStringArrayList(MediaBridgeContract.EXTRA_REPLY_VALUES).orEmpty()
         HookLog.i(
-            "camera controller: delivered command=$command via provider (replies=${replyCommands.size})",
+            "camera controller: delivered command=$command via provider " +
+                "(replies=${replyCommands.size}, watchVersion=${watchAppVersion ?: "unknown"})",
         )
         for (index in replyCommands.indices) {
             val replyCmd = replyCommands[index]
@@ -683,6 +805,8 @@ internal object WatchCameraControllerHook {
         command: String,
         value: String,
         watchBtMac: String?,
+        watchAppVersion: String?,
+        watchMirroringType: String?,
     ) {
         try {
             BridgeBroadcasts.send(
@@ -696,12 +820,108 @@ internal object WatchCameraControllerHook {
                     if (watchBtMac != null) {
                         putExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC, watchBtMac)
                     }
+                    if (!watchAppVersion.isNullOrBlank()) {
+                        putExtra(MediaBridgeContract.EXTRA_WATCH_APP_VERSION, watchAppVersion)
+                    }
+                    if (!watchMirroringType.isNullOrBlank()) {
+                        putExtra(MediaBridgeContract.EXTRA_WATCH_MIRRORING_TYPE, watchMirroringType)
+                    }
                 },
                 foreground = true,
             )
             HookLog.i("camera controller: forwarded command=$command to WearBridge via broadcast fallback")
         } catch (t: Throwable) {
             HookLog.e("camera controller: failed to forward command=$command", t)
+        }
+    }
+
+    private fun ensureReplyMessenger(context: Context, cl: ClassLoader): Messenger? {
+        captureContext(context)
+        cachedClassLoaderRef.set(cl)
+        replyMessengerInstance?.let { return it }
+        synchronized(replyMessengerLock) {
+            replyMessengerInstance?.let { return it }
+            return runOrNull {
+                val thread = HandlerThread("WearBridge-CamReply").apply {
+                    isDaemon = true
+                    start()
+                }
+                val handler = object : Handler(thread.looper) {
+                    override fun handleMessage(msg: Message) {
+                        val callbackCtx = cachedContextRef.get() ?: return
+                        val callbackCl = cachedClassLoaderRef.get() ?: callbackCtx.classLoader
+                        val payload = msg.data ?: return
+                        when (msg.what) {
+                            MediaBridgeContract.MSG_CAMERA_STATE_PUSH -> {
+                                val cmd = payload.getString(MediaBridgeContract.EXTRA_COMMAND)?.trim().orEmpty()
+                                if (cmd.isEmpty()) {
+                                    return
+                                }
+                                val value = payload.getString(MediaBridgeContract.EXTRA_VALUE)
+                                worker.execute {
+                                    safely("messenger state push $cmd") {
+                                        deliverStatePushToWatch(callbackCtx, callbackCl, cmd, value)
+                                    }
+                                }
+                            }
+
+                            MediaBridgeContract.MSG_CAMERA_THUMBNAIL_PUSH -> {
+                                val bytes = payload.getByteArray(MediaBridgeContract.EXTRA_THUMBNAIL_BYTES)
+                                    ?: return
+                                val mime = payload.getString(MediaBridgeContract.EXTRA_MIME_TYPE).orEmpty()
+                                worker.execute {
+                                    safely("messenger thumbnail push") {
+                                        handleThumbnailBytes(callbackCtx, callbackCl, bytes, mime)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Messenger(handler).also {
+                    replyMessengerInstance = it
+                }
+            }
+        }
+    }
+
+    private fun resolveCachedWatchVersion(sc: Any?): String? {
+        val cached = watchAppVersionRef.get()?.takeIf { it.isNotBlank() }
+        if (cached != null) {
+            return cached
+        }
+        val fromPlugin = sc?.let { conn ->
+            runOrNull { Reflect.callMethod(conn, "getCameraControllerAppVersion") as? String }
+        }?.trim()?.takeIf { it.isNotEmpty() }
+        if (fromPlugin != null) {
+            watchAppVersionRef.set(fromPlugin)
+        }
+        return fromPlugin
+    }
+
+    private fun resolveCurrentWatchProfile(sc: Any?): WatchCameraProtocolProfile {
+        return WatchCameraProtocolProfile.resolve(
+            rawVersion = resolveCachedWatchVersion(sc),
+            rawMirroringType = watchMirroringTypeRef.get(),
+        )
+    }
+
+    private fun maybeTriggerAutoOobeHeal(context: Context, cl: ClassLoader) {
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastAutoOobeHealElapsedMs.get()
+        if (prev != Long.MIN_VALUE && now - prev in 0L until AUTO_OOBE_HEAL_DEBOUNCE_MS) {
+            return
+        }
+        if (!lastAutoOobeHealElapsedMs.compareAndSet(prev, now)) {
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        worker.execute {
+            HookLog.i(
+                "camera controller: watch reported wifi mirroring on BT-capable version; " +
+                    "auto-refreshing /camera_controller_oobe OneUI ${MediaBridgeContract.OOBE_ENABLE_ONE_UI_VERSION_STR}",
+            )
+            triggerWatchAppOobeSync(appContext, cl)
         }
     }
 
@@ -808,50 +1028,51 @@ internal object WatchCameraControllerHook {
 
     private fun sendStringMessageToWatch(sc: Any, msgId: String, value: String?) {
         safely("sendMessageToConsumer(String, String) $msgId") {
-            val method = Reflect.findMethodExact(
-                sc.javaClass,
-                "sendMessageToConsumer",
-                String::class.java,
-                String::class.java,
-            )
+            val method = findSendMessageMethod(sc.javaClass, String::class.java)
             method.invoke(sc, msgId, value)
         }
     }
 
     private fun sendIntMessageToWatch(sc: Any, msgId: String, value: Int) {
         safely("sendMessageToConsumer(String, Int) $msgId") {
-            val method = Reflect.findMethodExact(
-                sc.javaClass,
-                "sendMessageToConsumer",
-                String::class.java,
-                Int::class.javaPrimitiveType!!,
-            )
+            val method = findSendMessageMethod(sc.javaClass, Int::class.javaPrimitiveType!!)
             method.invoke(sc, msgId, value)
         }
     }
 
     private fun sendDoubleMessageToWatch(sc: Any, msgId: String, value: Double) {
         safely("sendMessageToConsumer(String, Double) $msgId") {
-            val method = Reflect.findMethodExact(
-                sc.javaClass,
-                "sendMessageToConsumer",
-                String::class.java,
-                Double::class.javaPrimitiveType!!,
-            )
+            val method = findSendMessageMethod(sc.javaClass, Double::class.javaPrimitiveType!!)
             method.invoke(sc, msgId, value)
         }
     }
 
     private fun sendBooleanMessageToWatch(sc: Any, msgId: String, value: Boolean) {
         safely("sendMessageToConsumer(String, Boolean) $msgId") {
-            val method = Reflect.findMethodExact(
-                sc.javaClass,
-                "sendMessageToConsumer",
-                String::class.java,
-                Boolean::class.javaPrimitiveType!!,
-            )
+            val method = findSendMessageMethod(sc.javaClass, Boolean::class.javaPrimitiveType!!)
             method.invoke(sc, msgId, value)
         }
+    }
+
+    private fun findSendMessageMethod(
+        scClass: Class<*>,
+        secondParamType: Class<*>,
+    ): java.lang.reflect.Method {
+        return runOrNull {
+            Reflect.findMethodExact(
+                scClass,
+                "sendMessageToConsumer",
+                String::class.java,
+                secondParamType,
+            )
+        } ?: Reflect.findMatchingMethod(scClass) { method ->
+            method.name.contains("sendMessage", ignoreCase = true) &&
+                method.parameterTypes.size == 2 &&
+                method.parameterTypes[0] == String::class.java &&
+                method.parameterTypes[1] == secondParamType
+        } ?: throw NoSuchMethodException(
+            "ServiceConnection.sendMessageToConsumer(String, ${secondParamType.simpleName}) not found",
+        )
     }
 
     private fun decodeBoundedBitmap(bytes: ByteArray): Bitmap? {

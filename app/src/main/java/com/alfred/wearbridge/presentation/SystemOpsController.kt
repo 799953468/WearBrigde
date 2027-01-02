@@ -550,15 +550,23 @@ internal class SystemOpsController(
     private fun notifyWatchCameraOobeSync() {
         for (pkg in PackageNames.PLUGIN_PACKAGES) {
             try {
-                BridgeBroadcasts.send(
-                    appContext,
-                    Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
-                        setPackage(pkg)
-                        putExtra(MediaBridgeContract.EXTRA_COMMAND, MediaBridgeContract.EVT_ENABLE_WATCH_APP)
-                        putExtra(MediaBridgeContract.EXTRA_TIMESTAMP, System.currentTimeMillis())
-                    },
+                container.cameraBridgeController.pushStateToPlugin(
+                    pluginPackage = pkg,
+                    command = MediaBridgeContract.EVT_ENABLE_WATCH_APP,
+                    value = System.currentTimeMillis().toString(),
                 )
             } catch (_: Throwable) {
+                try {
+                    BridgeBroadcasts.send(
+                        appContext,
+                        Intent(MediaBridgeContract.ACTION_CAMERA_STATE_PUSH).apply {
+                            setPackage(pkg)
+                            putExtra(MediaBridgeContract.EXTRA_COMMAND, MediaBridgeContract.EVT_ENABLE_WATCH_APP)
+                            putExtra(MediaBridgeContract.EXTRA_TIMESTAMP, System.currentTimeMillis())
+                        },
+                    )
+                } catch (_: Throwable) {
+                }
             }
         }
     }

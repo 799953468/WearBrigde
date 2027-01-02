@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.Messenger
 import android.os.Process
 import android.util.Log
 import android.widget.Toast
@@ -536,11 +537,20 @@ class BridgeEventProcessor(
         val value = intent.getStringExtra(MediaBridgeContract.EXTRA_VALUE).orEmpty()
         val pluginPackage = intent.getStringExtra(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE).orEmpty()
         val watchBtMac = intent.getStringExtra(MediaBridgeContract.EXTRA_WATCH_BT_MAC)
+        val watchAppVersion = intent.getStringExtra(MediaBridgeContract.EXTRA_WATCH_APP_VERSION)
+        val watchMirroringType = intent.getStringExtra(MediaBridgeContract.EXTRA_WATCH_MIRRORING_TYPE)
 
         if (config.reportEvents) {
             recordCameraCommandEvent(command, value)
         }
-        cameraBridgeController?.handleCameraCommandAndAwait(command, value, pluginPackage, watchBtMac)
+        cameraBridgeController?.handleCameraCommandAndAwait(
+            command = command,
+            value = value,
+            pluginPackage = pluginPackage,
+            watchBtMac = watchBtMac,
+            watchAppVersion = watchAppVersion,
+            watchMirroringType = watchMirroringType,
+        )
     }
 
     /**
@@ -552,6 +562,9 @@ class BridgeEventProcessor(
         value: String,
         pluginPackage: String,
         watchBtMac: String?,
+        watchAppVersion: String? = null,
+        watchMirroringType: String? = null,
+        replyMessenger: Messenger? = null,
     ): CameraCommandCallResult {
         val config = configRepository.currentSyncConfig()
         if (!config.cameraControllerEnabled) {
@@ -570,6 +583,9 @@ class BridgeEventProcessor(
             value = value,
             pluginPackage = pluginPackage,
             watchBtMac = watchBtMac,
+            watchAppVersion = watchAppVersion,
+            watchMirroringType = watchMirroringType,
+            replyMessenger = replyMessenger,
         )
     }
 
