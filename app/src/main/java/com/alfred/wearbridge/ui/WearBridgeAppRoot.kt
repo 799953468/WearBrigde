@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.health.connect.client.PermissionController
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -123,6 +124,12 @@ fun WearBridgeAppRoot(
         }
     }
 
+    val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract(),
+    ) { granted ->
+        onAction(AppUiAction.OnHealthConnectPermissionsResult(granted))
+    }
+
     val handleInspectCompatPackage: (String) -> Unit = { pkg ->
         val matchedAppId = state.adaptationState?.evaluationByPackage(pkg)?.appId
         if (matchedAppId != null) {
@@ -173,6 +180,14 @@ fun WearBridgeAppRoot(
                         )
                     } catch (_: Throwable) {
                         snackbarHostState.showSnackbar(message = "未找到可分享诊断文件的应用")
+                    }
+                }
+
+                is AppUiEffect.RequestHealthConnectPermissions -> {
+                    try {
+                        healthConnectPermissionLauncher.launch(effect.permissions)
+                    } catch (_: Throwable) {
+                        snackbarHostState.showSnackbar(message = "无法打开系统 Health Connect 授权页面")
                     }
                 }
             }

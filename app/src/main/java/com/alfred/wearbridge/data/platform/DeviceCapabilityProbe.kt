@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
+import androidx.health.connect.client.HealthConnectClient
 import com.alfred.wearbridge.core.contract.AlarmBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.platform.CapabilityAvailability
@@ -54,6 +55,7 @@ class DeviceCapabilityProbe(
 
         val clockResolution = probeClockResolution()
         val miHealthInstalled = isPackageInstalled(PackageNames.MI_HEALTH)
+        val healthConnectStatus = probeHealthConnectSdkStatus()
         val milinkInstalled = isPackageInstalled(PackageNames.MILINK_SERVICE)
         val milinkProviderPresent = milinkInstalled && hasContentProvider(
             WatchSystemIntegrationPolicy.MILINK_DEVICE_AUTHORITY,
@@ -61,10 +63,16 @@ class DeviceCapabilityProbe(
         )
         val miSoundRecorderInstalled = isPackageInstalled(PackageNames.SOUND_RECORDER)
         val colorOsSoundRecorderInstalled = isPackageInstalled(PackageNames.COLOROS_SOUND_RECORDER)
+        val flymeSoundRecorderInstalled = isPackageInstalled(PackageNames.FLYME_SOUND_RECORDER)
+        val vivoSoundRecorderInstalled = isPackageInstalled(PackageNames.VIVO_SOUND_RECORDER)
         val hasXiaomiCamera = profile.isXiaomiRom && hasActivity(
             ComponentName(PackageNames.CAMERA, XIAOMI_CAMERA_CLASS),
         )
+        val hasColorOsCamera = profile.romFamily == RomFamily.COLOR_OS &&
+            isPackageInstalled(PackageNames.COLOROS_CAMERA)
         val defaultCameraPkg = resolveDefaultCameraPackage()
+        val hasGoogleCamera = defaultCameraPkg == PackageNames.GOOGLE_CAMERA ||
+            (profile.romFamily == RomFamily.PIXEL_AOSP && isPackageInstalled(PackageNames.GOOGLE_CAMERA))
         val bluetoothPkg = PackageNames.BLUETOOTH_PACKAGES.firstOrNull(::isPackageInstalled)
         val powerAdapter = RomPowerAdapter.forProfile(profile)
 
@@ -85,6 +93,28 @@ class DeviceCapabilityProbe(
                     availability = CapabilityAvailability.MISSING_HOST_APP,
                     hostPackage = PackageNames.MI_HEALTH,
                     reason = "未安装小米运动健康",
+                )
+            },
+            CapabilityId.HEALTH_SINK_HEALTH_CONNECT to when (healthConnectStatus) {
+                HealthConnectClient.SDK_AVAILABLE -> CapabilityResolution(
+                    id = CapabilityId.HEALTH_SINK_HEALTH_CONNECT,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_HEALTH_CONNECT,
+                    hostPackage = PackageNames.HEALTH_CONNECT,
+                )
+
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> CapabilityResolution(
+                    id = CapabilityId.HEALTH_SINK_HEALTH_CONNECT,
+                    availability = CapabilityAvailability.MISSING_PREREQUISITE,
+                    hostPackage = PackageNames.HEALTH_CONNECT,
+                    reason = "需要更新系统健康连接组件（Health Connect）",
+                )
+
+                else -> CapabilityResolution(
+                    id = CapabilityId.HEALTH_SINK_HEALTH_CONNECT,
+                    availability = CapabilityAvailability.UNSUPPORTED_ROM,
+                    hostPackage = PackageNames.HEALTH_CONNECT,
+                    reason = "当前系统未启用 Android Health Connect 服务",
                 )
             },
             CapabilityId.RECORDER_EXPORT_MIUI to when {
@@ -108,31 +138,57 @@ class DeviceCapabilityProbe(
                     reason = "未安装小米录音机",
                 )
             },
-            CapabilityId.RECORDER_EXPORT_GENERIC to if (
-                profile.romFamily == RomFamily.COLOR_OS && colorOsSoundRecorderInstalled
-            ) {
-                CapabilityResolution(
+            CapabilityId.RECORDER_EXPORT_GENERIC to when {
+                profile.romFamily == RomFamily.COLOR_OS && colorOsSoundRecorderInstalled -> CapabilityResolution(
                     id = CapabilityId.RECORDER_EXPORT_GENERIC,
                     availability = CapabilityAvailability.AVAILABLE,
                     providerId = DeviceCapabilities.PROVIDER_COLOROS_RECORDER,
                     hostPackage = PackageNames.COLOROS_SOUND_RECORDER,
                 )
-            } else {
-                CapabilityResolution(
+
+                profile.romFamily == RomFamily.FLYME && flymeSoundRecorderInstalled -> CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_FLYME_RECORDER,
+                    hostPackage = PackageNames.FLYME_SOUND_RECORDER,
+                )
+
+                profile.romFamily == RomFamily.ORIGIN_OS && vivoSoundRecorderInstalled -> CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_VIVO_RECORDER,
+                    hostPackage = PackageNames.VIVO_SOUND_RECORDER,
+                )
+
+                else -> CapabilityResolution(
                     id = CapabilityId.RECORDER_EXPORT_GENERIC,
                     availability = CapabilityAvailability.AVAILABLE,
                     providerId = DeviceCapabilities.PROVIDER_GENERIC_RECORDER,
                 )
             },
-            CapabilityId.CAMERA_CONTROLLER to if (hasXiaomiCamera) {
-                CapabilityResolution(
+            CapabilityId.CAMERA_CONTROLLER to when {
+                hasXiaomiCamera -> CapabilityResolution(
                     id = CapabilityId.CAMERA_CONTROLLER,
                     availability = CapabilityAvailability.AVAILABLE,
                     providerId = DeviceCapabilities.PROVIDER_XIAOMI_CAMERA,
                     hostPackage = PackageNames.CAMERA,
                 )
-            } else {
-                CapabilityResolution(
+
+                hasColorOsCamera -> CapabilityResolution(
+                    id = CapabilityId.CAMERA_CONTROLLER,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_COLOROS_CAMERA,
+                    hostPackage = PackageNames.COLOROS_CAMERA,
+                )
+
+                hasGoogleCamera -> CapabilityResolution(
+                    id = CapabilityId.CAMERA_CONTROLLER,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_GOOGLE_CAMERA,
+                    hostPackage = PackageNames.GOOGLE_CAMERA,
+                )
+
+                else -> CapabilityResolution(
                     id = CapabilityId.CAMERA_CONTROLLER,
                     availability = CapabilityAvailability.AVAILABLE,
                     providerId = DeviceCapabilities.PROVIDER_DEFAULT_CAMERA,
@@ -164,6 +220,37 @@ class DeviceCapabilityProbe(
                     id = CapabilityId.HYPEROS_FOCUS_NOTIFICATION,
                     availability = CapabilityAvailability.UNSUPPORTED_ROM,
                     reason = "仅适用于小米 HyperOS",
+                )
+            },
+            CapabilityId.LIVE_CHARGING_CAPSULE to when {
+                profile.supportsHyperOsFocus -> CapabilityResolution(
+                    id = CapabilityId.LIVE_CHARGING_CAPSULE,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_HYPEROS_FOCUS,
+                )
+
+                profile.romFamily == RomFamily.COLOR_OS && profile.supportsAndroidLiveUpdates -> CapabilityResolution(
+                    id = CapabilityId.LIVE_CHARGING_CAPSULE,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_COLOROS_FLUID_CLOUD,
+                )
+
+                profile.supportsOriginOsAtomicIsland -> CapabilityResolution(
+                    id = CapabilityId.LIVE_CHARGING_CAPSULE,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_ORIGINOS_ATOMIC_ISLAND,
+                )
+
+                profile.supportsAndroidLiveUpdates -> CapabilityResolution(
+                    id = CapabilityId.LIVE_CHARGING_CAPSULE,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_ANDROID_LIVE_UPDATES,
+                )
+
+                else -> CapabilityResolution(
+                    id = CapabilityId.LIVE_CHARGING_CAPSULE,
+                    availability = CapabilityAvailability.UNSUPPORTED_ROM,
+                    reason = "当前系统使用标准常驻进度通知（Android 16+ 将自动启用实况胶囊）",
                 )
             },
             CapabilityId.HYPEROS_DEVICE_CENTER to when {
@@ -256,6 +343,14 @@ class DeviceCapabilityProbe(
         }
     }
 
+    private fun probeHealthConnectSdkStatus(): Int {
+        return try {
+            HealthConnectClient.getSdkStatus(appContext)
+        } catch (_: Throwable) {
+            HealthConnectClient.SDK_UNAVAILABLE
+        }
+    }
+
     private fun isPackageInstalled(packageName: String): Boolean = try {
         pm.getPackageInfo(packageName, 0)
         true
@@ -303,6 +398,9 @@ class DeviceCapabilityProbe(
             "ro.vivo.os.build.display.id",
             "ro.flyme.version.id",
             "ro.build.display.id.flyme",
+            "ro.build.version.magic",
+            "ro.nothing.version.id",
+            "ro.build.nothing.version",
         )
 
         private fun readSystemProperty(key: String): String = try {

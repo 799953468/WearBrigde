@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.data.telemetry
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,20 +9,27 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.alfred.wearbridge.MainActivity
 import com.alfred.wearbridge.R
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.telemetry.ChargingCapsuleMode
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryTransition
 
 /**
- * Posts ongoing charging/battery notifications (attaching HyperOS Focus / Super Island extras
- * strictly when [DeviceProfile.supportsHyperOsFocus] is true, and standard Android progress
- * notifications everywhere else) as well as full-charge and Bluetooth disconnection alerts.
+ * Posts ongoing charging/battery notifications using the best live capsule engine for the host:
+ * - HyperOS Focus Notification / Super Island (`miui.focus.*`)
+ * - Android 16+ (API 36+) native Live Updates (`Notification.ProgressStyle` + promoted ongoing),
+ *   covering Pixel / AOSP, Nothing OS, and ColorOS 16+ Fluid Cloud
+ * - OriginOS Atomic Island (`notification.superx.*`, with 10s cadence throttling and clean end)
+ * - Standard Android progress notifications on older non-OEM builds
+ *
+ * Also posts full-charge and Bluetooth disconnection alerts.
  */
 class WatchTelemetryNotifier(
     context: Context,
@@ -29,6 +37,18 @@ class WatchTelemetryNotifier(
 ) {
 
     private val appContext = context.applicationContext
+
+    @Volatile
+    private var originOsIslandActive = false
+
+    @Volatile
+    private var lastOriginOsUpdateAtMs = 0L
+
+    @Volatile
+    private var lastOriginOsLevel = -1
+
+    @Volatile
+    private var lastOriginOsFull = false
 
     fun applyTransition(transition: WatchTelemetryTransition) {
         val state = transition.nextState
@@ -52,12 +72,18 @@ class WatchTelemetryNotifier(
     }
 
     fun showChargingOngoing(state: WatchTelemetryState) {
-        if (!canPostNotifications()) return
+        if (!canPostNotifications()) {
+            return
+        }
         val nm = notificationManager() ?: return
         ensureChannels(nm)
 
+        val profile = currentProfile()
+        val mode = WatchTelemetryPolicy.resolveChargingCapsuleMode(profile)
         val (title, content) = WatchTelemetryPolicy.buildChargingNotificationCopy(state)
         val level = state.batteryLevel.coerceIn(0, 100)
+        val contentIntent = launchMainPendingIntent()
+
         val builder = Notification.Builder(appContext, CHANNEL_CHARGING)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -65,23 +91,110 @@ class WatchTelemetryNotifier(
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setProgress(100, level, false)
-            .setContentIntent(launchMainPendingIntent())
+            .setContentIntent(contentIntent)
 
-        if (supportsHyperOsFocus()) {
-            val extras = Bundle().apply {
-                putBoolean(EXTRA_MIUI_FOCUS_ENABLE, true)
-                putString(EXTRA_MIUI_FOCUS_TICKER, title)
-                putString(EXTRA_MIUI_FOCUS_PARAM, WatchTelemetryPolicy.buildHyperOsFocusPayload(state))
+        when (mode) {
+            ChargingCapsuleMode.HYPEROS_FOCUS -> {
+                builder.setProgress(100, level, false)
+                val extras = Bundle().apply {
+                    putBoolean(EXTRA_MIUI_FOCUS_ENABLE, true)
+                    putString(EXTRA_MIUI_FOCUS_TICKER, title)
+                    putString(EXTRA_MIUI_FOCUS_PARAM, WatchTelemetryPolicy.buildHyperOsFocusPayload(state))
+                }
+                builder.addExtras(extras)
             }
-            builder.addExtras(extras)
+
+            ChargingCapsuleMode.COLOROS_FLUID_CLOUD,
+            ChargingCapsuleMode.ANDROID_LIVE_UPDATE,
+            -> {
+                applyAndroidLiveUpdateOrProgress(builder, state, level)
+            }
+
+            ChargingCapsuleMode.ORIGINOS_ATOMIC_ISLAND -> {
+                val nowMs = System.currentTimeMillis()
+                val isFull = state.isEffectivelyFull
+                if (WatchTelemetryPolicy.shouldThrottleOriginOsAtomicUpdate(
+                        lastSentAtMs = lastOriginOsUpdateAtMs,
+                        nowMs = nowMs,
+                        previousLevel = lastOriginOsLevel,
+                        currentLevel = level,
+                        previousFull = lastOriginOsFull,
+                        currentFull = isFull,
+                    )
+                ) {
+                    return
+                }
+                applyAndroidLiveUpdateOrProgress(builder, state, level)
+                val operation = if (originOsIslandActive) {
+                    ORIGINOS_SUPERX_OP_UPDATE
+                } else {
+                    ORIGINOS_SUPERX_OP_CREATE
+                }
+                val extras = Bundle().apply {
+                    putInt(EXTRA_ORIGINOS_SUPERX_OPERATION, operation)
+                    putBoolean(EXTRA_ORIGINOS_SUPERX_SHOW_NOTIFY, true)
+                    putInt(EXTRA_ORIGINOS_SUPERX_TEMPLATE, ORIGINOS_SUPERX_TEMPLATE_DEFAULT)
+                    putParcelable(EXTRA_ORIGINOS_SUPERX_CLICK_RESP, contentIntent)
+                    putString(EXTRA_ORIGINOS_SUPERX_SCENE, ORIGINOS_SUPERX_SCENE_CHARGING)
+                }
+                builder.addExtras(extras)
+                originOsIslandActive = true
+                lastOriginOsUpdateAtMs = nowMs
+                lastOriginOsLevel = level
+                lastOriginOsFull = isFull
+            }
+
+            ChargingCapsuleMode.STANDARD_PROGRESS -> {
+                builder.setProgress(100, level, false)
+            }
         }
 
         safelyNotify(nm, NOTIF_ID_CHARGING_ONGOING, builder.build())
     }
 
     fun cancelChargingOngoing() {
-        notificationManager()?.cancel(NOTIF_ID_CHARGING_ONGOING)
+        val nm = notificationManager() ?: return
+        if (originOsIslandActive) {
+            originOsIslandActive = false
+            lastOriginOsUpdateAtMs = 0L
+            lastOriginOsLevel = -1
+            lastOriginOsFull = false
+            if (canPostNotifications()) {
+                val endExtras = Bundle().apply {
+                    putInt(EXTRA_ORIGINOS_SUPERX_OPERATION, ORIGINOS_SUPERX_OP_END)
+                    putBoolean(EXTRA_ORIGINOS_SUPERX_SHOW_NOTIFY, false)
+                    putString(EXTRA_ORIGINOS_SUPERX_SCENE, ORIGINOS_SUPERX_SCENE_CHARGING)
+                }
+                val dismissNotification = Notification.Builder(appContext, CHANNEL_CHARGING)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("Galaxy Watch 充电已结束")
+                    .setAutoCancel(true)
+                    .addExtras(endExtras)
+                    .build()
+                safelyNotify(nm, NOTIF_ID_CHARGING_ONGOING, dismissNotification)
+            }
+        }
+        nm.cancel(NOTIF_ID_CHARGING_ONGOING)
+    }
+
+    @SuppressLint("NewApi")
+    private fun applyAndroidLiveUpdateOrProgress(
+        builder: Notification.Builder,
+        state: WatchTelemetryState,
+        level: Int,
+    ) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val shortText = WatchTelemetryPolicy.buildLiveUpdateShortCriticalText(state)
+            val progressStyle = Notification.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgress(level)
+                .addProgressSegment(Notification.ProgressStyle.Segment(100))
+            builder.setStyle(progressStyle)
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(shortText)
+        } else {
+            builder.setProgress(100, level, false)
+        }
     }
 
     fun showFullChargeAlert(state: WatchTelemetryState) {
@@ -181,8 +294,9 @@ class WatchTelemetryNotifier(
         }
     }
 
-    private fun supportsHyperOsFocus(): Boolean =
-        profileProvider?.invoke()?.supportsHyperOsFocus == true
+    private fun currentProfile(): DeviceProfile {
+        return profileProvider?.invoke() ?: DeviceProfile.unknown(sdkInt = Build.VERSION.SDK_INT)
+    }
 
     companion object {
         const val CHANNEL_CHARGING = "watch_charging_status"
@@ -195,5 +309,16 @@ class WatchTelemetryNotifier(
         private const val EXTRA_MIUI_FOCUS_ENABLE = "miui.focus.enable"
         private const val EXTRA_MIUI_FOCUS_TICKER = "miui.focus.ticker"
         private const val EXTRA_MIUI_FOCUS_PARAM = "miui.focus.param"
+
+        private const val EXTRA_ORIGINOS_SUPERX_OPERATION = "notification.superx.operation"
+        private const val EXTRA_ORIGINOS_SUPERX_SHOW_NOTIFY = "notification.superx.showNotify"
+        private const val EXTRA_ORIGINOS_SUPERX_TEMPLATE = "notification.superx.template"
+        private const val EXTRA_ORIGINOS_SUPERX_CLICK_RESP = "notification.superx.clickResp"
+        private const val EXTRA_ORIGINOS_SUPERX_SCENE = "notification.superx.scene"
+        private const val ORIGINOS_SUPERX_OP_CREATE = 0
+        private const val ORIGINOS_SUPERX_OP_UPDATE = 1
+        private const val ORIGINOS_SUPERX_OP_END = 2
+        private const val ORIGINOS_SUPERX_TEMPLATE_DEFAULT = 1
+        private const val ORIGINOS_SUPERX_SCENE_CHARGING = "WEARBRIDGE_WATCH_CHARGING"
     }
 }

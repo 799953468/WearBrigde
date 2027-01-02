@@ -31,6 +31,7 @@ import com.alfred.wearbridge.data.config.RemoteConfigPublisher
 import com.alfred.wearbridge.data.diagnostics.PhoneLogCollector
 import com.alfred.wearbridge.data.environment.EnvironmentRepository
 import com.alfred.wearbridge.data.health.HealthBridgeRepository
+import com.alfred.wearbridge.data.health.HealthConnectSink
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.keepalive.KeepAliveRepository
 import com.alfred.wearbridge.data.keepalive.KeepAliveScheduler
@@ -227,6 +228,10 @@ class AppContainer(
         context = appContext,
         gateway = systemGateway,
     )
+    val healthConnectSink: HealthConnectSink = HealthConnectSink(
+        context = appContext,
+        shell = shell,
+    )
     val healthBridgeRepository: HealthBridgeRepository = HealthBridgeRepository(
         context = appContext,
         shell = shell,
@@ -234,6 +239,10 @@ class AppContainer(
         eventLogStore = eventLogStore,
         miHealthInstalledCheck = {
             deviceCapabilityProbe.current().isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+        },
+        healthConnectSink = healthConnectSink,
+        healthConnectEnabledCheck = {
+            effectiveConfig().healthConnectSync
         },
     )
     val keepAliveRepository: KeepAliveRepository = KeepAliveRepository(

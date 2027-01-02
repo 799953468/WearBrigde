@@ -17,6 +17,8 @@ import com.alfred.wearbridge.data.health.HealthBridgeState
 import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
+import com.alfred.wearbridge.tile.WatchStatusTileService
+import com.alfred.wearbridge.widget.WatchTelemetryWidgetProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -411,6 +413,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 systemOpsController.toggleWatchBluetoothBatteryBroadcast(action.enabled)
             is AppUiAction.ToggleWatchDeviceCenterBridge ->
                 systemOpsController.toggleWatchDeviceCenterBridge(action.enabled)
+            AppUiAction.PinWatchWidget -> emitIntent(
+                "当前桌面不支持应用内一键固定，请在桌面长按添加「WearBridge 手表电量」小部件",
+            ) { ctx ->
+                WatchTelemetryWidgetProvider.requestPin(ctx)
+            }
+            AppUiAction.RequestAddQuickTile -> emitIntent(
+                "请在下拉状态栏编辑页手动添加「Galaxy Watch」快捷磁贴",
+            ) { ctx ->
+                WatchStatusTileService.requestAddTile(ctx)
+            }
             is AppUiAction.ToggleTheaterModeSync ->
                 systemOpsController.updateSyncConfig { it.copy(theaterModeSync = action.enabled) }
             is AppUiAction.ToggleWearingAutoMute -> systemOpsController.toggleWearingAutoMute(action.enabled)
@@ -456,6 +468,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppUiAction.RunHealthSyncNow -> systemOpsController.runHealthSyncNow()
             AppUiAction.RequestHealthDump -> systemOpsController.runHealthDump()
             AppUiAction.PushToMiHealth -> systemOpsController.runHealthPush()
+            is AppUiAction.ToggleHealthConnectSync -> systemOpsController.toggleHealthConnectSync(action.enabled)
+            AppUiAction.RequestHealthConnectPermissions -> systemOpsController.requestHealthConnectPermissions()
+            is AppUiAction.OnHealthConnectPermissionsResult ->
+                systemOpsController.onHealthConnectPermissionsResult(action.granted)
+            AppUiAction.PushToHealthConnect -> systemOpsController.runHealthConnectPush()
 
             // Hook compatibility & adaptation
             AppUiAction.RefreshAllCompatAndEnvironment -> {

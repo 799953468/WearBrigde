@@ -33,6 +33,7 @@ import com.alfred.wearbridge.presentation.HealthCategoryGroup
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
 import com.alfred.wearbridge.ui.components.ActionChip
 import com.alfred.wearbridge.ui.components.BridgeActionRow
+import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
@@ -95,29 +96,60 @@ fun HealthBridgeSection(
     val shealthCompat = state.hookCompat.packageSummary(PackageNames.SHEALTH)
     val shealthCompatError = (shealthCompat?.autoDisabledCount ?: 0) > 0
     val miHealthCompat = state.hookCompat.packageSummary(PackageNames.MI_HEALTH)
-    val miHealthCompatError = (miHealthCompat?.autoDisabledCount ?: 0) > 0
-    val importStatus = health.lastImportOk ?: health.lastAutoSyncOk
+    val miHealthCompatError = state.hasMiHealthSink && (miHealthCompat?.autoDisabledCount ?: 0) > 0
+    val showMiHealthControls = state.isXiaomiRom || state.hasMiHealthSink
+    val showHealthConnectControls = state.hasHealthConnectSink || health.healthConnectAvailable
+    val effective = state.effectiveConfig
+    val anySinkEnabled = effective.anyHealthSinkEnabled ||
+        (showMiHealthControls && config.miHealthSync) ||
+        (showHealthConnectControls && config.healthConnectSync)
+    val importStatus = when {
+        effective.miHealthSync && effective.healthConnectSync -> {
+            if (health.lastImportOk == false || health.lastHealthConnectOk == false) {
+                false
+            } else if (health.lastImportOk == true || health.lastHealthConnectOk == true) {
+                true
+            } else {
+                health.lastAutoSyncOk
+            }
+        }
+        effective.healthConnectSync && !effective.miHealthSync -> {
+            health.lastHealthConnectOk ?: health.lastAutoSyncOk
+        }
+        else -> health.lastImportOk ?: health.lastAutoSyncOk
+    }
     val hasPipelineError = shealthCompatError || miHealthCompatError || importStatus == false
 
-    val missingHealthScope = (shealthCompat?.installed == true && shealthCompat.inLspScope == false) ||
-        (miHealthCompat?.installed == true && miHealthCompat.inLspScope == false)
+    val missingSHealthScope = shealthCompat?.installed == true && shealthCompat.inLspScope == false
+    val missingMiHealthScope = showMiHealthControls &&
+        config.miHealthSync &&
+        miHealthCompat?.installed == true &&
+        miHealthCompat.inLspScope == false
+    val missingHealthScope = missingSHealthScope || missingMiHealthScope
+
+    val targetNodeTitle = when {
+        effective.miHealthSync && effective.healthConnectSync -> "双目标健康库"
+        showHealthConnectControls && !showMiHealthControls -> "Health Connect"
+        effective.healthConnectSync && !effective.miHealthSync -> "Health Connect"
+        else -> "小米运动健康"
+    }
 
     val modeBadge = when {
-        hasPipelineError && config.miHealthSync -> PipelineModeBadge(
+        hasPipelineError && anySinkEnabled -> PipelineModeBadge(
             label = "桥接异常",
             contentColor = colors.onDangerContainer,
             containerColor = colors.dangerContainer,
             dotColor = colors.danger,
         )
 
-        config.miHealthSync && config.healthAutoSync -> PipelineModeBadge(
+        anySinkEnabled && config.healthAutoSync -> PipelineModeBadge(
             label = "自动静默同步",
             contentColor = colors.onSuccessContainer,
             containerColor = colors.successContainer,
             dotColor = colors.success,
         )
 
-        config.miHealthSync -> PipelineModeBadge(
+        anySinkEnabled -> PipelineModeBadge(
             label = "手动同步模式",
             contentColor = colors.onPrimaryContainer,
             containerColor = colors.primaryContainer,
@@ -137,8 +169,15 @@ fun HealthBridgeSection(
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.SectionGap),
     ) {
         if (missingHealthScope) {
+            val scopeHint = if (missingSHealthScope && missingMiHealthScope) {
+                "请在 LSPosed 作用域中同时勾选三星健康与小米运动健康并重启手机。"
+            } else if (missingSHealthScope) {
+                "请在 LSPosed 作用域中勾选三星健康（com.sec.android.app.shealth）并重启手机。"
+            } else {
+                "请在 LSPosed 作用域中勾选小米运动健康（com.mi.health）并重启手机。"
+            }
             InlineCallout(
-                text = "请在 LSPosed 作用域中同时勾选三星健康与小米运动健康并重启手机。",
+                text = scopeHint,
                 tone = CalloutTone.WARNING,
                 icon = MiuixIcons.Info,
             )
@@ -190,7 +229,7 @@ fun HealthBridgeSection(
                         health.hasDump -> "${health.tableCount} 张表"
                         else -> "数据源"
                     },
-                    active = config.miHealthSync && health.hasDump && !shealthCompatError,
+                    active = anySinkEnabled && health.hasDump && !shealthCompatError,
                     accentColor = if (shealthCompatError) colors.danger else colors.primary,
                     accentTextColor = if (shealthCompatError) colors.onDangerContainer else colors.onPrimaryContainer,
                     accentContainer = if (shealthCompatError) colors.dangerContainer else colors.primaryContainer,
@@ -219,7 +258,7 @@ fun HealthBridgeSection(
                     tint = colors.inkTertiary,
                 )
                 PipelineNode(
-                    title = "小米运动健康",
+                    title = targetNodeTitle,
                     detail = when {
                         miHealthCompatError -> "兼容异常"
                         importStatus == true -> "已写入"
@@ -273,26 +312,57 @@ fun HealthBridgeSection(
 
         // 2. Sync Settings Card (immediately accessible without scrolling past 21 pills)
         Column {
-            SectionHeader(title = "同步设置")
+            SectionHeader(title = "同步设置与目标生态")
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
-                CompatAwareSwitchPreference(
-                    title = "启用健康数据桥接",
-                    summary = "静默导出三星健康数据并写入小米运动健康",
-                    checked = config.miHealthSync,
-                    hookCompat = state.hookCompat,
-                    configSwitchKey = SyncConfig.KEY_MI_HEALTH_SYNC,
-                    onInspectPackage = onInspectCompatPackage,
-                    onCheckedChange = { enabled ->
-                        onAction(AppUiAction.UpdateConfig { it.copy(miHealthSync = enabled) })
-                    },
-                )
-                CardDivider()
+                if (showMiHealthControls) {
+                    CompatAwareSwitchPreference(
+                        title = "写入小米运动健康",
+                        summary = "静默导出三星健康 21 类数据并写入小米运动健康",
+                        checked = config.miHealthSync,
+                        hookCompat = state.hookCompat,
+                        configSwitchKey = SyncConfig.KEY_MI_HEALTH_SYNC,
+                        onInspectPackage = onInspectCompatPackage,
+                        onCheckedChange = { enabled ->
+                            onAction(AppUiAction.UpdateConfig { it.copy(miHealthSync = enabled) })
+                        },
+                    )
+                    CardDivider()
+                }
+                if (showHealthConnectControls) {
+                    val hcPermSummary = if (health.hasAnyHealthConnectPermission) {
+                        "零 Hook 官方直写（已授权 ${health.healthConnectGrantedCount}/${health.healthConnectTotalPermissions} 项），打通 Google Fit / Fitbit / Strava / Keep"
+                    } else {
+                        "零 Hook 官方直写 Android Health Connect（需先授权写入权限）"
+                    }
+                    BridgeSwitchRow(
+                        title = "写入 Android Health Connect",
+                        summary = hcPermSummary,
+                        summaryMaxLines = 2,
+                        checked = config.healthConnectSync,
+                        onCheckedChange = { enabled ->
+                            onAction(AppUiAction.ToggleHealthConnectSync(enabled))
+                        },
+                    )
+                    CardDivider()
+                    BridgeActionRow(
+                        title = if (health.hasAnyHealthConnectPermission) {
+                            "管理 Health Connect 写入权限"
+                        } else {
+                            "授权 Health Connect 写入权限"
+                        },
+                        summary = health.lastHealthConnectResult
+                            ?: "已授权 ${health.healthConnectGrantedCount}/${health.healthConnectTotalPermissions} 项健康数据类型",
+                        summaryMaxLines = 2,
+                        onClick = { onAction(AppUiAction.RequestHealthConnectPermissions) },
+                    )
+                    CardDivider()
+                }
                 CompatAwareSwitchPreference(
                     title = "后台自动同步",
-                    summary = "手表数据更新后自动在后台增量写入",
+                    summary = "手表数据更新后自动在后台增量写入已启用的目标库",
                     checked = config.healthAutoSync,
-                    enabled = config.miHealthSync,
+                    enabled = anySinkEnabled,
                     hookCompat = state.hookCompat,
                     configSwitchKey = SyncConfig.KEY_HEALTH_AUTO_SYNC,
                     onInspectPackage = onInspectCompatPackage,
@@ -306,7 +376,7 @@ fun HealthBridgeSection(
                     summary = null,
                     options = HealthSyncIntervalOptions,
                     selected = config.healthSyncIntervalMin,
-                    enabled = config.miHealthSync && config.healthAutoSync,
+                    enabled = anySinkEnabled && config.healthAutoSync,
                     accentColor = colors.primary,
                     onSelect = { minutes ->
                         onAction(AppUiAction.UpdateConfig { it.copy(healthSyncIntervalMin = minutes) })
@@ -391,14 +461,32 @@ fun HealthBridgeSection(
                         enabled = canRoot,
                         onClick = { onAction(AppUiAction.RequestHealthDump) },
                     )
-                    CardDivider()
-                    BridgeActionRow(
-                        title = "重新推送队列至小米运动健康",
-                        summary = rootHint,
-                        summaryMaxLines = 1,
-                        enabled = canRoot,
-                        onClick = { onAction(AppUiAction.PushToMiHealth) },
-                    )
+                    if (showMiHealthControls) {
+                        CardDivider()
+                        BridgeActionRow(
+                            title = "重新推送队列至小米运动健康",
+                            summary = rootHint,
+                            summaryMaxLines = 1,
+                            enabled = canRoot,
+                            onClick = { onAction(AppUiAction.PushToMiHealth) },
+                        )
+                    }
+                    if (showHealthConnectControls) {
+                        CardDivider()
+                        BridgeActionRow(
+                            title = "立即写入 Android Health Connect",
+                            summary = if (!rootOk) {
+                                rootHint
+                            } else if (!health.hasAnyHealthConnectPermission) {
+                                "请先授予 Health Connect 写入权限"
+                            } else {
+                                "将最新导出队列幂等写入系统健康连接"
+                            },
+                            summaryMaxLines = 1,
+                            enabled = canRoot && health.hasAnyHealthConnectPermission,
+                            onClick = { onAction(AppUiAction.PushToHealthConnect) },
+                        )
+                    }
                 }
             }
 

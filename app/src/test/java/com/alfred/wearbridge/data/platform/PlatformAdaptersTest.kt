@@ -27,7 +27,9 @@ class PlatformAdaptersTest {
                 if (expectedMiuiOps) RomPowerAdapter.MIUI_EXTRA_APPOPS else emptyList(),
                 adapter.extraKeepAliveAppOps,
             )
-            val expectedAutostart = family != RomFamily.PIXEL_AOSP && family != RomFamily.OTHER_AOSP
+            val expectedAutostart = family != RomFamily.PIXEL_AOSP &&
+                family != RomFamily.OTHER_AOSP &&
+                family != RomFamily.NOTHING_OS
             assertEquals(expectedAutostart, adapter.hasAutostartPage)
         }
 
@@ -66,10 +68,20 @@ class PlatformAdaptersTest {
             val isColorOs = family == RomFamily.COLOR_OS
             assertEquals(isColorOs, adapter.hasAssociateStartPage)
             if (!isColorOs) {
-                assertTrue(adapter.buildRootBatteryConfigCommands(PackageNames.SHEALTH, "App").isEmpty())
-                assertTrue(adapter.buildRootAutostartCommands().isEmpty())
                 assertTrue(adapter.buildRootAssociateStartCommands().isEmpty())
             }
+            val hasRootPowerRoutes = family == RomFamily.COLOR_OS ||
+                family == RomFamily.ORIGIN_OS ||
+                family == RomFamily.FLYME ||
+                family == RomFamily.MAGIC_OS
+            assertEquals(
+                hasRootPowerRoutes,
+                adapter.buildRootBatteryConfigCommands(PackageNames.SHEALTH, "App").isNotEmpty(),
+            )
+            assertEquals(
+                hasRootPowerRoutes,
+                adapter.buildRootAutostartCommands().isNotEmpty(),
+            )
         }
 
         val colorOs = RomPowerAdapter.forFamily(RomFamily.COLOR_OS)
@@ -283,5 +295,41 @@ class PlatformAdaptersTest {
         assertEquals(1, implicitCmds.size)
         assertTrue(implicitCmds[0].contains("STILL_IMAGE_CAMERA_SECURE"))
         assertFalse(implicitCmds[0].contains("-p "))
+
+        val colorOsCaps = DeviceCapabilities(
+            profile = DeviceProfile(romFamily = RomFamily.COLOR_OS, sdkInt = 36),
+            items = mapOf(
+                CapabilityId.CAMERA_CONTROLLER to CapabilityResolution(
+                    id = CapabilityId.CAMERA_CONTROLLER,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_COLOROS_CAMERA,
+                    hostPackage = PackageNames.COLOROS_CAMERA,
+                ),
+            ),
+        )
+        val colorOsAdapter = CameraAdapterRegistry.resolve(colorOsCaps)
+        assertEquals(DeviceCapabilities.PROVIDER_COLOROS_CAMERA, colorOsAdapter.id)
+        assertEquals(PackageNames.COLOROS_CAMERA, colorOsAdapter.targetPackage)
+        assertEquals("DCIM/Camera%", colorOsAdapter.mediaStorePathPrefix)
+        assertTrue(
+            colorOsAdapter.buildRootLaunchCommands("Photo", frontLens = false)[0]
+                .contains("-p ${PackageNames.COLOROS_CAMERA}"),
+        )
+
+        val gcamCaps = DeviceCapabilities(
+            profile = DeviceProfile(romFamily = RomFamily.PIXEL_AOSP, sdkInt = 36),
+            items = mapOf(
+                CapabilityId.CAMERA_CONTROLLER to CapabilityResolution(
+                    id = CapabilityId.CAMERA_CONTROLLER,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_GOOGLE_CAMERA,
+                    hostPackage = PackageNames.GOOGLE_CAMERA,
+                ),
+            ),
+        )
+        val gcamAdapter = CameraAdapterRegistry.resolve(gcamCaps)
+        assertEquals(DeviceCapabilities.PROVIDER_GOOGLE_CAMERA, gcamAdapter.id)
+        assertEquals(PackageNames.GOOGLE_CAMERA, gcamAdapter.targetPackage)
+        assertEquals("DCIM/Camera%", gcamAdapter.mediaStorePathPrefix)
     }
 }

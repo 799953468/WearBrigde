@@ -198,4 +198,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     // Wear OS Data Layer link to the DirtyFrag watch plugin (same applicationId).
     implementation(libs.play.services.wearable)
+    // Official Jetpack Health Connect client for cross-OEM direct health record publishing.
+    implementation(libs.androidx.health.connect)
 }

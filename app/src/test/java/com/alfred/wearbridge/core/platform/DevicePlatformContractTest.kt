@@ -77,6 +77,25 @@ class DevicePlatformContractTest {
         assertEquals(RomFamily.FLYME, flyme.romFamily)
         assertEquals("Flyme 11.0", flyme.displayLabel)
 
+        val magicOs = DeviceProfile.detectFromProperties(
+            props = mapOf("ro.build.version.magic" to "MagicOS 9.0"),
+            manufacturer = "HONOR",
+            sdkInt = 35,
+        )
+        assertEquals(RomFamily.MAGIC_OS, magicOs.romFamily)
+        assertEquals("MagicOS 9.0", magicOs.displayLabel)
+
+        val nothingOs = DeviceProfile.detectFromProperties(
+            props = mapOf("ro.nothing.version.id" to "3.0"),
+            manufacturer = "Nothing",
+            brand = "Nothing",
+            sdkInt = 36,
+        )
+        assertEquals(RomFamily.NOTHING_OS, nothingOs.romFamily)
+        assertEquals("Nothing OS 3.0", nothingOs.displayLabel)
+        assertTrue(nothingOs.supportsAndroidLiveUpdates)
+        assertTrue(nothingOs.supportsLiveChargingCapsule)
+
         val pixel = DeviceProfile.detectFromProperties(
             props = emptyMap(),
             manufacturer = "Google",
@@ -222,6 +241,74 @@ class DevicePlatformContractTest {
         assertTrue(PackageNames.GMS in PackageNames.ALL_INSPECTED_PACKAGES)
         assertTrue(PackageNames.MILINK_SERVICE in PackageNames.ALL_INSPECTED_PACKAGES)
         assertTrue(PackageNames.COLOROS_SOUND_RECORDER in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.FLYME_SOUND_RECORDER in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.VIVO_SOUND_RECORDER in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.COLOROS_CAMERA in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.GOOGLE_CAMERA in PackageNames.ALL_INSPECTED_PACKAGES)
+        assertTrue(PackageNames.HEALTH_CONNECT in PackageNames.ALL_INSPECTED_PACKAGES)
+    }
+
+    @Test
+    fun effectiveConfig_enablesHealthConnectAndFlymeOriginOsRecorderPresets() {
+        val pixelHcCaps = buildPixelCapabilities().copy(
+            items = buildPixelCapabilities().items + mapOf(
+                CapabilityId.HEALTH_SINK_HEALTH_CONNECT to CapabilityResolution(
+                    id = CapabilityId.HEALTH_SINK_HEALTH_CONNECT,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_HEALTH_CONNECT,
+                    hostPackage = PackageNames.HEALTH_CONNECT,
+                ),
+            ),
+        )
+        val hcEffective = EffectiveConfig(
+            raw = SyncConfig(miHealthSync = false, healthConnectSync = true, healthAutoSync = true),
+            capabilities = pixelHcCaps,
+        )
+        assertFalse(hcEffective.miHealthSync)
+        assertTrue(hcEffective.healthConnectSync)
+        assertTrue(hcEffective.anyHealthSinkEnabled)
+        assertTrue(hcEffective.healthAutoSync)
+        assertEquals(true, hcEffective.toCapabilitySnapshot()[EffectiveConfig.KEY_CAP_HEALTH_SINK_READY])
+
+        val flymeCaps = buildPixelCapabilities().copy(
+            profile = DeviceProfile(romFamily = RomFamily.FLYME, romVersion = "11.0", sdkInt = 35),
+            items = buildPixelCapabilities().items + mapOf(
+                CapabilityId.RECORDER_EXPORT_GENERIC to CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_FLYME_RECORDER,
+                    hostPackage = PackageNames.FLYME_SOUND_RECORDER,
+                ),
+            ),
+        )
+        val flymeDefaults = SyncConfig.defaultsFor(flymeCaps)
+        assertTrue(flymeDefaults.voiceRecorderMiImport)
+        val flymeEffective = EffectiveConfig(raw = flymeDefaults, capabilities = flymeCaps)
+        assertTrue(flymeEffective.hasFlymeRecorderPreset)
+        assertEquals(
+            MediaBridgeContract.DEFAULT_FLYME_SOUND_RECORDER_DIR,
+            flymeEffective.resolvedVoiceRecorderExportDir,
+        )
+
+        val originCaps = buildPixelCapabilities().copy(
+            profile = DeviceProfile(romFamily = RomFamily.ORIGIN_OS, romVersion = "5.0", sdkInt = 35),
+            items = buildPixelCapabilities().items + mapOf(
+                CapabilityId.RECORDER_EXPORT_GENERIC to CapabilityResolution(
+                    id = CapabilityId.RECORDER_EXPORT_GENERIC,
+                    availability = CapabilityAvailability.AVAILABLE,
+                    providerId = DeviceCapabilities.PROVIDER_VIVO_RECORDER,
+                    hostPackage = PackageNames.VIVO_SOUND_RECORDER,
+                ),
+            ),
+        )
+        val originDefaults = SyncConfig.defaultsFor(originCaps)
+        assertTrue(originDefaults.voiceRecorderMiImport)
+        val originEffective = EffectiveConfig(raw = originDefaults, capabilities = originCaps)
+        assertTrue(originEffective.hasVivoRecorderPreset)
+        assertEquals(
+            MediaBridgeContract.DEFAULT_VIVO_SOUND_RECORDER_DIR,
+            originEffective.resolvedVoiceRecorderExportDir,
+        )
     }
 
     @Test

@@ -41,6 +41,8 @@ import com.alfred.wearbridge.data.config.ConfigRepository
 import com.alfred.wearbridge.data.health.HealthSyncScheduler
 import com.alfred.wearbridge.data.recorder.VoiceRecorderBridge
 import com.alfred.wearbridge.data.wifi.WifiSyncRepository
+import com.alfred.wearbridge.tile.WatchStatusTileService
+import com.alfred.wearbridge.widget.WatchTelemetryWidgetProvider
 
 /**
  * Processes explicit IPC broadcasts received by `BridgeReceiver` from hooked processes or debug
@@ -273,6 +275,7 @@ class BridgeEventProcessor(
         store.save(transition.nextState)
         watchTelemetryNotifier?.applyTransition(transition)
         watchExternalPublishers?.publish(transition.nextState, config)
+        refreshExternalWatchSurfaces(context)
 
         // Never leave the phone muted when the watch disconnects.
         if (transition.nextState.isDisconnected) {
@@ -348,6 +351,7 @@ class BridgeEventProcessor(
         store.save(transition.nextState)
         watchTelemetryNotifier?.applyTransition(transition)
         watchExternalPublishers?.publish(transition.nextState, config)
+        refreshExternalWatchSurfaces(context)
 
         wearingMuteController?.forceRestoreIfMuted()?.let { result ->
             logWearingMuteTransition(result, config.reportEvents, time)
@@ -384,6 +388,7 @@ class BridgeEventProcessor(
             nodeId = nodeId,
             nowMs = time,
         ) ?: WatchTelemetryState(isWearing = wearing, wristDetectionEnabled = wristEnabled)
+        refreshExternalWatchSurfaces(context)
 
         if (hasWearing && wearing != null) {
             val muteResult = wearingMuteController?.evaluateAndApply(
@@ -407,6 +412,7 @@ class BridgeEventProcessor(
         val config = configRepository.currentSyncConfig()
 
         watchTelemetryStore?.updateTheaterMode(enabled = enabled, nowMs = time)
+        refreshExternalWatchSurfaces(context)
 
         val status = syncStatusStore.status.value
         val isWatchSleeping = status.watchBedtimeState == true
@@ -440,6 +446,11 @@ class BridgeEventProcessor(
         emitAutomation(context, AutomationActions.THEATER_MODE_CHANGED, "theater_mode", time) {
             putExtra(AutomationActions.EXTRA_ENABLED, enabled)
         }
+    }
+
+    private fun refreshExternalWatchSurfaces(context: Context) {
+        WatchTelemetryWidgetProvider.requestUpdate(context)
+        WatchStatusTileService.requestListeningUpdate(context)
     }
 
     private fun onWifiSyncResult(intent: Intent) {

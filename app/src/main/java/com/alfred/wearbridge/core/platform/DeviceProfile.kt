@@ -11,6 +11,8 @@ enum class RomFamily(val displayName: String) {
     COLOR_OS("ColorOS"),
     ORIGIN_OS("OriginOS"),
     FLYME("Flyme"),
+    MAGIC_OS("MagicOS"),
+    NOTHING_OS("Nothing OS"),
     PIXEL_AOSP("Pixel / AOSP"),
     OTHER_AOSP("Android"),
 }
@@ -33,6 +35,18 @@ data class DeviceProfile(
     /** True when the ROM supports HyperOS Focus Notification / Super Island extras. */
     val supportsHyperOsFocus: Boolean
         get() = romFamily == RomFamily.HYPER_OS
+
+    /** True when the ROM supports OriginOS Atomic Island (`notification.superx.*`) extras. */
+    val supportsOriginOsAtomicIsland: Boolean
+        get() = romFamily == RomFamily.ORIGIN_OS
+
+    /** True when the Android release supports native API 36+ Live Updates (`ProgressStyle` promotion). */
+    val supportsAndroidLiveUpdates: Boolean
+        get() = sdkInt >= 36
+
+    /** True when the host supports any rich status-bar charging capsule / live update channel. */
+    val supportsLiveChargingCapsule: Boolean
+        get() = supportsHyperOsFocus || supportsOriginOsAtomicIsland || supportsAndroidLiveUpdates
 
     /** Human-readable ROM summary such as `"HyperOS 2.0"`, `"Android 15 (Pixel)"`, `"ColorOS 15"`. */
     val displayLabel: String
@@ -59,7 +73,25 @@ data class DeviceProfile(
                     if (cleanVer.isNotEmpty()) "OriginOS $cleanVer" else "OriginOS"
 
                 RomFamily.FLYME ->
-                    if (cleanVer.isNotEmpty()) "Flyme $cleanVer" else "Flyme"
+                    if (cleanVer.isNotEmpty()) {
+                        "Flyme $cleanVer"
+                    } else {
+                        "Flyme"
+                    }
+
+                RomFamily.MAGIC_OS ->
+                    if (cleanVer.isNotEmpty()) {
+                        "MagicOS $cleanVer"
+                    } else {
+                        "MagicOS"
+                    }
+
+                RomFamily.NOTHING_OS ->
+                    if (cleanVer.isNotEmpty()) {
+                        "Nothing OS $cleanVer"
+                    } else {
+                        "Nothing OS"
+                    }
 
                 RomFamily.PIXEL_AOSP ->
                     "Android $androidRelease (Pixel)"
@@ -148,6 +180,30 @@ data class DeviceProfile(
                 return DeviceProfile(
                     romFamily = RomFamily.FLYME,
                     romVersion = flymeVer,
+                    manufacturer = manufacturer,
+                    model = model,
+                    sdkInt = sdkInt,
+                )
+            }
+
+            val magicOsVer = prop("ro.build.version.magic")
+            if (magicOsVer.isNotEmpty()) {
+                return DeviceProfile(
+                    romFamily = RomFamily.MAGIC_OS,
+                    romVersion = magicOsVer.removePrefix("MagicOS").trim(),
+                    manufacturer = manufacturer,
+                    model = model,
+                    sdkInt = sdkInt,
+                )
+            }
+
+            val nothingVer = prop("ro.nothing.version.id", "ro.build.nothing.version")
+            val isNothingHardware = manufacturer.equals("Nothing", ignoreCase = true) ||
+                brand.equals("Nothing", ignoreCase = true)
+            if (nothingVer.isNotEmpty() || isNothingHardware) {
+                return DeviceProfile(
+                    romFamily = RomFamily.NOTHING_OS,
+                    romVersion = nothingVer,
                     manufacturer = manufacturer,
                     model = model,
                     sdkInt = sdkInt,

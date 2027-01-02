@@ -47,6 +47,8 @@ data class SyncConfig(
     val syncToast: Boolean = false,
     /** Export Samsung Health data and write it to Mi Health. */
     val miHealthSync: Boolean = true,
+    /** Export Samsung Health data and write it directly to Android Health Connect. */
+    val healthConnectSync: Boolean = false,
     /** Unlock Samsung Health Monitor region restrictions. */
     val shmRegionUnlock: Boolean = true,
     /** Bypass China-account restrictions in Samsung Health. */
@@ -139,6 +141,7 @@ data class SyncConfig(
         .putBoolean(KEY_REPORT_EVENTS, reportEvents)
         .putBoolean(KEY_SYNC_TOAST, syncToast)
         .putBoolean(KEY_MI_HEALTH_SYNC, miHealthSync)
+        .putBoolean(KEY_HEALTH_CONNECT_SYNC, healthConnectSync)
         .putBoolean(KEY_SHM_REGION_UNLOCK, shmRegionUnlock)
         .putBoolean(KEY_SHEALTH_REGION_UNLOCK, shealthRegionUnlock)
         .putBoolean(KEY_WATCH_VENDOR_SPOOF, watchVendorSpoof)
@@ -193,6 +196,7 @@ data class SyncConfig(
         const val KEY_REPORT_EVENTS = "report_events"
         const val KEY_SYNC_TOAST = "sync_toast"
         const val KEY_MI_HEALTH_SYNC = "mi_health_sync"
+        const val KEY_HEALTH_CONNECT_SYNC = "health_connect_sync"
         const val KEY_SHM_REGION_UNLOCK = "shm_region_unlock"
         const val KEY_SHEALTH_REGION_UNLOCK = "shealth_region_unlock"
         const val KEY_WATCH_VENDOR_SPOOF = "watch_vendor_spoof"
@@ -265,9 +269,11 @@ data class SyncConfig(
             val timerReady = capabilities.isAvailable(CapabilityId.CLOCK_TIMER_BRIDGE)
             val worldClockReady = capabilities.isAvailable(CapabilityId.CLOCK_WORLDCLOCK_BRIDGE)
             val deviceCenterReady = capabilities.isAvailable(CapabilityId.HYPEROS_DEVICE_CENTER)
+            val genericRecorderProvider = capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC)
             val romRecorderReady = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ||
-                capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
-                DeviceCapabilities.PROVIDER_COLOROS_RECORDER
+                genericRecorderProvider == DeviceCapabilities.PROVIDER_COLOROS_RECORDER ||
+                genericRecorderProvider == DeviceCapabilities.PROVIDER_FLYME_RECORDER ||
+                genericRecorderProvider == DeviceCapabilities.PROVIDER_VIVO_RECORDER
             val btBatteryReady = capabilities.isAvailable(CapabilityId.BT_BATTERY_BROADCAST)
             return DEFAULT.copy(
                 miHealthSync = miHealthReady,
@@ -298,6 +304,7 @@ data class SyncConfig(
             reportEvents = prefs.getBoolean(KEY_REPORT_EVENTS, DEFAULT.reportEvents),
             syncToast = prefs.getBoolean(KEY_SYNC_TOAST, DEFAULT.syncToast),
             miHealthSync = prefs.getBoolean(KEY_MI_HEALTH_SYNC, DEFAULT.miHealthSync),
+            healthConnectSync = prefs.getBoolean(KEY_HEALTH_CONNECT_SYNC, DEFAULT.healthConnectSync),
             shmRegionUnlock = prefs.getBoolean(KEY_SHM_REGION_UNLOCK, DEFAULT.shmRegionUnlock),
             shealthRegionUnlock = prefs.getBoolean(
                 KEY_SHEALTH_REGION_UNLOCK,

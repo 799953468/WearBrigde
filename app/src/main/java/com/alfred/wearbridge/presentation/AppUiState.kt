@@ -285,9 +285,15 @@ data class AppUiState(
     val isColorOsRom: Boolean
         get() = deviceCapabilities.profile.romFamily == RomFamily.COLOR_OS
 
-    /** Show Health Bridge on Xiaomi ROMs or when the user installed `com.mi.health` on any ROM. */
+    val hasMiHealthSink: Boolean
+        get() = deviceCapabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+
+    val hasHealthConnectSink: Boolean
+        get() = deviceCapabilities.isAvailable(CapabilityId.HEALTH_SINK_HEALTH_CONNECT)
+
+    /** Show Health Bridge on Xiaomi ROMs or when Mi Health or Android Health Connect is available. */
     val showHealthBridge: Boolean
-        get() = isXiaomiRom || deviceCapabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
+        get() = isXiaomiRom || hasMiHealthSink || hasHealthConnectSink
 
     /** True when the host device provides an adapted clock bridge (e.g. Xiaomi DeskClock). */
     val hasAdaptedClock: Boolean

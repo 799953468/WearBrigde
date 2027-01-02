@@ -21,8 +21,14 @@ data class EffectiveConfig(
     val miHealthSync: Boolean
         get() = raw.miHealthSync && capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH)
 
+    val healthConnectSync: Boolean
+        get() = raw.healthConnectSync && capabilities.isAvailable(CapabilityId.HEALTH_SINK_HEALTH_CONNECT)
+
+    val anyHealthSinkEnabled: Boolean
+        get() = miHealthSync || healthConnectSync
+
     val healthAutoSync: Boolean
-        get() = miHealthSync && raw.healthAutoSync
+        get() = anyHealthSinkEnabled && raw.healthAutoSync
 
     val alarmSync: Boolean
         get() = raw.alarmSync && capabilities.isAvailable(CapabilityId.CLOCK_ALARM_BRIDGE)
@@ -51,8 +57,19 @@ data class EffectiveConfig(
         get() = capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
             DeviceCapabilities.PROVIDER_COLOROS_RECORDER
 
+    val hasFlymeRecorderPreset: Boolean
+        get() = capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
+            DeviceCapabilities.PROVIDER_FLYME_RECORDER
+
+    val hasVivoRecorderPreset: Boolean
+        get() = capabilities.providerOf(CapabilityId.RECORDER_EXPORT_GENERIC) ==
+            DeviceCapabilities.PROVIDER_VIVO_RECORDER
+
     val hasRomRecorderPreset: Boolean
-        get() = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) || hasColorOsRecorderPreset
+        get() = capabilities.isAvailable(CapabilityId.RECORDER_EXPORT_MIUI) ||
+            hasColorOsRecorderPreset ||
+            hasFlymeRecorderPreset ||
+            hasVivoRecorderPreset
 
     val customVoiceRecorderExportDir: String
         get() = raw.voiceRecorderExportDir.trim()
@@ -67,6 +84,10 @@ data class EffectiveConfig(
                 MediaBridgeContract.DEFAULT_MI_SOUND_RECORDER_DIR
             hasColorOsRecorderPreset || capabilities.profile.romFamily == RomFamily.COLOR_OS ->
                 MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR
+            hasFlymeRecorderPreset || capabilities.profile.romFamily == RomFamily.FLYME ->
+                MediaBridgeContract.DEFAULT_FLYME_SOUND_RECORDER_DIR
+            hasVivoRecorderPreset || capabilities.profile.romFamily == RomFamily.ORIGIN_OS ->
+                MediaBridgeContract.DEFAULT_VIVO_SOUND_RECORDER_DIR
             else ->
                 MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR
         }
@@ -94,6 +115,13 @@ data class EffectiveConfig(
     val hyperOsFocusNotification: Boolean
         get() = raw.watchBatteryTelemetry &&
             capabilities.isAvailable(CapabilityId.HYPEROS_FOCUS_NOTIFICATION)
+
+    val liveChargingCapsuleProvider: String?
+        get() = if (raw.watchBatteryTelemetry) {
+            capabilities.providerOf(CapabilityId.LIVE_CHARGING_CAPSULE)
+        } else {
+            null
+        }
 
     val cameraControllerEnabled: Boolean
         get() = raw.cameraControllerEnabled && capabilities.isAvailable(CapabilityId.CAMERA_CONTROLLER)
@@ -133,7 +161,7 @@ data class EffectiveConfig(
         KEY_CAP_CLOCK_PACKAGE to clockHostPackage,
         KEY_CAP_CLOCK_AUTHORITY to clockBridgeAuthority,
         KEY_CAP_BT_PACKAGE to bluetoothHostPackage,
-        KEY_CAP_HEALTH_SINK_READY to capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH),
+        KEY_CAP_HEALTH_SINK_READY to (capabilities.isAvailable(CapabilityId.HEALTH_SINK_MI_HEALTH) || healthConnectSync),
         KEY_CAP_RECORDER_EXPORT_READY to voiceRecorderExportReady,
     )
 

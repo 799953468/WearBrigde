@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#2D78FF</color>
+    <color name="widget_surface">#F8FAFD</color>
+    <color name="widget_border">#DCE4F0</color>
+    <color name="widget_pill_bg">#E6F0FF</color>
+    <color name="widget_pill_text">#0D63D8</color>
+    <color name="widget_text_primary">#111827</color>
+    <color name="widget_text_secondary">#5B6678</color>
+    <color name="widget_accent">#0D84FF</color>
+    <color name="widget_track">#E3E9F2</color>
 </resources>

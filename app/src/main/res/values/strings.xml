@@ -2,4 +2,11 @@
 <resources>
     <string name="app_name">WearBridge</string>
     <string name="xposed_description">为非三星安卓手机补全 Galaxy Watch 全套能力：双向勿扰与睡眠联动、闹钟同步与响铃控制、三星健康静默桥接、区域与生态解锁及 Root 进程保活</string>
+    <string name="widget_watch_label">WearBridge 手表电量</string>
+    <string name="widget_watch_description">实时展示 Galaxy Watch 电量、充电进度、佩戴状态与连接状态</string>
+    <string name="widget_watch_default_title">Galaxy Watch</string>
+    <string name="widget_watch_default_badge">等待遥测</string>
+    <string name="widget_watch_default_battery">--</string>
+    <string name="widget_watch_default_subtitle">轻触打开 WearBridge 查看手表状态</string>
+    <string name="qs_tile_watch_status_label">Galaxy Watch</string>
 </resources>

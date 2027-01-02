@@ -1,6 +1,17 @@
 package com.alfred.wearbridge.core.telemetry
 
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.platform.DeviceProfile
+import com.alfred.wearbridge.core.platform.RomFamily
+
+/** Active live charging notification/capsule engine selected for the host ROM & Android SDK. */
+enum class ChargingCapsuleMode(val displayLabel: String) {
+    HYPEROS_FOCUS("HyperOS 超级岛 / 焦点通知"),
+    COLOROS_FLUID_CLOUD("ColorOS 流体云 / 实时更新"),
+    ORIGINOS_ATOMIC_ISLAND("OriginOS 原子岛"),
+    ANDROID_LIVE_UPDATE("Android 实时更新胶囊"),
+    STANDARD_PROGRESS("标准常驻进度通知"),
+}
 
 /**
  * Samsung `MainBatteryInfo.chargingState` codes verified against
@@ -328,6 +339,60 @@ object WatchTelemetryPolicy {
             "Galaxy Watch 已与手机断开连接，请检查手表是否在身边"
         }
         return title to content
+    }
+
+    /** Minimum interval between OriginOS Atomic Island updates (system enforces 10s rate limit). */
+    const val ORIGINOS_MIN_UPDATE_INTERVAL_MS = 10_000L
+
+    /** Resolves which live charging notification/capsule channel should be used on [profile]. */
+    fun resolveChargingCapsuleMode(profile: DeviceProfile): ChargingCapsuleMode {
+        return when {
+            profile.supportsHyperOsFocus -> ChargingCapsuleMode.HYPEROS_FOCUS
+            profile.romFamily == RomFamily.COLOR_OS && profile.supportsAndroidLiveUpdates -> {
+                ChargingCapsuleMode.COLOROS_FLUID_CLOUD
+            }
+            profile.supportsOriginOsAtomicIsland -> ChargingCapsuleMode.ORIGINOS_ATOMIC_ISLAND
+            profile.supportsAndroidLiveUpdates -> ChargingCapsuleMode.ANDROID_LIVE_UPDATE
+            else -> ChargingCapsuleMode.STANDARD_PROGRESS
+        }
+    }
+
+    /**
+     * Concise status-bar pill label for Android 16+ Live Updates (`setShortCriticalText`),
+     * staying well within the status-chip character budget.
+     */
+    fun buildLiveUpdateShortCriticalText(state: WatchTelemetryState): String {
+        val level = state.batteryLevel.coerceIn(0, 100)
+        return if (state.isEffectivelyFull) {
+            "满$level%"
+        } else {
+            "$level%"
+        }
+    }
+
+    /**
+     * Returns true when an intermediate OriginOS Atomic Island update should be skipped to stay
+     * within the system's 10-second update cadence limit without suppressing initial creation or
+     * full-charge transitions.
+     */
+    fun shouldThrottleOriginOsAtomicUpdate(
+        lastSentAtMs: Long,
+        nowMs: Long,
+        previousLevel: Int,
+        currentLevel: Int,
+        previousFull: Boolean,
+        currentFull: Boolean,
+    ): Boolean {
+        if (lastSentAtMs <= 0L) {
+            return false
+        }
+        if (currentFull && !previousFull) {
+            return false
+        }
+        if (currentLevel == previousLevel && currentFull == previousFull) {
+            return true
+        }
+        return (nowMs - lastSentAtMs) < ORIGINOS_MIN_UPDATE_INTERVAL_MS
     }
 
     /**

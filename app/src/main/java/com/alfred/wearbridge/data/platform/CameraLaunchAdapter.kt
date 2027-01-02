@@ -72,6 +72,119 @@ object XiaomiCameraAdapter : CameraLaunchAdapter {
 }
 
 /**
+ * ColorOS / OxygenOS / realme UI Camera (`com.oplus.camera`) adapter.
+ *
+ * Uses `DCIM/Camera%` for fresh MediaStore thumbnails and pairs explicit package launch intents
+ * with implicit fallback so secure lockscreen and standard photo/video launches remain reliable.
+ */
+object ColorOsCameraAdapter : CameraLaunchAdapter {
+    override val id: String = DeviceCapabilities.PROVIDER_COLOROS_CAMERA
+    override val targetPackage: String = PackageNames.COLOROS_CAMERA
+    override val mediaStorePathPrefix: String = "DCIM/Camera%"
+    override val portraitCropCenterY: Float = DEFAULT_COLOROS_PORTRAIT_CENTER_FROM_TOP
+
+    override fun buildLaunchIntents(
+        mode: String,
+        frontLens: Boolean,
+        secureLockscreen: Boolean,
+    ): List<Intent> {
+        val actions = buildActions(mode, secureLockscreen)
+        val intents = ArrayList<Intent>(actions.size * 2)
+        for (action in actions) {
+            intents.add(createExplicitCameraIntent(action, frontLens, PackageNames.COLOROS_CAMERA))
+        }
+        for (action in actions) {
+            intents.add(createExplicitCameraIntent(action, frontLens, null))
+        }
+        return intents
+    }
+
+    override fun buildRootLaunchCommands(
+        mode: String,
+        frontLens: Boolean,
+        secureLockscreen: Boolean,
+    ): List<String> {
+        val action = primaryRootAction(mode, secureLockscreen)
+        val facing = if (frontLens) 1 else 0
+        val useFront = if (frontLens) "true" else "false"
+        return listOf(
+            "am start -a $action -p ${PackageNames.COLOROS_CAMERA} " +
+                "--ei android.intent.extras.CAMERA_FACING $facing " +
+                "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+            "am start -a $action " +
+                "--ei android.intent.extras.CAMERA_FACING $facing " +
+                "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+        )
+    }
+
+    const val DEFAULT_COLOROS_PORTRAIT_CENTER_FROM_TOP: Float = 0.50f
+}
+
+/**
+ * Pixel / Google Camera (`com.google.android.GoogleCamera`) adapter.
+ *
+ * Scopes thumbnail lookups to `DCIM/Camera%` and supports front/rear lens extras with implicit
+ * MediaStore intent fallback.
+ */
+object GoogleCameraAdapter : CameraLaunchAdapter {
+    override val id: String = DeviceCapabilities.PROVIDER_GOOGLE_CAMERA
+    override val targetPackage: String = PackageNames.GOOGLE_CAMERA
+    override val mediaStorePathPrefix: String = "DCIM/Camera%"
+    override val portraitCropCenterY: Float = DEFAULT_GOOGLE_PORTRAIT_CENTER_FROM_TOP
+
+    override fun buildLaunchIntents(
+        mode: String,
+        frontLens: Boolean,
+        secureLockscreen: Boolean,
+    ): List<Intent> {
+        val actions = buildActions(mode, secureLockscreen)
+        val intents = ArrayList<Intent>(actions.size * 2)
+        for (action in actions) {
+            intents.add(createExplicitCameraIntent(action, frontLens, PackageNames.GOOGLE_CAMERA))
+        }
+        for (action in actions) {
+            intents.add(createExplicitCameraIntent(action, frontLens, null))
+        }
+        return intents
+    }
+
+    override fun buildRootLaunchCommands(
+        mode: String,
+        frontLens: Boolean,
+        secureLockscreen: Boolean,
+    ): List<String> {
+        val action = primaryRootAction(mode, secureLockscreen)
+        val facing = if (frontLens) 1 else 0
+        val useFront = if (frontLens) "true" else "false"
+        return listOf(
+            "am start -a $action -p ${PackageNames.GOOGLE_CAMERA} " +
+                "--ei android.intent.extras.CAMERA_FACING $facing " +
+                "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+            "am start -a $action " +
+                "--ei android.intent.extras.CAMERA_FACING $facing " +
+                "--ez android.intent.extra.USE_FRONT_CAMERA $useFront",
+        )
+    }
+
+    const val DEFAULT_GOOGLE_PORTRAIT_CENTER_FROM_TOP: Float = 0.50f
+}
+
+private fun createExplicitCameraIntent(
+    action: String,
+    frontLens: Boolean,
+    packageName: String?,
+): Intent {
+    return Intent(action).apply {
+        if (packageName != null) {
+            setPackage(packageName)
+        }
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        putExtra("android.intent.extras.CAMERA_FACING", if (frontLens) 1 else 0)
+        putExtra("android.intent.extra.USE_FRONT_CAMERA", frontLens)
+    }
+}
+
+/**
  * Universal Android 14+ system camera adapter.
  *
  * Launches the user's default camera app via standard `MediaStore` camera intents (optionally
@@ -156,8 +269,18 @@ object CameraAdapterRegistry {
         capabilities: DeviceCapabilities,
         context: Context? = null,
     ): CameraLaunchAdapter {
-        if (capabilities.providerOf(CapabilityId.CAMERA_CONTROLLER) == DeviceCapabilities.PROVIDER_XIAOMI_CAMERA) {
-            return XiaomiCameraAdapter
+        when (capabilities.providerOf(CapabilityId.CAMERA_CONTROLLER)) {
+            DeviceCapabilities.PROVIDER_XIAOMI_CAMERA -> {
+                return XiaomiCameraAdapter
+            }
+
+            DeviceCapabilities.PROVIDER_COLOROS_CAMERA -> {
+                return ColorOsCameraAdapter
+            }
+
+            DeviceCapabilities.PROVIDER_GOOGLE_CAMERA -> {
+                return GoogleCameraAdapter
+            }
         }
         val pkg = capabilities.hostPackageOf(CapabilityId.CAMERA_CONTROLLER)
             ?: context?.let(::resolveDefaultCameraPackage)

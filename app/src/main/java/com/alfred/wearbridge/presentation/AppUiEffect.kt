@@ -29,4 +29,9 @@ sealed interface AppUiEffect {
         val mimeType: String,
         val title: String,
     ) : AppUiEffect
+
+    /** Launches the Android Health Connect runtime permission sheet for requested write permissions. */
+    data class RequestHealthConnectPermissions(
+        val permissions: Set<String>,
+    ) : AppUiEffect
 }

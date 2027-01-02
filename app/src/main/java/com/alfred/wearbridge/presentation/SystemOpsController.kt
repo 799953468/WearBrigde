@@ -7,6 +7,7 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.config.SyncConfig
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.health.HealthConnectMapper
 import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.core.ipc.BridgeEmitter
 import com.alfred.wearbridge.data.AppContainer
@@ -470,6 +471,72 @@ internal class SystemOpsController(
         _busyTask.value = title
         scope.launch {
             val result = withContext(Dispatchers.IO) { healthBridgeRepository.pushToMiHealth() }
+            _busyTask.value = null
+            if (result.ok) {
+                emitMessage(result.summary)
+            } else {
+                _failureDialog.value = TaskFailure(title, result.detail)
+            }
+            refreshHealthSummary()
+        }
+    }
+
+    fun toggleHealthConnectSync(enabled: Boolean) {
+        updateSyncConfig { it.copy(healthConnectSync = enabled) }
+        if (enabled) {
+            scope.launch {
+                val status = withContext(Dispatchers.IO) { container.healthConnectSink.inspectStatus() }
+                _healthBridge.update { current ->
+                    current.copy(
+                        healthConnectAvailable = status.isSdkAvailable,
+                        healthConnectGrantedCount = status.grantedCount,
+                        healthConnectTotalPermissions = status.totalPermissions,
+                        lastHealthConnectResult = status.lastSyncSummary,
+                        lastHealthConnectOk = status.lastSyncOk,
+                        lastHealthConnectAt = status.lastSyncAtMs,
+                    )
+                }
+                if (status.isSdkAvailable && !status.hasAnyWritePermission) {
+                    requestHealthConnectPermissions()
+                }
+            }
+        }
+    }
+
+    fun requestHealthConnectPermissions() {
+        emitEffect(
+            AppUiEffect.RequestHealthConnectPermissions(
+                permissions = HealthConnectMapper.ALL_WRITE_PERMISSIONS,
+            ),
+        )
+    }
+
+    fun onHealthConnectPermissionsResult(granted: Set<String>) {
+        val total = HealthConnectMapper.ALL_WRITE_PERMISSIONS.size
+        val grantedCount = granted.count { it in HealthConnectMapper.ALL_WRITE_PERMISSIONS }
+        _healthBridge.update { current ->
+            current.copy(
+                healthConnectAvailable = true,
+                healthConnectGrantedCount = grantedCount,
+                healthConnectTotalPermissions = total,
+            )
+        }
+        if (grantedCount > 0) {
+            emitMessage("已授予 Health Connect $grantedCount/$total 项写入权限")
+        } else {
+            emitMessage("尚未授予 Health Connect 写入权限", isError = true)
+        }
+        refreshHealthSummary()
+    }
+
+    fun runHealthConnectPush() {
+        if (_busyTask.value != null) {
+            return
+        }
+        val title = "写入 Health Connect"
+        _busyTask.value = title
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { healthBridgeRepository.pushToHealthConnect() }
             _busyTask.value = null
             if (result.ok) {
                 emitMessage(result.summary)

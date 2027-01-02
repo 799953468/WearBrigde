@@ -183,35 +183,133 @@ sealed class RomPowerAdapter {
         override val extraKeepAliveAppOps: List<String> = emptyList()
         override val hasAutostartPage: Boolean = true
 
+        override val perAppBatteryComponents: List<Pair<String, String>> = listOf(
+            "com.vivo.abe" to "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity",
+            "com.iqoo.powersaving" to "com.iqoo.powersaving.PowerSavingManagerActivity",
+        )
+
         override val autostartComponents: List<Pair<String, String>> = listOf(
             "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
         )
 
-        override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean =
-            openAppDetails(context, packageName)
+        override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean {
+            return perAppBatteryComponents.any { (pkg, cls) ->
+                launch(
+                    context,
+                    Intent().setComponent(ComponentName(pkg, cls))
+                        .putExtra("packagename", packageName)
+                        .putExtra("package_name", packageName),
+                )
+            } || openAppDetails(context, packageName)
+        }
 
-        override fun openAutostart(context: Context): Boolean =
-            autostartComponents.any { (pkg, cls) ->
+        override fun openAutostart(context: Context): Boolean {
+            return autostartComponents.any { (pkg, cls) ->
                 launch(context, Intent().setComponent(ComponentName(pkg, cls)))
             } || openBatteryOptimizationList(context)
+        }
+
+        override fun buildRootBatteryConfigCommands(
+            packageName: String,
+            label: String,
+        ): List<String> {
+            if (!KeepAliveCommandBuilder.isValidPackageName(packageName)) {
+                return emptyList()
+            }
+            return perAppBatteryComponents.map { (pkg, cls) ->
+                "am start --user 0 -n $pkg/$cls --es packagename $packageName --es package_name $packageName"
+            }
+        }
+
+        override fun buildRootAutostartCommands(): List<String> {
+            return autostartComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
+        }
     }
 
     private object FlymePowerAdapter : RomPowerAdapter() {
         override val extraKeepAliveAppOps: List<String> = emptyList()
         override val hasAutostartPage: Boolean = true
 
+        override val perAppBatteryComponents: List<Pair<String, String>> = listOf(
+            "com.meizu.safe" to "com.meizu.safe.powerui.PowerAppPermissionActivity",
+            "com.meizu.safe" to "com.meizu.safe.permission.SmartBGActivity",
+        )
+
         override val autostartComponents: List<Pair<String, String>> = listOf(
             "com.meizu.safe" to "com.meizu.safe.permission.SmartBGActivity",
         )
 
-        override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean =
-            openAppDetails(context, packageName)
+        override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean {
+            return perAppBatteryComponents.any { (pkg, cls) ->
+                launch(
+                    context,
+                    Intent().setComponent(ComponentName(pkg, cls))
+                        .putExtra("packageName", packageName)
+                        .putExtra("package_name", packageName),
+                )
+            } || openAppDetails(context, packageName)
+        }
 
-        override fun openAutostart(context: Context): Boolean =
-            autostartComponents.any { (pkg, cls) ->
+        override fun openAutostart(context: Context): Boolean {
+            return autostartComponents.any { (pkg, cls) ->
                 launch(context, Intent().setComponent(ComponentName(pkg, cls)))
             } || openBatteryOptimizationList(context)
+        }
+
+        override fun buildRootBatteryConfigCommands(
+            packageName: String,
+            label: String,
+        ): List<String> {
+            if (!KeepAliveCommandBuilder.isValidPackageName(packageName)) {
+                return emptyList()
+            }
+            return perAppBatteryComponents.map { (pkg, cls) ->
+                "am start --user 0 -n $pkg/$cls --es packageName $packageName --es package_name $packageName"
+            }
+        }
+
+        override fun buildRootAutostartCommands(): List<String> {
+            return autostartComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
+        }
+    }
+
+    private object MagicOsPowerAdapter : RomPowerAdapter() {
+        override val extraKeepAliveAppOps: List<String> = emptyList()
+        override val hasAutostartPage: Boolean = true
+
+        override val perAppBatteryComponents: List<Pair<String, String>> = listOf(
+            "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+        )
+
+        override val autostartComponents: List<Pair<String, String>> = perAppBatteryComponents
+
+        override fun openBatteryConfig(context: Context, packageName: String, label: String): Boolean {
+            return perAppBatteryComponents.any { (pkg, cls) ->
+                launch(context, Intent().setComponent(ComponentName(pkg, cls)))
+            } || openAppDetails(context, packageName)
+        }
+
+        override fun openAutostart(context: Context): Boolean {
+            return autostartComponents.any { (pkg, cls) ->
+                launch(context, Intent().setComponent(ComponentName(pkg, cls)))
+            } || openBatteryOptimizationList(context)
+        }
+
+        override fun buildRootBatteryConfigCommands(
+            packageName: String,
+            label: String,
+        ): List<String> {
+            if (!KeepAliveCommandBuilder.isValidPackageName(packageName)) {
+                return emptyList()
+            }
+            return perAppBatteryComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
+        }
+
+        override fun buildRootAutostartCommands(): List<String> {
+            return autostartComponents.map { (pkg, cls) -> "am start --user 0 -n $pkg/$cls" }
+        }
     }
 
     private object StandardAospPowerAdapter : RomPowerAdapter() {
@@ -252,7 +350,8 @@ sealed class RomPowerAdapter {
             RomFamily.COLOR_OS -> ColorOsPowerAdapter
             RomFamily.ORIGIN_OS -> OriginOsPowerAdapter
             RomFamily.FLYME -> FlymePowerAdapter
-            RomFamily.PIXEL_AOSP, RomFamily.OTHER_AOSP -> StandardAospPowerAdapter
+            RomFamily.MAGIC_OS -> MagicOsPowerAdapter
+            RomFamily.NOTHING_OS, RomFamily.PIXEL_AOSP, RomFamily.OTHER_AOSP -> StandardAospPowerAdapter
         }
     }
 }

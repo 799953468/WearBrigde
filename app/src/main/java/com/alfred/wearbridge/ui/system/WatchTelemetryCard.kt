@@ -22,12 +22,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.AutomationActions
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.telemetry.ChargingCapsuleMode
 import com.alfred.wearbridge.core.telemetry.WatchChargingState
 import com.alfred.wearbridge.core.telemetry.WatchConnectionType
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryPolicy
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
+import com.alfred.wearbridge.ui.components.BridgeActionRow
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.ChoiceChipsRow
@@ -85,7 +88,28 @@ fun WatchTelemetryCard(
     val miHealthMissingScope = state.showDeviceCenterBridge &&
         state.hookCompat.packageSummary(PackageNames.MI_HEALTH)
             ?.let { it.installed && it.inLspScope == false } == true
-    val supportsFocus = state.deviceCapabilities.profile.supportsHyperOsFocus
+    val capsuleMode = WatchTelemetryPolicy.resolveChargingCapsuleMode(state.deviceCapabilities.profile)
+    val chargingHeaderTitle = when (capsuleMode) {
+        ChargingCapsuleMode.HYPEROS_FOCUS -> "焦点通知与充电提醒"
+        ChargingCapsuleMode.COLOROS_FLUID_CLOUD -> "流体云胶囊与充电提醒"
+        ChargingCapsuleMode.ORIGINOS_ATOMIC_ISLAND -> "原子岛胶囊与充电提醒"
+        ChargingCapsuleMode.ANDROID_LIVE_UPDATE -> "实况更新胶囊与充电提醒"
+        ChargingCapsuleMode.STANDARD_PROGRESS -> "充电与状态通知"
+    }
+    val chargingSwitchTitle = when (capsuleMode) {
+        ChargingCapsuleMode.HYPEROS_FOCUS -> "手表电量与焦点通知"
+        ChargingCapsuleMode.COLOROS_FLUID_CLOUD -> "手表电量与流体云胶囊"
+        ChargingCapsuleMode.ORIGINOS_ATOMIC_ISLAND -> "手表电量与原子岛通知"
+        ChargingCapsuleMode.ANDROID_LIVE_UPDATE -> "手表电量与实时更新胶囊"
+        ChargingCapsuleMode.STANDARD_PROGRESS -> "手表电量与充电通知"
+    }
+    val chargingSwitchSummary = when (capsuleMode) {
+        ChargingCapsuleMode.HYPEROS_FOCUS -> "充电时自动推送 HyperOS 超级岛 / 实时焦点通知"
+        ChargingCapsuleMode.COLOROS_FLUID_CLOUD -> "充电时通过 Android 实时更新推送 ColorOS 流体云胶囊"
+        ChargingCapsuleMode.ORIGINOS_ATOMIC_ISLAND -> "充电时自动推送 OriginOS 原子岛实时电量胶囊"
+        ChargingCapsuleMode.ANDROID_LIVE_UPDATE -> "充电时推送 Android 16+ 状态栏实时更新胶囊"
+        ChargingCapsuleMode.STANDARD_PROGRESS -> "充电时推送常驻实时电量进度通知"
+    }
 
     Column(
         modifier = modifier,
@@ -245,17 +269,13 @@ fun WatchTelemetryCard(
 
         // Group 1: Charging notifications & alerts
         Column {
-            SectionHeader(title = if (supportsFocus) "焦点通知与充电提醒" else "充电与状态通知")
+            SectionHeader(title = chargingHeaderTitle)
             Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
             SurfaceCard {
                 BridgeSwitchRow(
-                    title = if (supportsFocus) "手表电量与焦点通知" else "手表电量与充电通知",
-                    summary = if (supportsFocus) {
-                        "充电时自动推送 HyperOS 实时焦点通知"
-                    } else {
-                        "充电时推送常驻实时电量进度通知"
-                    },
-                    summaryMaxLines = 1,
+                    title = chargingSwitchTitle,
+                    summary = chargingSwitchSummary,
+                    summaryMaxLines = 2,
                     checked = config.watchBatteryTelemetry,
                     onCheckedChange = { enabled ->
                         onAction(AppUiAction.ToggleWatchBatteryTelemetry(enabled))
@@ -335,7 +355,56 @@ fun WatchTelemetryCard(
                 }
             }
         }
+
+        // Group 3: Universal cross-ROM surfaces (Home Widget, Quick Settings Tile, Tasker/MacroDroid)
+        Column {
+            SectionHeader(title = "桌面、磁贴与自动化生态")
+            Spacer(Modifier.height(WearBridgeTokens.SectionHeaderGap))
+            SurfaceCard {
+                BridgeActionRow(
+                    title = "添加桌面电量小部件",
+                    summary = "适配所有安卓桌面，实时显示手表电量、充电与佩戴状态",
+                    summaryMaxLines = 2,
+                    onClick = { onAction(AppUiAction.PinWatchWidget) },
+                )
+                CardDivider()
+                BridgeActionRow(
+                    title = "添加状态栏快捷磁贴",
+                    summary = "在系统下拉快捷设置中随时查看手表连接状态与电量",
+                    summaryMaxLines = 2,
+                    onClick = { onAction(AppUiAction.RequestAddQuickTile) },
+                )
+                CardDivider()
+                BridgeActionRow(
+                    title = "复制 Tasker / MacroDroid 广播列表",
+                    summary = "已内置连接、佩戴、睡眠、影院、省电与满电标准事件广播",
+                    summaryMaxLines = 2,
+                    onClick = {
+                        onAction(
+                            AppUiAction.CopyText(
+                                label = "WearBridge 自动化广播列表",
+                                text = buildAutomationBroadcastReference(),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
     }
+}
+
+private fun buildAutomationBroadcastReference(): String {
+    return listOf(
+        "WearBridge 外部自动化广播（Tasker / MacroDroid / Automate）",
+        "- 手表已连接：${AutomationActions.WATCH_CONNECTED}",
+        "- 手表已断开：${AutomationActions.WATCH_DISCONNECTED}",
+        "- 佩戴状态变更：${AutomationActions.WEARING_STATE_CHANGED} (extra: ${AutomationActions.EXTRA_ENABLED})",
+        "- 睡眠状态变更：${AutomationActions.SLEEP_STATE_CHANGED} (extra: ${AutomationActions.EXTRA_ENABLED})",
+        "- 影院模式变更：${AutomationActions.THEATER_MODE_CHANGED} (extra: ${AutomationActions.EXTRA_ENABLED})",
+        "- 省电模式变更：${AutomationActions.WATCH_PSM_CHANGED} (extra: ${AutomationActions.EXTRA_ENABLED})",
+        "- 手表充电达标/满电：${AutomationActions.WATCH_BATTERY_FULL} (extra: ${AutomationActions.EXTRA_BATTERY_LEVEL}, ${AutomationActions.EXTRA_PROTECTED_FULL})",
+        "- 统一聚合事件：${AutomationActions.WATCH_EVENT} (extra: ${AutomationActions.EXTRA_EVENT_TYPE})",
+    ).joinToString("\n")
 }
 
 @Composable

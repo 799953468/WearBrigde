@@ -48,8 +48,14 @@ object PackageNames {
     const val BLUETOOTH = "com.android.bluetooth"
     const val GOOGLE_BLUETOOTH = "com.google.android.bluetooth"
     const val CAMERA = "com.android.camera"
+    const val COLOROS_CAMERA = "com.oplus.camera"
+    const val GOOGLE_CAMERA = "com.google.android.GoogleCamera"
     const val SOUND_RECORDER = "com.android.soundrecorder"
     const val COLOROS_SOUND_RECORDER = "com.coloros.soundrecorder"
+    const val FLYME_SOUND_RECORDER = "com.meizu.media.recorder"
+    const val VIVO_SOUND_RECORDER = "com.android.bbksoundrecorder"
+    const val PIXEL_RECORDER = "com.google.android.apps.recorder"
+    const val HEALTH_CONNECT = "com.google.android.apps.healthdata"
     const val CALENDAR = "com.android.calendar"
     const val GMS = "com.google.android.gms"
     const val VOICENOTE = "com.sec.android.app.voicenote"
@@ -100,8 +106,14 @@ object PackageNames {
         SAMSUNG_ACCESSORY,
         GMS,
         CAMERA,
+        COLOROS_CAMERA,
+        GOOGLE_CAMERA,
         SOUND_RECORDER,
         COLOROS_SOUND_RECORDER,
+        FLYME_SOUND_RECORDER,
+        VIVO_SOUND_RECORDER,
+        PIXEL_RECORDER,
+        HEALTH_CONNECT,
         CALENDAR,
         MILINK_SERVICE,
     )

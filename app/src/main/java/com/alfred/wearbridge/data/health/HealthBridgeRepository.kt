@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.alfred.wearbridge.core.contract.HealthBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.contract.SyncDirection
+import com.alfred.wearbridge.core.health.HealthConnectMapper
 import com.alfred.wearbridge.core.health.HealthQueueCodec
 import com.alfred.wearbridge.core.ipc.BridgeBroadcasts
 import com.alfred.wearbridge.data.config.ConfigRepository
@@ -15,7 +16,7 @@ import com.alfred.wearbridge.data.telemetry.EventLogStore
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Typed state snapshot of the Samsung Health -> Mi Health export/import bridge. */
+/** Typed state snapshot of the Samsung Health -> Mi Health / Health Connect bridge. */
 data class HealthBridgeState(
     val isLoadingSummary: Boolean = false,
     val lastDumpAt: String? = null,
@@ -30,12 +31,21 @@ data class HealthBridgeState(
     val lastAutoSyncAt: Long = 0L,
     val lastAutoSyncSummary: String? = null,
     val lastAutoSyncOk: Boolean? = null,
+    val healthConnectAvailable: Boolean = false,
+    val healthConnectGrantedCount: Int = 0,
+    val healthConnectTotalPermissions: Int = HealthConnectMapper.ALL_WRITE_PERMISSIONS.size,
+    val lastHealthConnectResult: String? = null,
+    val lastHealthConnectOk: Boolean? = null,
+    val lastHealthConnectAt: Long = 0L,
 ) {
     val hasDump: Boolean
         get() = !lastDumpAt.isNullOrBlank() || tableCount > 0
 
     val totalQueueRecords: Int
         get() = queueCounts.values.sum()
+
+    val hasAnyHealthConnectPermission: Boolean
+        get() = healthConnectGrantedCount > 0
 }
 
 /** Result of a health dump, Mi Health push, or full silent sync action. */
@@ -62,6 +72,10 @@ class HealthBridgeRepository(
     private val miHealthInstalledCheck: () -> Boolean = {
         context == null || isPackageInstalled(context, PackageNames.MI_HEALTH)
     },
+    private val healthConnectSink: HealthConnectSink? = null,
+    private val healthConnectEnabledCheck: () -> Boolean = {
+        configRepository?.currentSyncConfig()?.healthConnectSync == true
+    },
 ) {
     private val prefs: SharedPreferences? =
         context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -71,16 +85,24 @@ class HealthBridgeRepository(
     /** Returns an initial state seeded with persisted auto-sync telemetry (fast, no shell I/O). */
     fun cachedAutoSyncState(): HealthBridgeState {
         val persisted = readAutoSyncSnapshot()
+        val hcStatus = healthConnectSink?.cachedStatus()
         return HealthBridgeState(
             lastAutoSyncAt = persisted.at,
             lastAutoSyncSummary = persisted.summary,
             lastAutoSyncOk = persisted.ok,
+            healthConnectAvailable = hcStatus?.isSdkAvailable == true,
+            healthConnectGrantedCount = hcStatus?.grantedCount ?: 0,
+            healthConnectTotalPermissions = hcStatus?.totalPermissions ?: HealthConnectMapper.ALL_WRITE_PERMISSIONS.size,
+            lastHealthConnectResult = hcStatus?.lastSyncSummary,
+            lastHealthConnectOk = hcStatus?.lastSyncOk,
+            lastHealthConnectAt = hcStatus?.lastSyncAtMs ?: 0L,
         )
     }
 
-    /** Reads dump metadata, table counts, queue stats, and Mi Health import result in 1 `su` call. */
+    /** Reads dump metadata, table counts, queue stats, Mi Health result, and Health Connect status. */
     fun loadSummary(): HealthBridgeState {
         val persisted = readAutoSyncSnapshot()
+        val hcStatus = healthConnectSink?.inspectStatusBlocking()
         val dumpDir = HealthBridgeContract.SHEALTH_DUMP_DIR
         val pubDir = HealthBridgeContract.SHEALTH_PUBLIC_DIR
         val miResultPath = HealthBridgeContract.MI_RESULT_ABS_PATH
@@ -107,6 +129,12 @@ class HealthBridgeRepository(
                 lastAutoSyncAt = persisted.at,
                 lastAutoSyncSummary = persisted.summary,
                 lastAutoSyncOk = persisted.ok,
+                healthConnectAvailable = hcStatus?.isSdkAvailable == true,
+                healthConnectGrantedCount = hcStatus?.grantedCount ?: 0,
+                healthConnectTotalPermissions = hcStatus?.totalPermissions ?: HealthConnectMapper.ALL_WRITE_PERMISSIONS.size,
+                lastHealthConnectResult = hcStatus?.lastSyncSummary,
+                lastHealthConnectOk = hcStatus?.lastSyncOk,
+                lastHealthConnectAt = hcStatus?.lastSyncAtMs ?: 0L,
             )
         }
 
@@ -151,7 +179,24 @@ class HealthBridgeRepository(
             lastAutoSyncAt = persisted.at,
             lastAutoSyncSummary = persisted.summary,
             lastAutoSyncOk = persisted.ok,
+            healthConnectAvailable = hcStatus?.isSdkAvailable == true,
+            healthConnectGrantedCount = hcStatus?.grantedCount ?: 0,
+            healthConnectTotalPermissions = hcStatus?.totalPermissions ?: HealthConnectMapper.ALL_WRITE_PERMISSIONS.size,
+            lastHealthConnectResult = hcStatus?.lastSyncSummary,
+            lastHealthConnectOk = hcStatus?.lastSyncOk,
+            lastHealthConnectAt = hcStatus?.lastSyncAtMs ?: 0L,
         )
+    }
+
+    /** Pushes the latest exported queue directly into Android Health Connect (zero-hook official SDK). */
+    fun pushToHealthConnect(): HealthActionResult {
+        val sink = healthConnectSink ?: return HealthActionResult(
+            ok = false,
+            summary = "当前环境未初始化 Health Connect 写入通道",
+            detail = "当前环境未初始化 Health Connect 写入通道",
+            permanentFailure = true,
+        )
+        return sink.pushLatestQueueBlocking()
     }
 
     /**
@@ -448,16 +493,23 @@ class HealthBridgeRepository(
     }
 
     /**
-     * Runs an end-to-end single-flight silent sync (optional headless queue dump + headless Mi
-     * Health push), persists last auto-sync status, and records concise telemetry when enabled.
+     * Runs an end-to-end single-flight silent sync (optional headless queue dump + active target
+     * sinks: Mi Health and/or Android Health Connect), persists last auto-sync status, and records
+     * concise telemetry when enabled.
      */
     fun runSilentSync(
         trigger: String,
         expectedDumpedAt: String? = null,
         skipDump: Boolean = false,
     ): HealthActionResult {
-        if (!miHealthInstalledCheck()) {
-            val msg = "未安装小米运动健康，已跳过后台健康同步"
+        val miEnabled = (configRepository?.currentSyncConfig()?.miHealthSync ?: true) && miHealthInstalledCheck()
+        val hcEnabled = healthConnectSink != null && healthConnectEnabledCheck()
+        if (!miEnabled && !hcEnabled) {
+            val msg = if (!miHealthInstalledCheck()) {
+                "未安装小米运动健康且未启用 Health Connect，已跳过后台健康同步"
+            } else {
+                "未启用任何健康写入目标（小米运动健康 / Health Connect）"
+            }
             return HealthActionResult(
                 ok = false,
                 summary = msg,
@@ -497,14 +549,34 @@ class HealthBridgeRepository(
                 syncedDumpAt = readDoneTimestamp()
             }
 
-            val pushResult = pushToMiHealth()
+            val sinkResults = ArrayList<HealthActionResult>(2)
+            if (miEnabled) {
+                sinkResults.add(pushToMiHealth())
+            }
+            if (hcEnabled) {
+                sinkResults.add(pushToHealthConnect())
+            }
+
+            val combinedResult = if (sinkResults.size == 1) {
+                sinkResults.first()
+            } else {
+                val allOk = sinkResults.all { it.ok }
+                val allPermanent = sinkResults.filterNot { it.ok }.all { it.permanentFailure }
+                HealthActionResult(
+                    ok = allOk,
+                    summary = sinkResults.joinToString("；") { it.summary },
+                    detail = sinkResults.joinToString("\n\n---\n\n") { it.detail },
+                    permanentFailure = !allOk && allPermanent,
+                )
+            }
+
             recordAutoSync(
                 trigger = trigger,
-                ok = pushResult.ok,
-                summary = pushResult.summary,
-                dumpedAt = if (pushResult.ok) syncedDumpAt else null,
+                ok = combinedResult.ok,
+                summary = combinedResult.summary,
+                dumpedAt = if (combinedResult.ok) syncedDumpAt else null,
             )
-            return pushResult.copy(dumpedAt = syncedDumpAt)
+            return combinedResult.copy(dumpedAt = syncedDumpAt)
         } finally {
             silentSyncRunning.set(false)
         }

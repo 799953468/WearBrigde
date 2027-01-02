@@ -47,6 +47,8 @@ sealed interface AppUiAction {
     data class ToggleWatchDisconnectAlert(val enabled: Boolean) : AppUiAction
     data class ToggleWatchBluetoothBatteryBroadcast(val enabled: Boolean) : AppUiAction
     data class ToggleWatchDeviceCenterBridge(val enabled: Boolean) : AppUiAction
+    data object PinWatchWidget : AppUiAction
+    data object RequestAddQuickTile : AppUiAction
     data class ToggleTheaterModeSync(val enabled: Boolean) : AppUiAction
     data class ToggleWearingAutoMute(val enabled: Boolean) : AppUiAction
 
@@ -79,11 +81,15 @@ sealed interface AppUiAction {
     data object ApplyKeepAliveNow : AppUiAction
     data object RestoreKeepAliveDefaults : AppUiAction
 
-    // Samsung Health -> Mi Health bridge actions
+    // Samsung Health -> Mi Health / Health Connect bridge actions
     data object RefreshHealthSummary : AppUiAction
     data object RunHealthSyncNow : AppUiAction
     data object RequestHealthDump : AppUiAction
     data object PushToMiHealth : AppUiAction
+    data class ToggleHealthConnectSync(val enabled: Boolean) : AppUiAction
+    data object RequestHealthConnectPermissions : AppUiAction
+    data class OnHealthConnectPermissionsResult(val granted: Set<String>) : AppUiAction
+    data object PushToHealthConnect : AppUiAction
 
     // Hook compatibility scanner, software adaptation detail, circuit-breaker recovery & diagnostic export actions
     data object RefreshAllCompatAndEnvironment : AppUiAction

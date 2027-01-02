@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.camera.VoiceRecorderPathPolicy
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.platform.RomFamily
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.presentation.AppUiState
 import com.alfred.wearbridge.ui.compat.CompatAwareSwitchPreference
@@ -66,14 +67,19 @@ fun CompanionToolsSection(
     val hasCustomDir = effective.customVoiceRecorderExportDir.isNotEmpty()
     var showExportDirDialog by remember { mutableStateOf(false) }
 
+    val romFamily = state.deviceCapabilities.profile.romFamily
     val archiveTitle = when {
         state.isXiaomiRom && !hasCustomDir -> "自动导入小米录音机"
         state.isColorOsRom && !hasCustomDir -> "自动归档至 ColorOS 录音机"
+        romFamily == RomFamily.FLYME && !hasCustomDir -> "自动归档至 Flyme 录音机"
+        romFamily == RomFamily.ORIGIN_OS && !hasCustomDir -> "自动归档至 vivo 录音机"
         else -> "手表录音自动归档"
     }
     val archiveSummary = when {
         state.isXiaomiRom && !hasCustomDir -> "接收手表录音后自动归档至手机录音机目录"
-        state.isColorOsRom && !hasCustomDir -> "接收手表录音后复制至标准录音目录并触发媒体扫描"
+        state.isColorOsRom && !hasCustomDir -> "接收手表录音后转封装为 AAC 并归档至标准录音目录"
+        romFamily == RomFamily.FLYME && !hasCustomDir -> "接收手表录音后归档至 Flyme 录音机目录以触发 AI 转写"
+        romFamily == RomFamily.ORIGIN_OS && !hasCustomDir -> "接收手表录音后归档至 vivo 录音机目录以触发蓝心转写"
         else -> "接收手表录音后自动复制至目标目录并触发媒体扫描"
     }
 
@@ -146,8 +152,7 @@ fun CompanionToolsSection(
         currentDir = state.resolvedVoiceRecorderExportDir,
         defaultDir = state.defaultVoiceRecorderExportDir,
         hasRomPreset = effective.hasRomRecorderPreset,
-        isXiaomiRom = state.isXiaomiRom,
-        isColorOsRom = state.isColorOsRom,
+        romFamily = romFamily,
         onSave = { nextDir ->
             showExportDirDialog = false
             onAction(AppUiAction.SetVoiceRecorderExportDir(nextDir))
@@ -162,8 +167,7 @@ private fun VoiceRecorderExportDirDialog(
     currentDir: String,
     defaultDir: String,
     hasRomPreset: Boolean,
-    isXiaomiRom: Boolean,
-    isColorOsRom: Boolean,
+    romFamily: RomFamily,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -177,22 +181,34 @@ private fun VoiceRecorderExportDirDialog(
     val canSave = validationError == null && (hasRomPreset || trimmed.isNotEmpty())
 
     val presets: List<Pair<String, String>> = buildList {
-        when {
-            isXiaomiRom -> {
+        when (romFamily) {
+            RomFamily.HYPER_OS, RomFamily.MIUI -> {
                 add("小米录音机" to MediaBridgeContract.DEFAULT_MI_SOUND_RECORDER_DIR)
                 add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
             }
 
-            isColorOsRom -> {
+            RomFamily.COLOR_OS -> {
                 add("标准录音" to MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR)
                 add("手表录音" to MediaBridgeContract.DEFAULT_COLOROS_WATCH_RECORDER_DIR)
                 add("会议录音" to "/sdcard/Music/Recordings/Meeting Recordings")
                 add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
             }
 
+            RomFamily.FLYME -> {
+                add("Flyme 录音机" to MediaBridgeContract.DEFAULT_FLYME_SOUND_RECORDER_DIR)
+                add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
+            }
+
+            RomFamily.ORIGIN_OS -> {
+                add("vivo 录音机" to MediaBridgeContract.DEFAULT_VIVO_SOUND_RECORDER_DIR)
+                add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
+            }
+
             else -> {
                 add("通用目录" to MediaBridgeContract.DEFAULT_GENERIC_SOUND_RECORDER_DIR)
                 add("ColorOS 标准" to MediaBridgeContract.DEFAULT_COLOROS_SOUND_RECORDER_DIR)
+                add("Flyme 录音" to MediaBridgeContract.DEFAULT_FLYME_SOUND_RECORDER_DIR)
+                add("vivo 录音" to MediaBridgeContract.DEFAULT_VIVO_SOUND_RECORDER_DIR)
             }
         }
     }
