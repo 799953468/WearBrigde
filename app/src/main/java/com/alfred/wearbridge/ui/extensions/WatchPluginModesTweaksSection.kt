@@ -26,6 +26,8 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 internal fun WatchPluginModesTweaksSection(
     capability: WatchPluginCapabilitySnapshot,
+    remoteControlReady: Boolean,
+    onOpenRemoteControl: () -> Unit,
     onOpenDpiDialog: () -> Unit,
     onOpenGestureDialog: () -> Unit,
     onOpenHomeKeysSheet: () -> Unit,
@@ -68,11 +70,18 @@ internal fun WatchPluginModesTweaksSection(
             title = "手表模式直控",
             restrictionBadge = privBadge,
             headerAction = {
-                ToolkitCommandChip(
-                    text = "读取模式",
-                    enabled = canSend,
-                    onClick = { onDispatch(WatchPluginCommand.MODE_CONTROL, watchPluginArgsObj("action" to "status")) },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToolkitCommandChip(
+                        text = "远程控屏",
+                        enabled = remoteControlReady,
+                        onClick = onOpenRemoteControl,
+                    )
+                    ToolkitCommandChip(
+                        text = "读取模式",
+                        enabled = canSend,
+                        onClick = { onDispatch(WatchPluginCommand.MODE_CONTROL, watchPluginArgsObj("action" to "status")) },
+                    )
+                }
             },
         ) {
             DualCommandControlRow(

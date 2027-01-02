@@ -119,6 +119,7 @@ sealed interface AppUiAction {
     data class SimulateWatchSleep(val sleeping: Boolean) : AppUiAction
     // Watch plugin (Wear OS Data Layer) actions
     data object RefreshWatchPlugin : AppUiAction
+    data object OpenWatchRemoteControl : AppUiAction
     data class RunWatchPluginCommand(
         val command: WatchPluginCommand,
         val args: String = "",

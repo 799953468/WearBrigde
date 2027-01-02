@@ -170,6 +170,7 @@ data class WatchPluginUiState(
     val sdk: Int = 0,
     val appVersion: String = "",
     val appVersionCode: Int = 0,
+    val remoteProto: Int = 0,
     val buildDisplay: String = "",
     val fingerprint: String = "",
     val androidRelease: String = "",

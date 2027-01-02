@@ -41,6 +41,7 @@ import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.core.watchlink.WatchRemoteControlProtocol
 import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
@@ -141,6 +142,7 @@ fun WatchPluginCard(
     }
 
     val capability = remember(plugin) { WatchPluginCapabilityPolicy.snapshot(plugin) }
+    val remoteReady = capability.canRunPrivileged && plugin.remoteProto >= WatchRemoteControlProtocol.PROTO_VERSION
 
     val deviceMeta = buildString {
         if (plugin.connected && plugin.model.isNotBlank()) {
@@ -201,6 +203,12 @@ fun WatchPluginCard(
                         if (plugin.executing || plugin.silentApkUploading || plugin.isRefreshing) {
                             InfiniteProgressIndicator(modifier = Modifier.size(16.dp))
                         }
+                        HeaderMiniButton(
+                            text = "控屏",
+                            highlighted = remoteReady,
+                            enabled = remoteReady,
+                            onClick = { onAction(AppUiAction.OpenWatchRemoteControl) },
+                        )
                         HeaderMiniButton(
                             text = "终端",
                             highlighted = false,
@@ -311,6 +319,15 @@ fun WatchPluginCard(
                         )
                     }
                 }
+
+                CardDivider()
+
+                WatchRemoteControlLaunchRow(
+                    plugin = plugin,
+                    remoteReady = remoteReady,
+                    supportsPrivileged = capability.supportsPrivileged,
+                    onOpenRemote = { onAction(AppUiAction.OpenWatchRemoteControl) },
+                )
 
                 CardDivider()
 
@@ -666,6 +683,81 @@ fun WatchPluginTerminalSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WatchRemoteControlLaunchRow(
+    plugin: WatchPluginUiState,
+    remoteReady: Boolean,
+    supportsPrivileged: Boolean,
+    onOpenRemote: () -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+    val subtitle = when {
+        remoteReady -> "局域网/蓝牙低延迟实时投屏、触控滑动、虚拟表圈与中文输入"
+        !plugin.connected -> "请先在手表上打开 WearBridge 手表端插件完成安全连接"
+        plugin.remoteProto < WatchRemoteControlProtocol.PROTO_VERSION -> "当前手表端插件暂不支持远程控屏，请先在下方更新手表端插件"
+        !supportsPrivileged -> "仅支持已适配提权的 SM-L350 AZJ3 / AZL2 固件"
+        else -> "当前有其他手表任务正在执行，完成后可进入控屏"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                enabled = remoteReady,
+                role = Role.Button,
+                onClick = onOpenRemote,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "手机远程控屏",
+                    style = type.rowTitle,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (remoteReady) {
+                    MicroBadge(
+                        text = "实时投屏",
+                        contentColor = colors.onPrimaryContainer,
+                        containerColor = colors.primaryContainer,
+                    )
+                } else if (plugin.connected && plugin.remoteProto < WatchRemoteControlProtocol.PROTO_VERSION) {
+                    MicroBadge(
+                        text = "需更新插件",
+                        contentColor = colors.onWarningContainer,
+                        containerColor = colors.warningContainer,
+                    )
+                }
+            }
+            Text(
+                text = subtitle,
+                style = type.caption,
+                color = colors.inkSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        HeaderMiniButton(
+            text = "进入控屏",
+            highlighted = remoteReady,
+            enabled = remoteReady,
+            onClick = onOpenRemote,
+        )
     }
 }
 

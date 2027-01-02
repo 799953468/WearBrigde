@@ -18,6 +18,7 @@ import com.alfred.wearbridge.data.telemetry.DailySyncStat
 import com.alfred.wearbridge.data.telemetry.SyncStatsAggregator
 import com.alfred.wearbridge.data.telemetry.SyncStatus
 import com.alfred.wearbridge.tile.WatchStatusTileService
+import com.alfred.wearbridge.ui.remote.WatchRemoteControlActivity
 import com.alfred.wearbridge.widget.WatchTelemetryWidgetProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -505,6 +506,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             // Watch plugin (Wear OS Data Layer)
             AppUiAction.RefreshWatchPlugin -> watchPluginController.refreshWatchPlugin()
+            AppUiAction.OpenWatchRemoteControl -> {
+                val err = container.watchRemoteControlManager.checkAvailabilityError()
+                if (err != null) {
+                    emitMessage(err, isError = true)
+                } else {
+                    emitIntent("无法打开手机远程控屏页面") { ctx ->
+                        runCatching {
+                            ctx.startActivity(
+                                WatchRemoteControlActivity.createIntent(ctx).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                            true
+                        }.getOrDefault(false)
+                    }
+                }
+            }
             is AppUiAction.RunWatchPluginCommand ->
                 watchPluginController.runWatchPluginCommand(action.command, action.args)
             is AppUiAction.SilentInstallWatchApk -> watchPluginController.silentInstallWatchApk(

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.core.watchlink.WatchRemoteControlProtocol
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
@@ -112,6 +113,9 @@ fun WatchPluginToolkitSections(
 
         WatchPluginModesTweaksSection(
             capability = capability,
+            remoteControlReady = capability.canRunPrivileged &&
+                watchPlugin.remoteProto >= WatchRemoteControlProtocol.PROTO_VERSION,
+            onOpenRemoteControl = { onAction(AppUiAction.OpenWatchRemoteControl) },
             onOpenDpiDialog = { showDpiDialog = true },
             onOpenGestureDialog = { showGestureDialog = true },
             onOpenHomeKeysSheet = { showHomeKeysSheet = true },

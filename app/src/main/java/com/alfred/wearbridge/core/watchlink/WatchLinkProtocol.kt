@@ -23,6 +23,9 @@ object WatchLinkProtocol {
     const val PATH_PING = "$PATH_PREFIX/ping"
     const val PATH_APK_OFFER = "$PATH_PREFIX/apk_offer"
     const val PATH_APK_OFFER_ACK = "$PATH_PREFIX/apk_offer_ack"
+    const val PATH_REMOTE_OFFER = "$PATH_PREFIX/remote_offer"
+    const val PATH_REMOTE_OFFER_ACK = "$PATH_PREFIX/remote_offer_ack"
+    const val PATH_REMOTE_STOP = "$PATH_PREFIX/remote_stop"
     const val PATH_APK_CHANNEL_PREFIX = "$PATH_PREFIX/apk/"
     const val PATH_LOG_CHANNEL_PREFIX = "$PATH_PREFIX/logs/"
 
@@ -53,6 +56,7 @@ object WatchLinkProtocol {
         val appVersion: String = "",
         val appVersionCode: Int = 0,
         val apkProto: Int = 0,
+        val remoteProto: Int = 0,
         val buildDisplay: String = "",
         val fingerprint: String = "",
         val androidRelease: String = "",
@@ -77,6 +81,28 @@ object WatchLinkProtocol {
         val transferId: String,
         val status: String,
         val transport: String,
+        val reason: String,
+        val phoneNonce: String,
+        val watchNonce: String,
+        val ts: Long,
+        val sig: String,
+    )
+
+    data class RemoteOfferAck(
+        val version: Int,
+        val sessionId: String,
+        val status: String,
+        val transport: String,
+        val reason: String,
+        val phoneNonce: String,
+        val watchNonce: String,
+        val ts: Long,
+        val sig: String,
+    )
+
+    data class RemoteStop(
+        val version: Int,
+        val sessionId: String,
         val reason: String,
         val phoneNonce: String,
         val watchNonce: String,
@@ -292,6 +318,111 @@ object WatchLinkProtocol {
         }
     }
 
+    fun encodeRemoteOffer(
+        sessionKey: ByteArray,
+        sessionId: String,
+        hosts: List<String>,
+        port: Int,
+        btReady: Boolean,
+        btMac: String,
+        maxSize: Int,
+        fps: Int,
+        bitrateBps: Int,
+        token: String,
+        phoneNonce: String,
+        watchNonce: String,
+        timestampMs: Long = System.currentTimeMillis(),
+    ): String {
+        val cleanHosts = hosts.map { it.trim() }.filter { it.isNotEmpty() }
+        val hostsCsv = cleanHosts.joinToString(",")
+        val normalizedMac = btMac.trim()
+        val normalizedToken = token.lowercase()
+        val sig = WatchLinkAuth.signRemoteOffer(
+            sessionKey = sessionKey,
+            sessionId = sessionId,
+            hostsCsv = hostsCsv,
+            port = port,
+            btReady = btReady,
+            btMac = normalizedMac,
+            maxSize = maxSize,
+            fps = fps,
+            bitrateBps = bitrateBps,
+            token = normalizedToken,
+            phoneNonce = phoneNonce,
+            watchNonce = watchNonce,
+            ts = timestampMs,
+        )
+        return buildString(384) {
+            append('{')
+            PureJson.appendKey(this, "v", first = true)
+            append(WatchLinkAuth.PROTOCOL_VERSION)
+            PureJson.appendKey(this, "sid")
+            PureJson.appendString(this, sessionId)
+            PureJson.appendKey(this, "hosts")
+            PureJson.appendString(this, hostsCsv)
+            PureJson.appendKey(this, "port")
+            append(port)
+            PureJson.appendKey(this, "btReady")
+            append(btReady)
+            PureJson.appendKey(this, "btMac")
+            PureJson.appendString(this, normalizedMac)
+            PureJson.appendKey(this, "maxSize")
+            append(maxSize)
+            PureJson.appendKey(this, "fps")
+            append(fps)
+            PureJson.appendKey(this, "bitrate")
+            append(bitrateBps)
+            PureJson.appendKey(this, "token")
+            PureJson.appendString(this, normalizedToken)
+            PureJson.appendKey(this, "pn")
+            PureJson.appendString(this, phoneNonce)
+            PureJson.appendKey(this, "wn")
+            PureJson.appendString(this, watchNonce)
+            PureJson.appendKey(this, "ts")
+            append(timestampMs)
+            PureJson.appendKey(this, "sig")
+            PureJson.appendString(this, sig)
+            append('}')
+        }
+    }
+
+    fun encodeRemoteStop(
+        sessionKey: ByteArray,
+        sessionId: String,
+        reason: String,
+        phoneNonce: String,
+        watchNonce: String,
+        timestampMs: Long = System.currentTimeMillis(),
+    ): String {
+        val cleanReason = reason.trim().take(200)
+        val sig = WatchLinkAuth.signRemoteStop(
+            sessionKey = sessionKey,
+            sessionId = sessionId,
+            reason = cleanReason,
+            phoneNonce = phoneNonce,
+            watchNonce = watchNonce,
+            ts = timestampMs,
+        )
+        return buildString(256) {
+            append('{')
+            PureJson.appendKey(this, "v", first = true)
+            append(WatchLinkAuth.PROTOCOL_VERSION)
+            PureJson.appendKey(this, "sid")
+            PureJson.appendString(this, sessionId)
+            PureJson.appendKey(this, "reason")
+            PureJson.appendString(this, cleanReason)
+            PureJson.appendKey(this, "pn")
+            PureJson.appendString(this, phoneNonce)
+            PureJson.appendKey(this, "wn")
+            PureJson.appendString(this, watchNonce)
+            PureJson.appendKey(this, "ts")
+            append(timestampMs)
+            PureJson.appendKey(this, "sig")
+            PureJson.appendString(this, sig)
+            append('}')
+        }
+    }
+
     fun parseHello(raw: String): Hello? {
         val obj = parseObject(raw) ?: return null
         return Hello(
@@ -309,6 +440,7 @@ object WatchLinkProtocol {
             appVersion = obj.string("appVer", "").trim(),
             appVersionCode = obj.int("appCode", 0),
             apkProto = obj.int("apkProto", 0),
+            remoteProto = obj.int("remoteProto", 0),
             buildDisplay = obj.string("buildDisplay", "").trim(),
             fingerprint = obj.string("fingerprint", "").trim(),
             androidRelease = obj.string("androidRel", "").trim(),
@@ -330,6 +462,42 @@ object WatchLinkProtocol {
             transferId = transferId,
             status = obj.string("status", "").trim(),
             transport = obj.string("transport", "").trim(),
+            reason = obj.string("reason", "").trim(),
+            phoneNonce = obj.string("pn", ""),
+            watchNonce = obj.string("wn", ""),
+            ts = obj.long("ts", 0L),
+            sig = obj.string("sig", ""),
+        )
+    }
+
+    fun parseRemoteOfferAck(raw: String): RemoteOfferAck? {
+        val obj = parseObject(raw) ?: return null
+        val sessionId = obj.string("sid", "").trim()
+        if (sessionId.isEmpty()) {
+            return null
+        }
+        return RemoteOfferAck(
+            version = obj.int("v", 0),
+            sessionId = sessionId,
+            status = obj.string("status", "").trim(),
+            transport = obj.string("transport", "").trim(),
+            reason = obj.string("reason", "").trim(),
+            phoneNonce = obj.string("pn", ""),
+            watchNonce = obj.string("wn", ""),
+            ts = obj.long("ts", 0L),
+            sig = obj.string("sig", ""),
+        )
+    }
+
+    fun parseRemoteStop(raw: String): RemoteStop? {
+        val obj = parseObject(raw) ?: return null
+        val sessionId = obj.string("sid", "").trim()
+        if (sessionId.isEmpty()) {
+            return null
+        }
+        return RemoteStop(
+            version = obj.int("v", 0),
+            sessionId = sessionId,
             reason = obj.string("reason", "").trim(),
             phoneNonce = obj.string("pn", ""),
             watchNonce = obj.string("wn", ""),

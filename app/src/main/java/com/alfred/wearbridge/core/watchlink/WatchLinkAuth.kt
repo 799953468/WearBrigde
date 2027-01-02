@@ -232,6 +232,68 @@ object WatchLinkAuth {
         )
     }
 
+    /** Derives a per-session one-time authentication token for direct TCP / RFCOMM remote control. */
+    fun deriveRemoteControlToken(
+        sessionKey: ByteArray,
+        sessionId: String,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "remote_tok|v$PROTOCOL_VERSION|$sessionId",
+        )
+    }
+
+    fun signRemoteOffer(
+        sessionKey: ByteArray,
+        sessionId: String,
+        hostsCsv: String,
+        port: Int,
+        btReady: Boolean,
+        btMac: String,
+        maxSize: Int,
+        fps: Int,
+        bitrateBps: Int,
+        token: String,
+        phoneNonce: String,
+        watchNonce: String,
+        ts: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "remote_offer|v$PROTOCOL_VERSION|$sessionId|$hostsCsv|$port|$btReady|${btMac.lowercase()}|$maxSize|$fps|$bitrateBps|${token.lowercase()}|$phoneNonce|$watchNonce|$ts",
+        )
+    }
+
+    fun signRemoteOfferAck(
+        sessionKey: ByteArray,
+        sessionId: String,
+        status: String,
+        transport: String,
+        reason: String,
+        phoneNonce: String,
+        watchNonce: String,
+        ts: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "remote_offer_ack|v$PROTOCOL_VERSION|$sessionId|$status|$transport|$reason|$phoneNonce|$watchNonce|$ts",
+        )
+    }
+
+    fun signRemoteStop(
+        sessionKey: ByteArray,
+        sessionId: String,
+        reason: String,
+        phoneNonce: String,
+        watchNonce: String,
+        ts: Long,
+    ): String {
+        return hmacHex(
+            sessionKey,
+            "remote_stop|v$PROTOCOL_VERSION|$sessionId|$reason|$phoneNonce|$watchNonce|$ts",
+        )
+    }
+
     fun constantTimeEquals(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty()) return false
         return MessageDigest.isEqual(

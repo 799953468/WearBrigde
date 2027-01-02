@@ -165,10 +165,25 @@ class WatchPluginRepository(
                 !lastNodeId.isNullOrBlank()
         }
 
+    /** Authenticated WatchLink session metadata required to negotiate direct remote control. */
+    data class RemoteControlAuthContext(
+        val nodeId: String,
+        val sessionKey: ByteArray,
+        val phoneNonce: String,
+        val watchNonce: String,
+    )
+
+    /** Signal listener invoked when authenticated `remote_offer_ack` / `remote_stop` arrives. */
+    interface RemoteControlSignalListener {
+        fun onRemoteOfferAck(ack: WatchLinkProtocol.RemoteOfferAck)
+        fun onRemoteStop(stop: WatchLinkProtocol.RemoteStop)
+    }
+
     private val apkPushLock = Any()
     private val activeApkPush = AtomicReference<ActiveApkPush?>(null)
     private val logExportLock = Any()
     private val activeLogExport = AtomicReference<ActiveLogExport?>(null)
+    private val remoteControlSignalListenerRef = AtomicReference<RemoteControlSignalListener?>(null)
 
     private var integrityCheckStarted = false
     private var localIntegrity: ApkSignatureVerifier.VerificationResult? = null
@@ -198,6 +213,88 @@ class WatchPluginRepository(
     @Volatile
     private var peerApkProto: Int = 0
 
+    @Volatile
+    private var peerRemoteProto: Int = 0
+
+    fun setRemoteControlSignalListener(listener: RemoteControlSignalListener?) {
+        remoteControlSignalListenerRef.set(listener)
+    }
+
+    fun currentRemoteAuthContext(): RemoteControlAuthContext? {
+        val current = _state.value
+        val key = sessionKey
+        val watchNonce = sessionWatchNonce
+        val nodeId = lastNodeId
+        if (!current.connected || current.securityError != null || key == null || watchNonce.isBlank() || nodeId.isNullOrBlank()) {
+            return null
+        }
+        return RemoteControlAuthContext(
+            nodeId = nodeId,
+            sessionKey = key.copyOf(),
+            phoneNonce = phoneNonce,
+            watchNonce = watchNonce,
+        )
+    }
+
+    fun sendRemoteOffer(
+        sessionId: String,
+        hosts: List<String>,
+        port: Int,
+        btReady: Boolean,
+        btMac: String,
+        maxSize: Int,
+        fps: Int,
+        bitrateBps: Int,
+        token: String,
+    ): String? {
+        val ctx = currentRemoteAuthContext()
+            ?: return "尚未与手表端完成安全握手，请先在手表上打开手表插件"
+        val payload = WatchLinkProtocol.encodeRemoteOffer(
+            sessionKey = ctx.sessionKey,
+            sessionId = sessionId,
+            hosts = hosts,
+            port = port,
+            btReady = btReady,
+            btMac = btMac,
+            maxSize = maxSize,
+            fps = fps,
+            bitrateBps = bitrateBps,
+            token = token,
+            phoneNonce = ctx.phoneNonce,
+            watchNonce = ctx.watchNonce,
+            timestampMs = nowMs(),
+        )
+        transport.sendMessage(
+            nodeId = ctx.nodeId,
+            path = WatchLinkProtocol.PATH_REMOTE_OFFER,
+            payload = payload.toByteArray(Charsets.UTF_8),
+            onFailure = { error ->
+                logger('W', "watch plugin remote_offer send failed: ${error.message}")
+            },
+        )
+        return null
+    }
+
+    fun sendRemoteStop(sessionId: String, reason: String) {
+        val ctx = currentRemoteAuthContext() ?: return
+        val payload = WatchLinkProtocol.encodeRemoteStop(
+            sessionKey = ctx.sessionKey,
+            sessionId = sessionId,
+            reason = reason,
+            phoneNonce = ctx.phoneNonce,
+            watchNonce = ctx.watchNonce,
+            timestampMs = nowMs(),
+        )
+        transport.sendMessage(
+            nodeId = ctx.nodeId,
+            path = WatchLinkProtocol.PATH_REMOTE_STOP,
+            payload = payload.toByteArray(Charsets.UTF_8),
+            onFailure = { error ->
+                logger('W', "watch plugin remote_stop send failed: ${error.message}")
+            },
+        )
+    }
+
     private val completedCommandIds = ArrayDeque<String>()
     private var watchdogHandle: WatchLinkCancellable? = null
     private var refreshTimeoutHandle: WatchLinkCancellable? = null
@@ -213,6 +310,8 @@ class WatchPluginRepository(
                 WatchLinkProtocol.PATH_PROGRESS -> handleProgress(nodeId, raw)
                 WatchLinkProtocol.PATH_RESULT -> handleResult(nodeId, raw)
                 WatchLinkProtocol.PATH_APK_OFFER_ACK -> handleApkOfferAck(nodeId, raw)
+                WatchLinkProtocol.PATH_REMOTE_OFFER_ACK -> handleRemoteOfferAck(nodeId, raw)
+                WatchLinkProtocol.PATH_REMOTE_STOP -> handleRemoteStop(nodeId, raw)
             }
         }
     }
@@ -1514,6 +1613,7 @@ class WatchPluginRepository(
             )
         }
         peerApkProto = hello.apkProto
+        peerRemoteProto = hello.remoteProto
 
         val model = hello.model.trim().ifBlank { "Galaxy Watch" }
         val wasConnected = _state.value.connected
@@ -1537,6 +1637,7 @@ class WatchPluginRepository(
                 sdk = if (hello.sdk > 0) hello.sdk else state.sdk,
                 appVersion = hello.appVersion.trim().ifBlank { state.appVersion },
                 appVersionCode = if (hello.appVersionCode > 0) hello.appVersionCode else state.appVersionCode,
+                remoteProto = hello.remoteProto,
                 buildDisplay = if (deviceMetaVerified) hello.buildDisplay else "",
                 fingerprint = if (deviceMetaVerified) hello.fingerprint else "",
                 androidRelease = if (deviceMetaVerified) hello.androidRelease else "",
@@ -1645,6 +1746,7 @@ class WatchPluginRepository(
         sessionKey = null
         sessionWatchNonce = ""
         peerApkProto = 0
+        peerRemoteProto = 0
         phoneNonce = nonceGenerator()
         if (_state.value.connected || _state.value.executing) {
             logger('I', "watch plugin disconnected cleanly (authenticated bye from node=$nodeId)")
@@ -1652,6 +1754,7 @@ class WatchPluginRepository(
         _state.update { state ->
             state.copy(
                 connected = false,
+                remoteProto = 0,
                 buildDisplay = "",
                 fingerprint = "",
                 androidRelease = "",
@@ -1744,6 +1847,70 @@ class WatchPluginRepository(
                 push.directSession?.signalFallback(ack.reason.ifBlank { "手表端请求回退 Data Layer" })
             }
         }
+    }
+
+    private fun handleRemoteOfferAck(nodeId: String?, raw: String) {
+        val ack = WatchLinkProtocol.parseRemoteOfferAck(raw) ?: return
+        val activeKey = sessionKey ?: return
+        val now = nowMs()
+        if (ack.version != WatchLinkAuth.PROTOCOL_VERSION) {
+            return
+        }
+        if (!WatchLinkAuth.isTimestampFresh(ack.ts, now)) {
+            return
+        }
+        if (!WatchLinkAuth.constantTimeEquals(ack.phoneNonce, phoneNonce) ||
+            !WatchLinkAuth.constantTimeEquals(ack.watchNonce, sessionWatchNonce)
+        ) {
+            return
+        }
+        val expectedSig = WatchLinkAuth.signRemoteOfferAck(
+            sessionKey = activeKey,
+            sessionId = ack.sessionId,
+            status = ack.status,
+            transport = ack.transport,
+            reason = ack.reason,
+            phoneNonce = ack.phoneNonce,
+            watchNonce = ack.watchNonce,
+            ts = ack.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(ack.sig, expectedSig)) {
+            logger('W', "watch plugin ignored remote_offer_ack with invalid HMAC")
+            return
+        }
+        recordSeen(nodeId)
+        remoteControlSignalListenerRef.get()?.onRemoteOfferAck(ack)
+    }
+
+    private fun handleRemoteStop(nodeId: String?, raw: String) {
+        val stop = WatchLinkProtocol.parseRemoteStop(raw) ?: return
+        val activeKey = sessionKey ?: return
+        val now = nowMs()
+        if (stop.version != WatchLinkAuth.PROTOCOL_VERSION) {
+            return
+        }
+        if (!WatchLinkAuth.isTimestampFresh(stop.ts, now)) {
+            return
+        }
+        if (!WatchLinkAuth.constantTimeEquals(stop.phoneNonce, phoneNonce) ||
+            !WatchLinkAuth.constantTimeEquals(stop.watchNonce, sessionWatchNonce)
+        ) {
+            return
+        }
+        val expectedSig = WatchLinkAuth.signRemoteStop(
+            sessionKey = activeKey,
+            sessionId = stop.sessionId,
+            reason = stop.reason,
+            phoneNonce = stop.phoneNonce,
+            watchNonce = stop.watchNonce,
+            ts = stop.ts,
+        )
+        if (!WatchLinkAuth.constantTimeEquals(stop.sig, expectedSig)) {
+            logger('W', "watch plugin ignored remote_stop with invalid HMAC")
+            return
+        }
+        recordSeen(nodeId)
+        remoteControlSignalListenerRef.get()?.onRemoteStop(stop)
     }
 
     private fun handleProgress(nodeId: String?, raw: String) {
@@ -1926,9 +2093,11 @@ class WatchPluginRepository(
         sessionKey = null
         sessionWatchNonce = ""
         peerApkProto = 0
+        peerRemoteProto = 0
         _state.update { state ->
             state.copy(
                 connected = false,
+                remoteProto = 0,
                 buildDisplay = "",
                 fingerprint = "",
                 androidRelease = "",
@@ -2158,10 +2327,12 @@ class WatchPluginRepository(
         sessionKey = null
         sessionWatchNonce = ""
         peerApkProto = 0
+        peerRemoteProto = 0
         phoneNonce = nonceGenerator()
         _state.update { state ->
             state.copy(
                 connected = false,
+                remoteProto = 0,
                 buildDisplay = "",
                 fingerprint = "",
                 androidRelease = "",

@@ -93,6 +93,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.remote.WatchRemoteControlActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Health Connect privacy rationale (Android <= 13 action + Android 14+ VIEW_PERMISSION_USAGE alias) -->
         <activity
             android:name=".PermissionsRationaleActivity"
