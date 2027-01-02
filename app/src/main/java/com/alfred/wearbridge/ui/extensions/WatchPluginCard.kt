@@ -566,26 +566,33 @@ fun WatchPluginTerminalSheet(
             val hasCopy = copyPayload.isNotBlank()
             val canExportAllZip = !isRunning
             if (hasClear || hasCopy || canExportAllZip) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (hasClear) {
-                        TextButton(
-                            text = "清除记录",
-                            onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (canExportAllZip) {
-                        TextButton(
-                            text = "导出全部日志",
-                            onClick = {
-                                onDismiss()
-                                onAction(AppUiAction.ExportAllLogsZip)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+                    if (hasClear || canExportAllZip) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (hasClear) {
+                                TextButton(
+                                    text = "清除记录",
+                                    onClick = { onAction(AppUiAction.ClearWatchPluginResult) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (canExportAllZip) {
+                                TextButton(
+                                    text = "导出全部日志",
+                                    onClick = {
+                                        onDismiss()
+                                        onAction(AppUiAction.ExportAllLogsZip)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
                     if (hasCopy) {
                         TextButton(
@@ -598,7 +605,7 @@ fun WatchPluginTerminalSheet(
                                     ),
                                 )
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                         )
                     }
