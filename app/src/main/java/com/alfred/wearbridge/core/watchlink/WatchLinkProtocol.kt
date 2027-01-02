@@ -53,7 +53,24 @@ object WatchLinkProtocol {
         val appVersion: String = "",
         val appVersionCode: Int = 0,
         val apkProto: Int = 0,
-    )
+        val buildDisplay: String = "",
+        val fingerprint: String = "",
+        val androidRelease: String = "",
+        val securityPatch: String = "",
+        val kernelRelease: String = "",
+        val targetProfile: String = "",
+        val devSig: String = "",
+    ) {
+        val hasDeviceMetaFields: Boolean
+            get() {
+                return buildDisplay.isNotEmpty() ||
+                    fingerprint.isNotEmpty() ||
+                    androidRelease.isNotEmpty() ||
+                    securityPatch.isNotEmpty() ||
+                    kernelRelease.isNotEmpty() ||
+                    targetProfile.isNotEmpty()
+            }
+    }
 
     data class ApkOfferAck(
         val version: Int,
@@ -292,6 +309,13 @@ object WatchLinkProtocol {
             appVersion = obj.string("appVer", "").trim(),
             appVersionCode = obj.int("appCode", 0),
             apkProto = obj.int("apkProto", 0),
+            buildDisplay = obj.string("buildDisplay", "").trim(),
+            fingerprint = obj.string("fingerprint", "").trim(),
+            androidRelease = obj.string("androidRel", "").trim(),
+            securityPatch = obj.string("secPatch", "").trim(),
+            kernelRelease = obj.string("kernel", "").trim(),
+            targetProfile = obj.string("target", "").trim(),
+            devSig = obj.string("devSig", "").trim(),
         )
     }
 

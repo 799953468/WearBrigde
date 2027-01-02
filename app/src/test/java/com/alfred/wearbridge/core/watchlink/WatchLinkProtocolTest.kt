@@ -60,6 +60,54 @@ class WatchLinkProtocolTest {
         assertEquals("pn12345678901234", full.phoneNonce)
         assertEquals(123L, full.ts)
         assertEquals("deadbeef", full.sig)
+        assertFalse(full.hasDeviceMetaFields)
+        assertEquals("", full.devSig)
+
+        val azl2 = WatchPluginCapabilityPolicy.PROFILE_AZL2
+        val devSig = WatchLinkAuth.signHelloDeviceMeta(
+            authKey = authKey,
+            certSha256 = cert,
+            watchNonce = "wn12345678901234",
+            phoneNonce = "pn12345678901234",
+            model = azl2.model,
+            sdk = 37,
+            buildDisplay = azl2.buildDisplay,
+            fingerprint = azl2.fingerprint,
+            androidRelease = azl2.androidRelease,
+            securityPatch = azl2.securityPatch,
+            kernelRelease = azl2.kernelRelease,
+            targetProfile = azl2.code,
+            ts = 123L,
+        )
+        val withMeta = WatchLinkProtocol.parseHello(
+            """{"app":"dirtyfrag","v":2,"state":"idle","cmd":"","id":"","model":"${azl2.model}","sdk":37,"appVer":"2.1.0","appCode":4,"apkProto":2,"buildDisplay":"${azl2.buildDisplay}","fingerprint":"${azl2.fingerprint}","androidRel":"${azl2.androidRelease}","secPatch":"${azl2.securityPatch}","kernel":"${azl2.kernelRelease}","target":"${azl2.code}","devSig":"$devSig","cert":"$cert","wn":"wn12345678901234","pn":"pn12345678901234","ts":123,"sig":"deadbeef"}""",
+        )
+        assertNotNull(withMeta)
+        assertTrue(withMeta!!.hasDeviceMetaFields)
+        assertEquals(azl2.buildDisplay, withMeta.buildDisplay)
+        assertEquals(azl2.fingerprint, withMeta.fingerprint)
+        assertEquals(azl2.androidRelease, withMeta.androidRelease)
+        assertEquals(azl2.securityPatch, withMeta.securityPatch)
+        assertEquals(azl2.kernelRelease, withMeta.kernelRelease)
+        assertEquals(azl2.code, withMeta.targetProfile)
+        assertEquals(devSig, withMeta.devSig)
+
+        val tamperedDevSig = WatchLinkAuth.signHelloDeviceMeta(
+            authKey = authKey,
+            certSha256 = cert,
+            watchNonce = "wn12345678901234",
+            phoneNonce = "pn12345678901234",
+            model = azl2.model,
+            sdk = 37,
+            buildDisplay = "CP2A.260330.023.L350ZCU1AZM1",
+            fingerprint = azl2.fingerprint,
+            androidRelease = azl2.androidRelease,
+            securityPatch = azl2.securityPatch,
+            kernelRelease = azl2.kernelRelease,
+            targetProfile = azl2.code,
+            ts = 123L,
+        )
+        assertTrue(devSig != tamperedDevSig)
 
         val bye = WatchLinkProtocol.parseBye(
             """{"v":2,"cert":"$cert","wn":"wn1","pn":"pn1","ts":456,"sig":"abcd"}""",

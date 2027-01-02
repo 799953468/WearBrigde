@@ -18,6 +18,7 @@ import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.platform.DeviceCapabilities
 import com.alfred.wearbridge.core.platform.EffectiveConfig
 import com.alfred.wearbridge.core.telemetry.WatchTelemetryState
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.data.compat.AppAdaptationUiState
 import com.alfred.wearbridge.data.compat.CompatDiagnosticEnv
@@ -341,6 +342,9 @@ class PhoneLogCollector(
                         appendLine("未能同步采集手表端日志：$reason")
                         appendLine("watchPluginConnected=${snapshot.watchPlugin.connected}")
                         appendLine("watchModel=${snapshot.watchPlugin.model}")
+                        appendLine("watchBuildDisplay=${snapshot.watchPlugin.buildDisplay}")
+                        appendLine("watchSecurityPatch=${snapshot.watchPlugin.securityPatch}")
+                        appendLine("watchTargetSupport=${WatchPluginCapabilityPolicy.resolveSupport(snapshot.watchPlugin).name}")
                         appendLine("watchAppVersion=${snapshot.watchPlugin.appVersion} (${snapshot.watchPlugin.appVersionCode})")
                         appendLine("watchStatus=${snapshot.watchPlugin.statusText}")
                         if (!snapshot.watchPlugin.securityError.isNullOrBlank()) {
@@ -390,6 +394,10 @@ class PhoneLogCollector(
                     "watchConnected" to snapshot.watchPlugin.connected,
                     "watchModel" to snapshot.watchPlugin.model,
                     "watchSdk" to snapshot.watchPlugin.sdk,
+                    "watchBuildDisplay" to snapshot.watchPlugin.buildDisplay,
+                    "watchSecurityPatch" to snapshot.watchPlugin.securityPatch,
+                    "watchTargetSupport" to WatchPluginCapabilityPolicy.resolveSupport(snapshot.watchPlugin).name,
+                    "watchDeviceMetaVerified" to snapshot.watchPlugin.deviceMetaVerified,
                     "watchAppVersion" to snapshot.watchPlugin.appVersion,
                     "watchAppVersionCode" to snapshot.watchPlugin.appVersionCode,
                     "includesWatchLogs" to hasWatch,
@@ -935,9 +943,15 @@ class PhoneLogCollector(
     }
 
     private fun buildWatchPluginTerminalText(wp: WatchPluginUiState): String {
+        val support = WatchPluginCapabilityPolicy.resolveSupport(wp)
         return buildString(1024) {
             appendLine("=== WatchLink State ===")
             appendLine("connected=${wp.connected} model=${wp.model} sdk=${wp.sdk} appVersion=${wp.appVersion} (${wp.appVersionCode})")
+            appendLine(
+                "targetSupport=${support.name} metaVerified=${wp.deviceMetaVerified} " +
+                    "buildDisplay=${wp.buildDisplay.ifBlank { "none" }} patch=${wp.securityPatch.ifBlank { "none" }} " +
+                    "kernel=${wp.kernelRelease.ifBlank { "none" }}",
+            )
             appendLine("status=${wp.statusText}")
             if (!wp.securityError.isNullOrBlank()) {
                 appendLine("securityError=${wp.securityError}")

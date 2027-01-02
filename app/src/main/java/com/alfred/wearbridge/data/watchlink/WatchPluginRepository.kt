@@ -17,6 +17,7 @@ import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchLogTransferMeta
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginLogExportCallbacks
 import com.alfred.wearbridge.core.watchlink.WatchPluginResult
@@ -327,6 +328,14 @@ class WatchPluginRepository(
         val knownNode = lastNodeId
         if (!current.connected || activeSessionKey == null || activeWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
             return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开手表插件"
+        }
+        val capabilityDecision = WatchPluginCapabilityPolicy.evaluateCommand(
+            state = current,
+            command = command,
+            args = args,
+        )
+        if (!capabilityDecision.allowed) {
+            return capabilityDecision.reason ?: "当前手表型号或固件版本不支持「${command.title}」"
         }
 
         val id = commandIdGenerator()
@@ -1332,6 +1341,13 @@ class WatchPluginRepository(
         _state.update {
             it.copy(
                 connected = false,
+                buildDisplay = "",
+                fingerprint = "",
+                androidRelease = "",
+                securityPatch = "",
+                kernelRelease = "",
+                reportedTargetProfile = "",
+                deviceMetaVerified = false,
                 executing = false,
                 isRefreshing = false,
                 activeCommand = null,
@@ -1431,6 +1447,31 @@ class WatchPluginRepository(
             rejectUnverifiedPeer("手表端身份签名校验失败（APK 非本人编译或已被修改）")
             return
         }
+        val hasDeviceMetaOrSig = hello.hasDeviceMetaFields || hello.devSig.isNotEmpty()
+        val deviceMetaVerified = if (hasDeviceMetaOrSig) {
+            val expectedDevSig = WatchLinkAuth.signHelloDeviceMeta(
+                authKey = credentials.authKeyBytes,
+                certSha256 = credentials.normalizedCert,
+                watchNonce = hello.watchNonce,
+                phoneNonce = hello.phoneNonce,
+                model = hello.model,
+                sdk = hello.sdk,
+                buildDisplay = hello.buildDisplay,
+                fingerprint = hello.fingerprint,
+                androidRelease = hello.androidRelease,
+                securityPatch = hello.securityPatch,
+                kernelRelease = hello.kernelRelease,
+                targetProfile = hello.targetProfile,
+                ts = hello.ts,
+            )
+            if (!WatchLinkAuth.constantTimeEquals(hello.devSig, expectedDevSig)) {
+                rejectUnverifiedPeer("手表端固件信息签名校验失败，已拒绝连接")
+                return
+            }
+            true
+        } else {
+            false
+        }
 
         if (!nodeId.isNullOrBlank()) lastNodeId = nodeId
 
@@ -1479,7 +1520,9 @@ class WatchPluginRepository(
         if (!wasConnected) {
             logger(
                 'I',
-                "watch plugin mutually authenticated: node=$nodeId model=$model sdk=${hello.sdk} cert=${credentials.shortCertFingerprint}",
+                "watch plugin mutually authenticated: node=$nodeId model=$model sdk=${hello.sdk} " +
+                    "display=${hello.buildDisplay.ifBlank { "none" }} target=${hello.targetProfile.ifBlank { "legacy" }} " +
+                    "metaVerified=$deviceMetaVerified cert=${credentials.shortCertFingerprint}",
             )
         }
 
@@ -1494,6 +1537,13 @@ class WatchPluginRepository(
                 sdk = if (hello.sdk > 0) hello.sdk else state.sdk,
                 appVersion = hello.appVersion.trim().ifBlank { state.appVersion },
                 appVersionCode = if (hello.appVersionCode > 0) hello.appVersionCode else state.appVersionCode,
+                buildDisplay = if (deviceMetaVerified) hello.buildDisplay else "",
+                fingerprint = if (deviceMetaVerified) hello.fingerprint else "",
+                androidRelease = if (deviceMetaVerified) hello.androidRelease else "",
+                securityPatch = if (deviceMetaVerified) hello.securityPatch else "",
+                kernelRelease = if (deviceMetaVerified) hello.kernelRelease else "",
+                reportedTargetProfile = if (deviceMetaVerified) hello.targetProfile else "",
+                deviceMetaVerified = deviceMetaVerified,
                 statusText = if (state.executing) {
                     "正在执行「${state.activeCommand?.title ?: "任务"}」…"
                 } else {
@@ -1602,6 +1652,13 @@ class WatchPluginRepository(
         _state.update { state ->
             state.copy(
                 connected = false,
+                buildDisplay = "",
+                fingerprint = "",
+                androidRelease = "",
+                securityPatch = "",
+                kernelRelease = "",
+                reportedTargetProfile = "",
+                deviceMetaVerified = false,
                 isRefreshing = false,
                 executing = false,
                 activeCommand = null,
@@ -1872,6 +1929,13 @@ class WatchPluginRepository(
         _state.update { state ->
             state.copy(
                 connected = false,
+                buildDisplay = "",
+                fingerprint = "",
+                androidRelease = "",
+                securityPatch = "",
+                kernelRelease = "",
+                reportedTargetProfile = "",
+                deviceMetaVerified = false,
                 isRefreshing = false,
                 executing = false,
                 activeCommand = null,
@@ -2098,6 +2162,13 @@ class WatchPluginRepository(
         _state.update { state ->
             state.copy(
                 connected = false,
+                buildDisplay = "",
+                fingerprint = "",
+                androidRelease = "",
+                securityPatch = "",
+                kernelRelease = "",
+                reportedTargetProfile = "",
+                deviceMetaVerified = false,
                 isRefreshing = false,
                 executing = false,
                 activeCommand = null,

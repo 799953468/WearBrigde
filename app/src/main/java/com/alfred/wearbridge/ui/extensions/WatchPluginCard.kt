@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.apk.WatchApkTransferMode
 import com.alfred.wearbridge.core.apk.WatchApkTransport
 import com.alfred.wearbridge.core.contract.PackageNames
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
+import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import com.alfred.wearbridge.data.update.UpdateDownloader
 import com.alfred.wearbridge.data.update.UpdateInfo
 import com.alfred.wearbridge.data.update.WatchPluginVersionSource
@@ -138,9 +140,15 @@ fun WatchPluginCard(
         else -> null
     }
 
+    val capability = remember(plugin) { WatchPluginCapabilityPolicy.snapshot(plugin) }
+
     val deviceMeta = buildString {
         if (plugin.connected && plugin.model.isNotBlank()) {
             append(plugin.model)
+            if (capability.shortFirmwareLabel.isNotBlank()) {
+                append(" · ")
+                append(capability.shortFirmwareLabel)
+            }
             if (plugin.sdk > 0) {
                 append(" · API ")
                 append(plugin.sdk)
@@ -207,15 +215,43 @@ fun WatchPluginCard(
                         )
                     }
 
-                    if (deviceMeta.isNotBlank()) {
-                        Text(
-                            text = deviceMeta,
-                            style = type.monoMeta,
-                            color = colors.inkTertiary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (deviceMeta.isNotBlank() || capability.statusPillText != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (deviceMeta.isNotBlank()) {
+                                Text(
+                                    text = deviceMeta,
+                                    style = type.monoMeta,
+                                    color = colors.inkTertiary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            capability.statusPillText?.let { supportPill ->
+                                val (pillFg, pillBg) = when (capability.support) {
+                                    WatchTargetSupport.SUPPORTED_AZL2 -> {
+                                        colors.onSuccessContainer to colors.successContainer
+                                    }
+
+                                    WatchTargetSupport.SUPPORTED_AZJ3 -> {
+                                        colors.onPrimaryContainer to colors.primaryContainer
+                                    }
+
+                                    else -> {
+                                        colors.onWarningContainer to colors.warningContainer
+                                    }
+                                }
+                                MicroBadge(
+                                    text = supportPill,
+                                    contentColor = pillFg,
+                                    containerColor = pillBg,
+                                )
+                            }
+                        }
                     }
 
                     Text(
@@ -230,6 +266,18 @@ fun WatchPluginCard(
                         InlineCallout(
                             text = errorMsg,
                             tone = CalloutTone.DANGER,
+                            icon = MiuixIcons.Info,
+                        )
+                    }
+
+                    if (plugin.securityError == null && capability.restrictionCallout != null) {
+                        InlineCallout(
+                            text = capability.restrictionCallout,
+                            tone = if (capability.support == WatchTargetSupport.SUPPORTED_AZJ3) {
+                                CalloutTone.INFO
+                            } else {
+                                CalloutTone.WARNING
+                            },
                             icon = MiuixIcons.Info,
                         )
                     }
@@ -483,8 +531,14 @@ fun WatchPluginTerminalSheet(
                 }
 
                 if (plugin.connected && plugin.model.isNotBlank()) {
+                    val terminalCapability = remember(plugin) { WatchPluginCapabilityPolicy.snapshot(plugin) }
+                    val terminalDevicePill = if (terminalCapability.shortFirmwareLabel.isNotBlank()) {
+                        "${plugin.model} · ${terminalCapability.shortFirmwareLabel}"
+                    } else {
+                        plugin.model
+                    }
                     StatusPill(
-                        text = plugin.model,
+                        text = terminalDevicePill,
                         contentColor = colors.inkSecondary,
                         containerColor = colors.well,
                     )

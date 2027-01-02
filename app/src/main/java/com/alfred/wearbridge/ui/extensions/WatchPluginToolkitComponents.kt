@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alfred.wearbridge.core.health.PureJson
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
+import com.alfred.wearbridge.ui.components.MicroBadge
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
 import top.yukonga.miuix.kmp.basic.Icon
@@ -191,9 +194,25 @@ internal fun ToolkitMultiSelectChip(
 }
 
 @Composable
+internal fun toolkitRestrictionBadgeColors(
+    support: WatchTargetSupport,
+): Pair<Color, Color> {
+    val colors = WearBridgeTheme.colors
+    return when (support) {
+        WatchTargetSupport.SUPPORTED_AZJ3 -> colors.onPrimaryContainer to colors.primaryContainer
+        WatchTargetSupport.UNSUPPORTED_DEVICE,
+        WatchTargetSupport.LEGACY_PLUGIN_MISSING_METADATA,
+        -> colors.onWarningContainer to colors.warningContainer
+
+        else -> colors.inkSecondary to colors.well
+    }
+}
+
+@Composable
 internal fun ToolkitSubBlock(
     title: String,
     subtitle: String? = null,
+    restrictionBadge: String? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
@@ -205,14 +224,28 @@ internal fun ToolkitSubBlock(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = type.tileTitle,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = type.tileTitle,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!restrictionBadge.isNullOrBlank()) {
+                    MicroBadge(
+                        text = restrictionBadge,
+                        contentColor = colors.onWarningContainer,
+                        containerColor = colors.warningContainer,
+                    )
+                }
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -237,6 +270,7 @@ internal fun ToolkitSubBlock(
 internal fun ToolkitStructuredBlock(
     title: String,
     subtitle: String? = null,
+    restrictionBadge: String? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -257,14 +291,27 @@ internal fun ToolkitStructuredBlock(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = title,
-                    style = type.tileTitle,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = type.tileTitle,
+                        color = colors.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!restrictionBadge.isNullOrBlank()) {
+                        MicroBadge(
+                            text = restrictionBadge,
+                            contentColor = colors.onWarningContainer,
+                            containerColor = colors.warningContainer,
+                        )
+                    }
+                }
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,

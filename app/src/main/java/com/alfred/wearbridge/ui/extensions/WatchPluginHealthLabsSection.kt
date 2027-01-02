@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.ui.extensions
 
 import androidx.compose.runtime.Composable
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
@@ -12,12 +13,15 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
  */
 @Composable
 internal fun WatchPluginHealthLabsSection(
-    canSend: Boolean,
+    capability: WatchPluginCapabilitySnapshot,
     onOpenSHealthComponentsSheet: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val canSend = capability.canRunPrivileged
+    val restrictionBadge = capability.privilegedRestrictionBadge
+    val (badgeFg, badgeBg) = toolkitRestrictionBadgeColors(capability.support)
 
     CollapsibleSectionCard(
         title = "健康监测与实验室解锁",
@@ -25,10 +29,14 @@ internal fun WatchPluginHealthLabsSection(
         icon = WearBridgeIcons.HeartPulse,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
+        badgeText = restrictionBadge,
+        badgeContentColor = badgeFg,
+        badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
         ToolkitSubBlock(
             title = "三星健康监测器 (SHM)",
+            restrictionBadge = restrictionBadge,
         ) {
             ToolkitCommandChip(
                 text = "SHM 状态",
@@ -131,6 +139,7 @@ internal fun WatchPluginHealthLabsSection(
         ToolkitSubBlock(
             title = "手表端三星健康实验室",
             subtitle = "抗氧化 · 血管负荷 · 睡眠肤温",
+            restrictionBadge = restrictionBadge,
         ) {
             ToolkitCommandChip(
                 text = "检查配置",
@@ -179,6 +188,7 @@ internal fun WatchPluginHealthLabsSection(
         ToolkitSubBlock(
             title = "三星健康隐藏组件与日常程序",
             subtitle = "药物追踪 · 铁人三项 · GPX 路线 · 冥想 · Together · 日常程序卡片",
+            restrictionBadge = restrictionBadge,
         ) {
             ToolkitCommandChip(
                 text = "一键全套解锁",

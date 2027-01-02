@@ -1,7 +1,9 @@
 package com.alfred.wearbridge.ui.extensions
 
 import androidx.compose.runtime.Composable
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
@@ -12,7 +14,7 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTheme
  */
 @Composable
 internal fun WatchPluginRegionUnlockSection(
-    canSend: Boolean,
+    capability: WatchPluginCapabilitySnapshot,
     onOpenGmsComponentsSheet: () -> Unit,
     onOpenOmcCscSheet: () -> Unit,
     onOpenOmcFontsSheet: () -> Unit,
@@ -21,6 +23,15 @@ internal fun WatchPluginRegionUnlockSection(
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val canRunAzl2 = capability.canRunAzl2
+    val canRunPrivileged = capability.canRunPrivileged
+    val azl2Badge = capability.azl2RestrictionBadge
+    val privBadge = capability.privilegedRestrictionBadge
+    val sectionBadge = when (capability.support) {
+        WatchTargetSupport.SUPPORTED_AZJ3 -> "仅 CSC 可用"
+        else -> privBadge
+    }
+    val (badgeFg, badgeBg) = toolkitRestrictionBadgeColors(capability.support)
 
     CollapsibleSectionCard(
         title = "国行 GMS、OMC 与地区解锁",
@@ -28,21 +39,25 @@ internal fun WatchPluginRegionUnlockSection(
         icon = WearBridgeIcons.EcosystemHub,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
+        badgeText = sectionBadge,
+        badgeContentColor = badgeFg,
+        badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
         // Sub-block A: GMS CN Unlock & Pro Suite
         ToolkitSubBlock(
             title = "GMS 国行解锁与 Pro 套件（仅 AZL2）",
             subtitle = "去除国行特性、重建 Chimera 并联动 OMC/钱包/联系人同步（不动蓝牙配对）",
+            restrictionBadge = azl2Badge,
         ) {
             ToolkitCommandChip(
                 text = "查看 GMS 状态",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = { onDispatch(WatchPluginCommand.GMS_UNLOCK, watchPluginArgsObj("action" to "status")) },
             )
             ToolkitCommandChip(
                 text = "解锁 GMS Pro（一站式）",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -57,7 +72,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "基础解锁 GMS",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -72,7 +87,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "重建 Chimera 缓存",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -87,7 +102,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "同步伴侣区域开关",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onDispatch(
                         WatchPluginCommand.GMS_UNLOCK,
@@ -97,7 +112,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "还原国行（软重启）",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -118,10 +133,11 @@ internal fun WatchPluginRegionUnlockSection(
         ToolkitSubBlock(
             title = "GMS 扩展组件与网络定位源 (NLP)",
             subtitle = "Watch Unlock · 数字车钥匙 · 查找设备 · Fast Pair · 百度/GMS 定位切换",
+            restrictionBadge = azl2Badge,
         ) {
             ToolkitCommandChip(
                 text = "扩展组件状态",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onDispatch(
                         WatchPluginCommand.GMS_UNLOCK,
@@ -131,7 +147,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "启用全部扩展组件",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -146,12 +162,12 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "按分组管理组件…",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = onOpenGmsComponentsSheet,
             )
             ToolkitCommandChip(
                 text = "查看定位源 (NLP)",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onDispatch(
                         WatchPluginCommand.GMS_UNLOCK,
@@ -161,7 +177,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "切至 GMS 定位",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -176,7 +192,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "切回百度定位",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onDispatch(
                         WatchPluginCommand.GMS_UNLOCK,
@@ -192,20 +208,21 @@ internal fun WatchPluginRegionUnlockSection(
         ToolkitSubBlock(
             title = "OMC 特性、跳过包与原生 RRO（仅 AZL2）",
             subtitle = "仅内存绑定挂载，不改只读分区；冷重启自动还原",
+            restrictionBadge = azl2Badge,
         ) {
             ToolkitCommandChip(
                 text = "查看 OMC 状态",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = { onDispatch(WatchPluginCommand.OMC_UNLOCK, watchPluginArgsObj("action" to "status")) },
             )
             ToolkitCommandChip(
                 text = "覆写 CSC 特性…",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = onOpenOmcCscSheet,
             )
             ToolkitCommandChip(
                 text = "还原 CSC 特性",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -220,7 +237,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "放行钱包 + 7 套字体",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -240,7 +257,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "仅放行 Google 钱包",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -260,12 +277,12 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "选择三星字体…",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = onOpenOmcFontsSheet,
             )
             ToolkitCommandChip(
                 text = "还原跳过名单",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -280,17 +297,17 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "查看 RRO 状态",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = { onDispatch(WatchPluginCommand.OMC_UNLOCK, watchPluginArgsObj("action" to "overlays_status")) },
             )
             ToolkitCommandChip(
                 text = "配置原生 RRO…",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = onOpenOmcOverlaysSheet,
             )
             ToolkitCommandChip(
                 text = "一键还原全部 OMC",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -311,15 +328,16 @@ internal fun WatchPluginRegionUnlockSection(
         ToolkitSubBlock(
             title = "运行时 CSC 地区伪装（实验性）",
             subtitle = "仅改内存 prop_area，不改 EFS、重启手表自动复原",
+            restrictionBadge = privBadge,
         ) {
             ToolkitCommandChip(
                 text = "查看当前 CSC",
-                enabled = canSend,
+                enabled = canRunPrivileged,
                 onClick = { onDispatch(WatchPluginCommand.CSC_SPOOF, watchPluginArgsObj("action" to "status")) },
             )
             ToolkitCommandChip(
                 text = "新加坡 XSP/SG",
-                enabled = canSend,
+                enabled = canRunPrivileged,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -338,7 +356,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "美版 XAA/US",
-                enabled = canSend,
+                enabled = canRunPrivileged,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -357,7 +375,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "韩版 KOO/KR",
-                enabled = canSend,
+                enabled = canRunPrivileged,
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -376,7 +394,7 @@ internal fun WatchPluginRegionUnlockSection(
             )
             ToolkitCommandChip(
                 text = "还原出厂 CSC",
-                enabled = canSend,
+                enabled = canRunPrivileged,
                 onClick = { onDispatch(WatchPluginCommand.CSC_SPOOF, watchPluginArgsObj("action" to "restore")) },
             )
         }

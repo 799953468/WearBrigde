@@ -3,6 +3,7 @@ package com.alfred.wearbridge.ui.extensions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
@@ -15,13 +16,16 @@ import com.alfred.wearbridge.ui.theme.WearBridgeTokens
  */
 @Composable
 internal fun WatchPluginPowerControlSection(
-    canSend: Boolean,
+    capability: WatchPluginCapabilitySnapshot,
     onOpenBgSuppressDialog: () -> Unit,
     onOpenChargeLimitDialog: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val canSend = capability.canRunPrivileged
+    val restrictionBadge = capability.privilegedRestrictionBadge
+    val (badgeFg, badgeBg) = toolkitRestrictionBadgeColors(capability.support)
 
     CollapsibleSectionCard(
         title = "省电优化与电池保护",
@@ -29,11 +33,15 @@ internal fun WatchPluginPowerControlSection(
         icon = WearBridgeIcons.BatteryBolt,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
+        badgeText = restrictionBadge,
+        badgeContentColor = badgeFg,
+        badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
         ToolkitStructuredBlock(
             title = "电池健康与充电保护",
             subtitle = "读取循环与健康度 (ASOC)、自定义上限与旁路停充（重启自动恢复）",
+            restrictionBadge = restrictionBadge,
             headerAction = {
                 ToolkitCommandChip(
                     text = "电池体检",
@@ -141,6 +149,7 @@ internal fun WatchPluginPowerControlSection(
         ToolkitSubBlock(
             title = "耗电体检与一键省电",
             subtitle = "健康与传感器组件自动豁免",
+            restrictionBadge = restrictionBadge,
         ) {
             ToolkitCommandChip(
                 text = "耗电体检",
@@ -218,6 +227,7 @@ internal fun WatchPluginPowerControlSection(
 
         ToolkitSubBlock(
             title = "后台压制与分级精简",
+            restrictionBadge = restrictionBadge,
         ) {
             ToolkitCommandChip(
                 text = "压制第三方后台",

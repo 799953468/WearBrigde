@@ -8,8 +8,10 @@ import com.alfred.wearbridge.core.watchlink.WatchLinkAuth
 import com.alfred.wearbridge.core.watchlink.WatchLinkProtocol
 import com.alfred.wearbridge.core.watchlink.WatchLogTransferMeta
 import com.alfred.wearbridge.core.watchlink.WatchPluginApkPushCallbacks
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginLogExportCallbacks
+import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -196,9 +198,17 @@ class WatchPluginRepositoryTest {
         state: String = "idle",
         cmd: String = "",
         id: String = "",
-        model: String = "SM-L350",
+        model: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.model,
         sdk: Int = 37,
         apkProto: Int = 0,
+        includeDeviceMeta: Boolean = true,
+        buildDisplay: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.buildDisplay,
+        fingerprint: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.fingerprint,
+        androidRelease: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.androidRelease,
+        securityPatch: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.securityPatch,
+        kernelRelease: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.kernelRelease,
+        targetProfile: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.code,
+        devSigOverride: String? = null,
         ts: Long,
         version: Int = WatchLinkAuth.PROTOCOL_VERSION,
         sigOverride: String? = null,
@@ -215,6 +225,25 @@ class WatchPluginRepositoryTest {
             sdk = sdk,
             ts = ts,
         )
+        val devSig = if (includeDeviceMeta) {
+            devSigOverride ?: WatchLinkAuth.signHelloDeviceMeta(
+                authKey = creds.authKeyBytes,
+                certSha256 = cert,
+                watchNonce = wn,
+                phoneNonce = pn,
+                model = model,
+                sdk = sdk,
+                buildDisplay = buildDisplay,
+                fingerprint = fingerprint,
+                androidRelease = androidRelease,
+                securityPatch = securityPatch,
+                kernelRelease = kernelRelease,
+                targetProfile = targetProfile,
+                ts = ts,
+            )
+        } else {
+            devSigOverride.orEmpty()
+        }
         return buildString {
             append('{')
             PureJson.appendKey(this, "v", first = true); append(version)
@@ -225,6 +254,17 @@ class WatchPluginRepositoryTest {
             PureJson.appendKey(this, "sdk"); append(sdk)
             if (apkProto > 0) {
                 PureJson.appendKey(this, "apkProto"); append(apkProto)
+            }
+            if (includeDeviceMeta) {
+                PureJson.appendKey(this, "buildDisplay"); PureJson.appendString(this, buildDisplay)
+                PureJson.appendKey(this, "fingerprint"); PureJson.appendString(this, fingerprint)
+                PureJson.appendKey(this, "androidRel"); PureJson.appendString(this, androidRelease)
+                PureJson.appendKey(this, "secPatch"); PureJson.appendString(this, securityPatch)
+                PureJson.appendKey(this, "kernel"); PureJson.appendString(this, kernelRelease)
+                PureJson.appendKey(this, "target"); PureJson.appendString(this, targetProfile)
+            }
+            if (devSig.isNotEmpty()) {
+                PureJson.appendKey(this, "devSig"); PureJson.appendString(this, devSig)
             }
             PureJson.appendKey(this, "cert"); PureJson.appendString(this, cert)
             PureJson.appendKey(this, "wn"); PureJson.appendString(this, wn)
@@ -312,12 +352,57 @@ class WatchPluginRepositoryTest {
         wn: String = "watch_nonce_0001",
         pn: String = "phone_nonce_0001",
         apkProto: Int = 0,
+        model: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.model,
+        sdk: Int = 37,
+        includeDeviceMeta: Boolean = true,
+        buildDisplay: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.buildDisplay,
+        fingerprint: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.fingerprint,
+        androidRelease: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.androidRelease,
+        securityPatch: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.securityPatch,
+        kernelRelease: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.kernelRelease,
+        targetProfile: String = WatchPluginCapabilityPolicy.PROFILE_AZL2.code,
     ): ByteArray {
         // Step 1: watch sends initial hello without phoneNonce -> phone sends ACK challenge
-        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = "", apkProto = apkProto, ts = clock.now))
+        repo.onMessage(
+            nodeId,
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(
+                wn = wn,
+                pn = "",
+                model = model,
+                sdk = sdk,
+                apkProto = apkProto,
+                includeDeviceMeta = includeDeviceMeta,
+                buildDisplay = buildDisplay,
+                fingerprint = fingerprint,
+                androidRelease = androidRelease,
+                securityPatch = securityPatch,
+                kernelRelease = kernelRelease,
+                targetProfile = targetProfile,
+                ts = clock.now,
+            ),
+        )
         assertFalse(repo.state.value.connected)
         // Step 2: watch echoes phoneNonce with valid HMAC -> mutually authenticated!
-        repo.onMessage(nodeId, WatchLinkProtocol.PATH_HELLO, buildHello(wn = wn, pn = pn, apkProto = apkProto, ts = clock.now))
+        repo.onMessage(
+            nodeId,
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(
+                wn = wn,
+                pn = pn,
+                model = model,
+                sdk = sdk,
+                apkProto = apkProto,
+                includeDeviceMeta = includeDeviceMeta,
+                buildDisplay = buildDisplay,
+                fingerprint = fingerprint,
+                androidRelease = androidRelease,
+                securityPatch = securityPatch,
+                kernelRelease = kernelRelease,
+                targetProfile = targetProfile,
+                ts = clock.now,
+            ),
+        )
         assertTrue(repo.state.value.connected)
         return WatchLinkAuth.deriveSessionKey(testCreds.authKeyBytes, testCreds.normalizedCert, pn, wn)
     }
@@ -1085,5 +1170,179 @@ class WatchPluginRepositoryTest {
             assertEquals(command, repo.state.value.lastResult?.command)
             assertEquals(true, repo.state.value.lastResult?.ok)
         }
+    }
+
+    @Test
+    fun legacyPluginWithoutDeviceMetaBlocksPrivilegedCommandsAndAllowsApkInstallAndLogExport() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val staging = FakeWatchLogStagingStore()
+        val outDir = tempFolder.newFolder("legacy_log_out")
+        val repo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            watchLogStagingStore = staging,
+            logExportOutputDir = outDir,
+        )
+
+        completeHandshake(repo, clock, includeDeviceMeta = false)
+        assertEquals(
+            WatchTargetSupport.LEGACY_PLUGIN_MISSING_METADATA,
+            WatchPluginCapabilityPolicy.resolveSupport(repo.state.value),
+        )
+
+        val sentBefore = transport.sent.size
+        val privErr = repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA)
+        assertNotNull(privErr)
+        assertTrue(privErr!!.contains("更新手表插件"))
+        val azl2Err = repo.sendCommand(WatchPluginCommand.OMC_UNLOCK, """{"action":"status"}""")
+        assertNotNull(azl2Err)
+        val diagSnapErr = repo.sendCommand(WatchPluginCommand.DIAGNOSTICS, """{"action":"snapshot"}""")
+        assertNotNull(diagSnapErr)
+        assertEquals(sentBefore, transport.sent.size)
+
+        // Non-root APK install and log ZIP export still work so the user can update or diagnose.
+        val apkFile = File(tempFolder.root, "update.apk").apply {
+            writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3))
+        }
+        assertNull(repo.silentInstallApkFile(apkFile = apkFile, fileName = "update.apk"))
+        assertEquals(1, transport.streams.size)
+        assertTrue(transport.sent.last().payload.contains("\"cmd\":\"SILENT_INSTALL_APK\""))
+    }
+
+    @Test
+    fun unsupportedModelOrFirmwareBlocksPrivilegedCommandsAndAllowsLogExport() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val staging = FakeWatchLogStagingStore()
+        val outDir = tempFolder.newFolder("unsupported_log_out")
+        val repo = createRepo(
+            clock = clock,
+            dispatcher = dispatcher,
+            transport = transport,
+            watchLogStagingStore = staging,
+            logExportOutputDir = outDir,
+        )
+
+        completeHandshake(
+            repo = repo,
+            clock = clock,
+            model = "SM-L310",
+            sdk = 35,
+            buildDisplay = "AP3A.250101.001.L310XXU1AYB1",
+            fingerprint = "samsung/fresh7/fresh7:15/AP3A/L310XXU1AYB1:user/release-keys",
+            androidRelease = "15",
+            securityPatch = "2026-02-01",
+            kernelRelease = "6.1.99-android14-11",
+            targetProfile = "UNSUPPORTED",
+        )
+        assertEquals(
+            WatchTargetSupport.UNSUPPORTED_DEVICE,
+            WatchPluginCapabilityPolicy.resolveSupport(repo.state.value),
+        )
+
+        val sentBefore = transport.sent.size
+        val err = repo.sendCommand(WatchPluginCommand.SHM_TOOLKIT, """{"action":"status"}""")
+        assertNotNull(err)
+        assertTrue(err!!.contains("SM-L310"))
+        assertEquals(sentBefore, transport.sent.size)
+
+        // Non-root Watch -> Phone log export still succeeds on unsupported watches.
+        val exportErr = repo.exportWatchLogsZip(
+            tryRoot = false,
+            callbacks = object : WatchPluginLogExportCallbacks {},
+        )
+        assertNull(exportErr)
+        assertTrue(transport.sent.last().payload.contains("export_logs_zip"))
+    }
+
+    @Test
+    fun azj3WatchAllowsSharedPrivilegedAndBtStatusButBlocksAzl2OnlyCommands() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+        val azj3 = WatchPluginCapabilityPolicy.PROFILE_AZJ3
+
+        val sessionKey = completeHandshake(
+            repo = repo,
+            clock = clock,
+            model = azj3.model,
+            buildDisplay = azj3.buildDisplay,
+            fingerprint = azj3.fingerprint,
+            androidRelease = azj3.androidRelease,
+            securityPatch = azj3.securityPatch,
+            kernelRelease = azj3.kernelRelease,
+            targetProfile = azj3.code,
+        )
+        assertEquals(
+            WatchTargetSupport.SUPPORTED_AZJ3,
+            WatchPluginCapabilityPolicy.resolveSupport(repo.state.value),
+        )
+
+        val sentBeforeBlocked = transport.sent.size
+        assertNotNull(repo.sendCommand(WatchPluginCommand.GMS_UNLOCK, """{"action":"status"}"""))
+        assertNotNull(repo.sendCommand(WatchPluginCommand.OMC_UNLOCK, """{"action":"patch_csc"}"""))
+        assertNotNull(repo.sendCommand(WatchPluginCommand.BT_AUDIO_TUNE, """{"action":"enable_hd","ldac":true}"""))
+        assertEquals(sentBeforeBlocked, transport.sent.size)
+
+        // Read-only BT status and shared privileged commands succeed on AZJ3.
+        assertNull(repo.sendCommand(WatchPluginCommand.BT_AUDIO_TUNE, """{"action":"status"}"""))
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(sessionKey, "cmd-1", WatchPluginCommand.BT_AUDIO_TUNE, true, "ok", "ok", "ok", "phone_nonce_0001", "watch_nonce_0001", clock.now),
+        )
+        assertNull(repo.sendCommand(WatchPluginCommand.CSC_SPOOF, """{"action":"status"}"""))
+    }
+
+    @Test
+    fun tamperedDeviceMetaSignatureRejectsPeerAndReconnectClearsStaleMetadata() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        // 1. Tampered devSig must be rejected fail-closed.
+        repo.onMessage(
+            "evil",
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(ts = clock.now, devSigOverride = "0".repeat(64)),
+        )
+        assertFalse(repo.state.value.connected)
+        assertTrue(repo.state.value.securityError.orEmpty().contains("固件信息签名"))
+
+        // 2. Connect genuine AZL2 watch, then bye, then reconnect legacy watch without metadata ->
+        // must NOT retain stale AZL2 metadata.
+        completeHandshake(repo, clock, wn = "watch_nonce_0001", pn = "phone_nonce_0001")
+        assertEquals(
+            WatchTargetSupport.SUPPORTED_AZL2,
+            WatchPluginCapabilityPolicy.resolveSupport(repo.state.value),
+        )
+
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_BYE,
+            buildBye(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now),
+        )
+        assertFalse(repo.state.value.connected)
+        assertFalse(repo.state.value.deviceMetaVerified)
+        assertEquals("", repo.state.value.buildDisplay)
+
+        completeHandshake(
+            repo = repo,
+            clock = clock,
+            wn = "watch_nonce_0002",
+            pn = "phone_nonce_0002",
+            includeDeviceMeta = false,
+        )
+        assertEquals(
+            WatchTargetSupport.LEGACY_PLUGIN_MISSING_METADATA,
+            WatchPluginCapabilityPolicy.resolveSupport(repo.state.value),
+        )
+        assertNotNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
     }
 }

@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
 import com.alfred.wearbridge.ui.components.WearBridgeIcons
@@ -23,7 +25,7 @@ import top.yukonga.miuix.kmp.basic.Text
  */
 @Composable
 internal fun WatchPluginModesTweaksSection(
-    canSend: Boolean,
+    capability: WatchPluginCapabilitySnapshot,
     onOpenDpiDialog: () -> Unit,
     onOpenGestureDialog: () -> Unit,
     onOpenHomeKeysSheet: () -> Unit,
@@ -35,6 +37,20 @@ internal fun WatchPluginModesTweaksSection(
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val canRunNonRoot = capability.canRunNonRoot
+    val canSend = capability.canRunPrivileged
+    val canRunAzl2 = capability.canRunAzl2
+    val privBadge = capability.privilegedRestrictionBadge
+    val azl2Badge = capability.azl2RestrictionBadge
+    val sectionBadge = when (capability.support) {
+        WatchTargetSupport.SUPPORTED_AZJ3 -> "部分可用"
+        WatchTargetSupport.LEGACY_PLUGIN_MISSING_METADATA,
+        WatchTargetSupport.UNSUPPORTED_DEVICE,
+        -> "仅日志可用"
+
+        else -> null
+    }
+    val (badgeFg, badgeBg) = toolkitRestrictionBadgeColors(capability.support)
 
     CollapsibleSectionCard(
         title = "模式直控、按键与音频调优",
@@ -42,11 +58,15 @@ internal fun WatchPluginModesTweaksSection(
         icon = WearBridgeIcons.WatchTerminal,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
+        badgeText = sectionBadge,
+        badgeContentColor = badgeFg,
+        badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
         // Sub-block A: Watch Mode Direct Control with compact dual-action rows
         ToolkitStructuredBlock(
             title = "手表模式直控",
+            restrictionBadge = privBadge,
             headerAction = {
                 ToolkitCommandChip(
                     text = "读取模式",
@@ -173,6 +193,7 @@ internal fun WatchPluginModesTweaksSection(
         // Sub-block B: System Tweaks with segmented presets + dual-action rows + custom dialogs
         ToolkitStructuredBlock(
             title = "系统参数调优",
+            restrictionBadge = privBadge,
             headerAction = {
                 ToolkitCommandChip(
                     text = "读取参数",
@@ -294,6 +315,7 @@ internal fun WatchPluginModesTweaksSection(
         ToolkitStructuredBlock(
             title = "按键映射、默认角色与快捷手势",
             subtitle = "Home 键长按/双击、默认语音助手、NFC 钱包与捏合/甩腕手势",
+            restrictionBadge = privBadge,
             headerAction = {
                 ToolkitCommandChip(
                     text = "查看手势",
@@ -476,6 +498,7 @@ internal fun WatchPluginModesTweaksSection(
         ToolkitStructuredBlock(
             title = "蓝牙高清音频调优（仅 AZL2）",
             subtitle = "放开 LDAC / aptX HD / aptX / LHDC v5 与多设备上限（开关蓝牙后生效）",
+            restrictionBadge = azl2Badge,
             headerAction = {
                 ToolkitCommandChip(
                     text = "音频状态",
@@ -491,7 +514,7 @@ internal fun WatchPluginModesTweaksSection(
         ) {
             PresetActionRow(
                 title = "并发音频设备",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 options = listOf(
                     "1 台" to {
                         onDispatch(
@@ -521,7 +544,7 @@ internal fun WatchPluginModesTweaksSection(
             )
             DualCommandControlRow(
                 title = "LE Audio（实验）",
-                enabled = canSend,
+                enabled = canRunAzl2,
                 onEnable = {
                     onAskConfirm(
                         PendingCommandConfirm(
@@ -546,7 +569,7 @@ internal fun WatchPluginModesTweaksSection(
             ) {
                 ToolkitCommandChip(
                     text = "解锁 LDAC / aptX HD",
-                    enabled = canSend,
+                    enabled = canRunAzl2,
                     onClick = {
                         onAskConfirm(
                             PendingCommandConfirm(
@@ -569,12 +592,12 @@ internal fun WatchPluginModesTweaksSection(
                 )
                 ToolkitCommandChip(
                     text = "自定义编码与选项…",
-                    enabled = canSend,
+                    enabled = canRunAzl2,
                     onClick = onOpenBtAudioSheet,
                 )
                 ToolkitCommandChip(
                     text = "还原出厂音频",
-                    enabled = canSend,
+                    enabled = canRunAzl2,
                     onClick = {
                         onAskConfirm(
                             PendingCommandConfirm(
@@ -595,10 +618,11 @@ internal fun WatchPluginModesTweaksSection(
         // Sub-block E: Diagnostics & Permission Grant
         ToolkitSubBlock(
             title = "免电脑诊断与权限工具",
+            restrictionBadge = if (privBadge != null) "仅日志可用" else null,
         ) {
             ToolkitCommandChip(
                 text = "收集手机 + 手表日志 (ZIP)",
-                enabled = canSend,
+                enabled = canRunNonRoot,
                 onClick = onExportWatchLogsZip,
             )
             ToolkitCommandChip(

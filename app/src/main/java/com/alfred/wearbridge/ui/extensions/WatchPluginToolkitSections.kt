@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.presentation.AppUiAction
@@ -36,10 +37,7 @@ fun WatchPluginToolkitSections(
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val canSend = watchPlugin.connected &&
-        !watchPlugin.executing &&
-        !watchPlugin.silentApkUploading &&
-        watchPlugin.securityError == null
+    val capability = remember(watchPlugin) { WatchPluginCapabilityPolicy.snapshot(watchPlugin) }
 
     var pendingConfirm by remember { mutableStateOf<PendingCommandConfirm?>(null) }
     var showPkgDialog by remember { mutableStateOf(false) }
@@ -78,14 +76,14 @@ fun WatchPluginToolkitSections(
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap),
     ) {
         WatchPluginHealthLabsSection(
-            canSend = canSend,
+            capability = capability,
             onOpenSHealthComponentsSheet = { showSHealthComponentsSheet = true },
             onDispatch = dispatch,
             onAskConfirm = askConfirm,
         )
 
         WatchPluginRegionUnlockSection(
-            canSend = canSend,
+            capability = capability,
             onOpenGmsComponentsSheet = { showGmsComponentsSheet = true },
             onOpenOmcCscSheet = { showOmcCscSheet = true },
             onOpenOmcFontsSheet = { showOmcFontsSheet = true },
@@ -95,7 +93,7 @@ fun WatchPluginToolkitSections(
         )
 
         WatchPluginSystemAppsSection(
-            canSend = canSend,
+            capability = capability,
             silentApkUploading = watchPlugin.silentApkUploading,
             silentApkUploadProgress = watchPlugin.silentApkUploadProgress,
             onPickSilentApk = { silentApkPicker.launch(silentApkMimeTypes) },
@@ -105,7 +103,7 @@ fun WatchPluginToolkitSections(
         )
 
         WatchPluginPowerControlSection(
-            canSend = canSend,
+            capability = capability,
             onOpenBgSuppressDialog = { showBgSuppressDialog = true },
             onOpenChargeLimitDialog = { showChargeLimitDialog = true },
             onDispatch = dispatch,
@@ -113,7 +111,7 @@ fun WatchPluginToolkitSections(
         )
 
         WatchPluginModesTweaksSection(
-            canSend = canSend,
+            capability = capability,
             onOpenDpiDialog = { showDpiDialog = true },
             onOpenGestureDialog = { showGestureDialog = true },
             onOpenHomeKeysSheet = { showHomeKeysSheet = true },

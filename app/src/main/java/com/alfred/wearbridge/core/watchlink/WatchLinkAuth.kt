@@ -76,6 +76,29 @@ object WatchLinkAuth {
         "hello|v$PROTOCOL_VERSION|${certSha256.lowercase()}|$watchNonce|$phoneNonce|$state|$cmd|$id|$model|$sdk|$ts",
     )
 
+    fun signHelloDeviceMeta(
+        authKey: ByteArray,
+        certSha256: String,
+        watchNonce: String,
+        phoneNonce: String,
+        model: String,
+        sdk: Int,
+        buildDisplay: String,
+        fingerprint: String,
+        androidRelease: String,
+        securityPatch: String,
+        kernelRelease: String,
+        targetProfile: String,
+        ts: Long,
+    ): String {
+        val fingerprintHash = sha256Hex(fingerprint.toByteArray(Charsets.UTF_8))
+        return hmacHex(
+            authKey,
+            "hello_meta|v$PROTOCOL_VERSION|${certSha256.lowercase()}|$watchNonce|$phoneNonce|" +
+                "$model|$sdk|$buildDisplay|$fingerprintHash|$androidRelease|$securityPatch|$kernelRelease|$targetProfile|$ts",
+        )
+    }
+
     fun signAck(
         authKey: ByteArray,
         certSha256: String,

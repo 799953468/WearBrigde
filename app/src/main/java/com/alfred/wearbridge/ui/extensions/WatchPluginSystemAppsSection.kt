@@ -1,6 +1,7 @@
 package com.alfred.wearbridge.ui.extensions
 
 import androidx.compose.runtime.Composable
+import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
@@ -8,11 +9,11 @@ import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 
 /**
- * Accordion 2: 系统保护与应用管理 (OTA + Native Apps + Data Layer APK/Pkg).
+ * Accordion 3: 系统保护与应用管理 (OTA + Native Apps + Data Layer APK/Pkg).
  */
 @Composable
 internal fun WatchPluginSystemAppsSection(
-    canSend: Boolean,
+    capability: WatchPluginCapabilitySnapshot,
     silentApkUploading: Boolean,
     silentApkUploadProgress: Float?,
     onPickSilentApk: () -> Unit,
@@ -21,6 +22,11 @@ internal fun WatchPluginSystemAppsSection(
     onAskConfirm: (PendingCommandConfirm) -> Unit,
 ) {
     val colors = WearBridgeTheme.colors
+    val canRunNonRoot = capability.canRunNonRoot
+    val canSend = capability.canRunPrivileged
+    val privBadge = capability.privilegedRestrictionBadge
+    val sectionBadge = if (privBadge != null) "仅装包可用" else null
+    val (badgeFg, badgeBg) = toolkitRestrictionBadgeColors(capability.support)
 
     CollapsibleSectionCard(
         title = "系统保护与应用管理",
@@ -28,10 +34,14 @@ internal fun WatchPluginSystemAppsSection(
         icon = WearBridgeIcons.PackageInstall,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
+        badgeText = sectionBadge,
+        badgeContentColor = badgeFg,
+        badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
         ToolkitSubBlock(
             title = "OTA 更新保护",
+            restrictionBadge = privBadge,
         ) {
             ToolkitCommandChip(
                 text = "检查状态",
@@ -64,6 +74,7 @@ internal fun WatchPluginSystemAppsSection(
 
         ToolkitSubBlock(
             title = "原生隐藏应用解锁",
+            restrictionBadge = privBadge,
         ) {
             ToolkitCommandChip(
                 text = "检查状态",
@@ -112,6 +123,7 @@ internal fun WatchPluginSystemAppsSection(
         ToolkitSubBlock(
             title = "直连安装与应用精简",
             subtitle = "支持 .apk / .apkm / .apks / .xapk，优先局域网/蓝牙直连安装",
+            restrictionBadge = if (privBadge != null) "仅装包可用" else null,
         ) {
             ToolkitCommandChip(
                 text = if (silentApkUploading) {
@@ -120,7 +132,7 @@ internal fun WatchPluginSystemAppsSection(
                 } else {
                     "选安装包安装"
                 },
-                enabled = canSend,
+                enabled = canRunNonRoot,
                 onClick = onPickSilentApk,
             )
             ToolkitCommandChip(
