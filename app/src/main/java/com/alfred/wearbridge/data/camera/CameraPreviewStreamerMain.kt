@@ -1,14 +1,17 @@
 package com.alfred.wearbridge.data.camera
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.AttributionSource
+import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
@@ -28,16 +31,23 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.Surface
+import com.alfred.wearbridge.core.camera.CameraForegroundDecision
+import com.alfred.wearbridge.core.camera.CameraForegroundObservation
+import com.alfred.wearbridge.core.camera.CameraPreviewForegroundGuard
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.LiteMirroringProtocol
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
@@ -89,6 +99,8 @@ object CameraPreviewStreamerMain {
     private const val MAX_QUEUED_MEDIA_PACKETS = 4
     private const val IDLE_UNCONNECTED_TIMEOUT_MS = 35_000L
     private const val POST_EOS_RECONNECT_GRACE_MS = 12_000L
+    private const val FOREGROUND_POLL_BINDER_MS = 150L
+    private const val FOREGROUND_POLL_DUMPSYS_MS = 400L
 
     private data class ShellContextBundle(
         val context: Context,
@@ -108,6 +120,9 @@ object CameraPreviewStreamerMain {
         var initialMac: String? = null
         var portraitCropCenterY =
             LiteMirroringProtocol.ViewfinderCropPolicy.DEFAULT_PORTRAIT_CENTER_FROM_TOP
+        var initialCameraPackages: Set<String> = emptySet()
+        var initialPluginPackage: String? = null
+        var initialSessionGen = 0L
         for (arg in args) {
             when {
                 arg.startsWith("--owner-uid=") -> {
@@ -125,6 +140,23 @@ object CameraPreviewStreamerMain {
                         portraitCropCenterY = parsed
                     }
                 }
+                arg.startsWith("--camera-pkgs=") -> {
+                    initialCameraPackages = CameraPreviewForegroundGuard.parsePackageList(
+                        arg.removePrefix("--camera-pkgs="),
+                    )
+                }
+                arg.startsWith("--plugin-pkg=") -> {
+                    val candidate = arg.removePrefix("--plugin-pkg=").trim()
+                    if (CameraPreviewForegroundGuard.isSafePackageName(candidate)) {
+                        initialPluginPackage = candidate
+                    }
+                }
+                arg.startsWith("--session-gen=") -> {
+                    val parsed = arg.removePrefix("--session-gen=").trim().toLongOrNull()
+                    if (parsed != null && parsed > 0L) {
+                        initialSessionGen = parsed
+                    }
+                }
             }
         }
 
@@ -132,19 +164,28 @@ object CameraPreviewStreamerMain {
         val serverSocket = try {
             LocalServerSocket(MediaBridgeContract.PREVIEW_CTL_SOCKET_NAME)
         } catch (_: IOException) {
-            notifyExistingInstanceAndExit(initialMac)
+            notifyExistingInstanceAndExit(
+                macHint = initialMac,
+                sessionGen = initialSessionGen,
+                pluginPackage = initialPluginPackage,
+                cameraPackages = initialCameraPackages,
+            )
             return
         }
 
         logI(
             "starting preview daemon (uid=${Process.myUid()}, pid=${Process.myPid()}, " +
-                "ownerUid=$ownerUid, mac=${initialMac ?: "auto"}, cropY=$portraitCropCenterY)",
+                "ownerUid=$ownerUid, mac=${initialMac ?: "auto"}, cropY=$portraitCropCenterY, " +
+                "gen=$initialSessionGen, cameraPkgs=$initialCameraPackages)",
         )
         val runtime = StreamerRuntime(
             serverSocket = serverSocket,
             ownerUid = ownerUid,
             initialMacHint = initialMac,
             portraitCropCenterY = portraitCropCenterY,
+            initialCameraPackages = initialCameraPackages,
+            initialPluginPackage = initialPluginPackage,
+            initialSessionGeneration = initialSessionGen,
         )
         runCatching {
             Runtime.getRuntime().addShutdownHook(
@@ -166,7 +207,12 @@ object CameraPreviewStreamerMain {
         }
     }
 
-    private fun notifyExistingInstanceAndExit(macHint: String?) {
+    private fun notifyExistingInstanceAndExit(
+        macHint: String?,
+        sessionGen: Long,
+        pluginPackage: String?,
+        cameraPackages: Set<String>,
+    ) {
         try {
             LocalSocket().use { client ->
                 client.connect(
@@ -176,8 +222,13 @@ object CameraPreviewStreamerMain {
                     ),
                 )
                 client.soTimeout = 1_500
-                val cmd = if (macHint != null) "RECONNECT $macHint\n" else "RECONNECT\n"
-                client.outputStream.write(cmd.toByteArray(StandardCharsets.UTF_8))
+                val cmd = CameraPreviewForegroundGuard.formatReconnectCommand(
+                    mac = macHint,
+                    sessionGeneration = sessionGen,
+                    pluginPackage = pluginPackage,
+                    cameraPackages = cameraPackages,
+                )
+                client.outputStream.write("$cmd\n".toByteArray(StandardCharsets.UTF_8))
                 client.outputStream.flush()
                 client.inputStream.bufferedReader(StandardCharsets.UTF_8).readLine()
             }
@@ -193,14 +244,24 @@ object CameraPreviewStreamerMain {
         private val ownerUid: Int,
         initialMacHint: String?,
         private val portraitCropCenterY: Float,
+        private val initialCameraPackages: Set<String>,
+        initialPluginPackage: String?,
+        initialSessionGeneration: Long,
     ) {
         private val running = AtomicBoolean(true)
         private val btConnected = AtomicBoolean(false)
         private val streamPaused = AtomicBoolean(false)
+        private val cameraForegroundAllowed = AtomicBoolean(false)
+        private val backgroundStopNotified = AtomicBoolean(false)
         private val macHintRef = AtomicReference<String?>(initialMacHint)
+        private val pluginPackageRef = AtomicReference<String?>(initialPluginPackage)
+        private val sessionGenerationRef = AtomicLong(initialSessionGeneration)
         private val lastActivityElapsedMs = AtomicLong(SystemClock.elapsedRealtime())
         private val lastIdrRequestElapsedMs = AtomicLong(0L)
         private val connectWaitLock = Object()
+        private val fgMonitorWaitLock = Object()
+        private val guardLock = Any()
+        private val foregroundGuard = CameraPreviewForegroundGuard()
 
         private val annexBAssembler = LiteMirroringProtocol.H264AnnexBAssembler()
         private val activeSessionRef = AtomicReference<BtStreamingSession?>(null)
@@ -209,7 +270,13 @@ object CameraPreviewStreamerMain {
         private var shellContext: Context? = null
 
         @Volatile
+        private var shellAttributionSource: AttributionSource? = null
+
+        @Volatile
         private var displayManager: DisplayManager? = null
+
+        @Volatile
+        private var foregroundProbe: ForegroundCameraProbe? = null
 
         @Volatile
         private var encoder: MediaCodec? = null
@@ -226,9 +293,34 @@ object CameraPreviewStreamerMain {
             val bundle = bootstrapShellContext()
             val ctx = bundle.context
             shellContext = ctx
+            shellAttributionSource = bundle.attributionSource
             val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
                 ?: throw IllegalStateException("DisplayManager unavailable")
             displayManager = dm
+
+            val resolvedCameraPackages = if (initialCameraPackages.isNotEmpty()) {
+                initialCameraPackages
+            } else {
+                discoverInstalledCameraPackages(ctx)
+            }
+            val now = SystemClock.elapsedRealtime()
+            synchronized(guardLock) {
+                foregroundGuard.resetForNewSession(now, resolvedCameraPackages)
+                cameraForegroundAllowed.set(foregroundGuard.isStreamingAllowed())
+            }
+            if (resolvedCameraPackages.isEmpty()) {
+                logW("no camera packages resolved for foreground guard; failing open on app check")
+            } else {
+                logI("camera foreground guard allowlist=$resolvedCameraPackages")
+            }
+
+            val probe = ForegroundCameraProbe(
+                context = ctx,
+                activeDisplayIdProvider = { glPipeline?.currentDisplayId() ?: Display.DEFAULT_DISPLAY },
+            )
+            foregroundProbe = probe
+            // Evaluate once immediately so an already-foreground camera starts streaming right away.
+            evaluateForegroundTick(probe, SystemClock.elapsedRealtime())
 
             val codec = createAndStartAvcEncoder()
             encoder = codec
@@ -241,16 +333,23 @@ object CameraPreviewStreamerMain {
                 encoderSurface = inputSurface,
                 initialDisplay = initialDisplay,
                 portraitCropCenterY = portraitCropCenterY,
-                shouldRenderFrame = { warmFramesRendered ->
-                    // Render initial warm-up frames so SPS/PPS are cached immediately, then render
-                    // whenever a Watch BT session is active and not paused.
-                    running.get() && (warmFramesRendered < 5 || (btConnected.get() && !streamPaused.get()))
+                shouldRenderRealFrame = {
+                    running.get() &&
+                        btConnected.get() &&
+                        !streamPaused.get() &&
+                        cameraForegroundAllowed.get()
+                },
+                shouldRenderWarmupBlackFrame = { warmFramesRendered ->
+                    running.get() &&
+                        !annexBAssembler.hasCodecConfig() &&
+                        warmFramesRendered < 5
                 },
             )
             pipeline.start()
             glPipeline = pipeline
 
             startEncoderDrainThread(codec)
+            startForegroundMonitorThread(probe)
             runBluetoothConnectLoop(ctx, bundle.attributionSource)
         }
 
@@ -289,17 +388,45 @@ object CameraPreviewStreamerMain {
                                     requestShutdown("received STOP command")
                                 }
                                 line.startsWith("RECONNECT", ignoreCase = true) -> {
-                                    val argMac = line.substringAfter(' ', "").trim()
-                                    if (CameraProtocolCodec.isValidBluetoothMac(argMac)) {
-                                        macHintRef.set(argMac)
+                                    val args = CameraPreviewForegroundGuard.parseReconnectCommand(line)
+                                    if (args.mac != null) {
+                                        macHintRef.set(args.mac)
                                     }
-                                    lastActivityElapsedMs.set(SystemClock.elapsedRealtime())
+                                    if (args.sessionGeneration > 0L) {
+                                        sessionGenerationRef.set(args.sessionGeneration)
+                                    }
+                                    if (args.pluginPackage != null) {
+                                        pluginPackageRef.set(args.pluginPackage)
+                                    }
+                                    val now = SystemClock.elapsedRealtime()
+                                    synchronized(guardLock) {
+                                        val nextPackages = if (args.cameraPackages.isNotEmpty()) {
+                                            args.cameraPackages
+                                        } else {
+                                            foregroundGuard.currentAllowedPackages()
+                                        }
+                                        foregroundGuard.resetForNewSession(now, nextPackages)
+                                        cameraForegroundAllowed.set(foregroundGuard.isStreamingAllowed())
+                                    }
+                                    backgroundStopNotified.set(false)
+                                    lastActivityElapsedMs.set(now)
                                     streamPaused.set(false)
-                                    requestImmediateIdr(force = true)
-                                    glPipeline?.nudgeImmediateRender()
+                                    if (cameraForegroundAllowed.get()) {
+                                        activeSessionRef.get()?.resumeForCameraForeground()
+                                        requestImmediateIdr(force = true)
+                                        glPipeline?.nudgeImmediateRender()
+                                    } else {
+                                        activeSessionRef.get()?.pauseForCameraBackground()
+                                    }
                                     wakeConnectWaiters()
+                                    wakeForegroundMonitor()
                                     writeReplyQuietly(sock, "OK\n")
-                                    logI("handled RECONNECT (btConnected=${btConnected.get()}, mac=${macHintRef.get() ?: "auto"})")
+                                    logI(
+                                        "handled RECONNECT (btConnected=${btConnected.get()}, " +
+                                            "mac=${macHintRef.get() ?: "auto"}, " +
+                                            "gen=${sessionGenerationRef.get()}, " +
+                                            "cameraFg=${cameraForegroundAllowed.get()})",
+                                    )
                                 }
                                 line.equals("PING", ignoreCase = true) -> {
                                     writeReplyQuietly(sock, "OK\n")
@@ -370,7 +497,7 @@ object CameraPreviewStreamerMain {
 
                             if (encodedBytes != null) {
                                 val unit = annexBAssembler.onEncodedBuffer(encodedBytes, info.flags)
-                                if (unit != null && !streamPaused.get()) {
+                                if (unit != null && !streamPaused.get() && cameraForegroundAllowed.get()) {
                                     activeSessionRef.get()?.enqueueEncodedUnit(unit, info.presentationTimeUs)
                                 }
                             }
@@ -462,9 +589,11 @@ object CameraPreviewStreamerMain {
                 logI("connected LiteMirroring RFCOMM session to $targetLabel")
                 reportStatus("实时预览已连接手表：$targetLabel")
 
-                // Force an immediate IDR keyframe (plus a follow-up sync frame) so seq=0 arrives promptly.
-                requestImmediateIdr(force = true)
-                glPipeline?.nudgeImmediateRender()
+                // Force an immediate IDR keyframe (plus a follow-up sync frame) once camera is in foreground.
+                if (cameraForegroundAllowed.get()) {
+                    requestImmediateIdr(force = true)
+                    glPipeline?.nudgeImmediateRender()
+                }
 
                 val endedByWatchEos = try {
                     session.runLoop()
@@ -582,9 +711,13 @@ object CameraPreviewStreamerMain {
                 unit: LiteMirroringProtocol.H264AnnexBAssembler.AssembledAccessUnit,
                 presentationTimeUs: Long,
             ) {
-                if (!sessionOpen.get()) return
+                if (!sessionOpen.get() || !cameraForegroundAllowed.get()) {
+                    return
+                }
                 synchronized(mediaQueueLock) {
-                    if (!sessionOpen.get()) return
+                    if (!sessionOpen.get() || !cameraForegroundAllowed.get()) {
+                        return
+                    }
                     if (mediaQueue.size >= MAX_QUEUED_MEDIA_PACKETS) {
                         // Drop queued backlog on RFCOMM congestion and wait for a fresh IDR keyframe
                         // so latency stays low and the watch decoder never receives broken P-frames.
@@ -666,7 +799,7 @@ object CameraPreviewStreamerMain {
                 Thread({
                     try {
                         Thread.sleep(250L)
-                        if (running.get() && sessionOpen.get()) {
+                        if (running.get() && sessionOpen.get() && cameraForegroundAllowed.get()) {
                             requestImmediateIdr(force = true)
                             glPipeline?.nudgeImmediateRender()
                         }
@@ -674,11 +807,12 @@ object CameraPreviewStreamerMain {
                         if (running.get() && sessionOpen.get() && !loggedFirstPacketSent) {
                             val hasFrames = glPipeline?.hasReceivedDisplayFrame() == true
                             val hasCfg = annexBAssembler.hasCodecConfig()
+                            val camFg = cameraForegroundAllowed.get()
                             logW(
                                 "no H.264 frame sent 3s after BT connect " +
-                                    "(vdFrame=$hasFrames, codecConfig=$hasCfg, paused=${streamPaused.get()})",
+                                    "(vdFrame=$hasFrames, codecConfig=$hasCfg, paused=${streamPaused.get()}, cameraFg=$camFg)",
                             )
-                            if (!hasFrames) {
+                            if (!hasFrames && camFg) {
                                 reportStatus("实时预览告警：连接成功但未捕获到手机屏幕画面（VirtualDisplay 无帧）")
                             }
                         }
@@ -758,6 +892,20 @@ object CameraPreviewStreamerMain {
                     }
                 }
                 return endedByWatchEos
+            }
+
+            fun pauseForCameraBackground() {
+                synchronized(mediaQueueLock) {
+                    mediaQueue.clear()
+                    needKeyFrameNext = true
+                }
+            }
+
+            fun resumeForCameraForeground() {
+                synchronized(mediaQueueLock) {
+                    mediaQueue.clear()
+                    needKeyFrameNext = true
+                }
             }
 
             fun sendGracefulEosAndClose() {
@@ -872,6 +1020,238 @@ object CameraPreviewStreamerMain {
             throw IllegalStateException("Failed to configure AVC encoder", lastErr)
         }
 
+        private fun startForegroundMonitorThread(probe: ForegroundCameraProbe) {
+            Thread({
+                while (running.get()) {
+                    try {
+                        evaluateForegroundTick(probe, SystemClock.elapsedRealtime())
+                    } catch (t: Throwable) {
+                        logW("foreground camera monitor tick failed: ${t.message}")
+                    }
+                    if (!running.get()) {
+                        break
+                    }
+                    waitOnForegroundMonitorLock(probe.recommendedPollIntervalMs())
+                }
+            }, "WearBridge-PreviewFgMonitor").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        private fun evaluateForegroundTick(probe: ForegroundCameraProbe, nowMs: Long) {
+            val observation = probe.probe()
+            val evaluation = synchronized(guardLock) {
+                foregroundGuard.evaluate(observation, nowMs)
+            }
+            cameraForegroundAllowed.set(evaluation.streamingAllowed)
+
+            if (evaluation.becameBlocked) {
+                activeSessionRef.get()?.pauseForCameraBackground()
+                logI("camera left foreground ($observation); paused live preview frames immediately")
+            } else if (evaluation.becameAllowed) {
+                activeSessionRef.get()?.resumeForCameraForeground()
+                if (btConnected.get() && !streamPaused.get()) {
+                    requestImmediateIdr(force = true)
+                    glPipeline?.nudgeImmediateRender()
+                }
+                logI("camera active in foreground ($observation); live preview streaming allowed")
+            }
+
+            if (evaluation.decision == CameraForegroundDecision.STOP_SESSION) {
+                val reason = evaluation.stopReason ?: MediaBridgeContract.REASON_CAMERA_BACKGROUNDED
+                logI("stopping preview stream because camera is not in foreground ($reason, obs=$observation)")
+                activeSessionRef.get()?.sendGracefulEosAndClose()
+                notifyHostCameraStoppedOnce(reason)
+                requestShutdown("camera guard stop: $reason")
+            }
+        }
+
+        private fun notifyHostCameraStoppedOnce(reason: String) {
+            if (!backgroundStopNotified.compareAndSet(false, true)) {
+                return
+            }
+            val gen = sessionGenerationRef.get()
+            val pluginPkg = pluginPackageRef.get()
+            val targetUserId = if (ownerUid >= 0) ownerUid / 100_000 else 0
+            val attribution = shellAttributionSource
+
+            val notified = (attribution != null && tryNotifyHostViaExternalProvider(
+                attributionSource = attribution,
+                targetUserId = targetUserId,
+                pluginPackage = pluginPkg,
+                sessionGeneration = gen,
+                reason = reason,
+            )) || tryNotifyHostViaContentCli(
+                targetUserId = targetUserId,
+                pluginPackage = pluginPkg,
+                sessionGeneration = gen,
+                reason = reason,
+            )
+
+            if (!notified) {
+                val fallbackMsg = when (reason) {
+                    MediaBridgeContract.REASON_SCREEN_OFF -> "手机已息屏，已停止手表预览推送"
+                    MediaBridgeContract.REASON_CAMERA_LAUNCH_TIMEOUT -> "未检测到相机进入前台，已停止手表预览推送"
+                    else -> "相机已切至后台，已停止手表预览推送"
+                }
+                reportStatus(fallbackMsg)
+            }
+        }
+
+        @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+        private fun tryNotifyHostViaExternalProvider(
+            attributionSource: AttributionSource,
+            targetUserId: Int,
+            pluginPackage: String?,
+            sessionGeneration: Long,
+            reason: String,
+        ): Boolean {
+            val token = Binder()
+            val authority = MediaBridgeContract.COMMAND_PROVIDER_AUTHORITY
+            var am: Any? = null
+            return try {
+                val smCls = Class.forName("android.os.ServiceManager")
+                val binder = smCls.getMethod("getService", String::class.java)
+                    .invoke(null, Context.ACTIVITY_SERVICE) as? IBinder
+                    ?: return false
+                val stubCls = Class.forName("android.app.IActivityManager\$Stub")
+                am = stubCls.getMethod("asInterface", IBinder::class.java)
+                    .invoke(null, binder) ?: return false
+
+                val getExt = am.javaClass.getMethod(
+                    "getContentProviderExternal",
+                    String::class.java,
+                    Int::class.javaPrimitiveType,
+                    IBinder::class.java,
+                    String::class.java,
+                )
+                val holder = getExt.invoke(am, authority, targetUserId, token, "*wearbridge_cam_preview*")
+                    ?: return false
+                val provider = holder.javaClass.getField("provider").get(holder) ?: return false
+
+                val extras = Bundle().apply {
+                    putLong(MediaBridgeContract.EXTRA_SESSION_GEN, sessionGeneration)
+                    putString(MediaBridgeContract.EXTRA_STOP_REASON, reason)
+                    if (!pluginPackage.isNullOrBlank()) {
+                        putString(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE, pluginPackage)
+                    }
+                }
+                val callMethod = provider.javaClass.getMethod(
+                    "call",
+                    AttributionSource::class.java,
+                    String::class.java,
+                    String::class.java,
+                    String::class.java,
+                    Bundle::class.java,
+                )
+                val response = callMethod.invoke(
+                    provider,
+                    attributionSource,
+                    authority,
+                    MediaBridgeContract.METHOD_CAMERA_PREVIEW_STOPPED,
+                    null,
+                    extras,
+                ) as? Bundle
+                val handled = response?.getBoolean(MediaBridgeContract.EXTRA_HANDLED, false) == true
+                logI(
+                    "notified WearBridge via external ContentProvider " +
+                        "(handled=$handled, reason=$reason, gen=$sessionGeneration)",
+                )
+                handled
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                logW(
+                    "external ContentProvider notify failed: " +
+                        "${cause.javaClass.simpleName}: ${cause.message}",
+                )
+                false
+            } finally {
+                if (am != null) {
+                    try {
+                        am.javaClass.getMethod(
+                            "removeContentProviderExternalAsUser",
+                            String::class.java,
+                            IBinder::class.java,
+                            Int::class.javaPrimitiveType,
+                        ).invoke(am, authority, token, targetUserId)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+
+        private fun tryNotifyHostViaContentCli(
+            targetUserId: Int,
+            pluginPackage: String?,
+            sessionGeneration: Long,
+            reason: String,
+        ): Boolean {
+            val safeReason = reason.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+                .ifEmpty { MediaBridgeContract.REASON_CAMERA_BACKGROUNDED }
+            val cmd = ArrayList<String>(14).apply {
+                add("/system/bin/content")
+                add("call")
+                add("--user")
+                add(targetUserId.toString())
+                add("--uri")
+                add(MediaBridgeContract.COMMAND_PROVIDER_URI)
+                add("--method")
+                add(MediaBridgeContract.METHOD_CAMERA_PREVIEW_STOPPED)
+                add("--extra")
+                add("${MediaBridgeContract.EXTRA_SESSION_GEN}:l:$sessionGeneration")
+                add("--extra")
+                add("${MediaBridgeContract.EXTRA_STOP_REASON}:s:$safeReason")
+                if (!pluginPackage.isNullOrBlank() &&
+                    CameraPreviewForegroundGuard.isSafePackageName(pluginPackage)
+                ) {
+                    add("--extra")
+                    add("${MediaBridgeContract.EXTRA_PLUGIN_PACKAGE}:s:$pluginPackage")
+                }
+            }
+            return try {
+                val proc = ProcessBuilder(cmd)
+                    .redirectErrorStream(true)
+                    .start()
+                val finished = proc.waitFor(4L, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    logW("content CLI notify timed out")
+                    return false
+                }
+                val output = runCatching {
+                    proc.inputStream.bufferedReader(StandardCharsets.UTF_8).readText().trim()
+                }.getOrDefault("")
+                val ok = proc.exitValue() == 0 && output.contains("handled=true")
+                logI("notified WearBridge via content CLI (ok=$ok, exit=${proc.exitValue()}, out=${output.take(120)})")
+                ok
+            } catch (t: Throwable) {
+                logW("content CLI notify failed: ${t.javaClass.simpleName}: ${t.message}")
+                false
+            }
+        }
+
+        private fun waitOnForegroundMonitorLock(timeoutMs: Long) {
+            if (!running.get() || timeoutMs <= 0L) {
+                return
+            }
+            synchronized(fgMonitorWaitLock) {
+                if (!running.get()) {
+                    return
+                }
+                try {
+                    fgMonitorWaitLock.wait(timeoutMs)
+                } catch (_: InterruptedException) {
+                }
+            }
+        }
+
+        private fun wakeForegroundMonitor() {
+            synchronized(fgMonitorWaitLock) {
+                fgMonitorWaitLock.notifyAll()
+            }
+        }
+
         private fun waitOnConnectLock(timeoutMs: Long) {
             if (!running.get() || timeoutMs <= 0L) return
             synchronized(connectWaitLock) {
@@ -895,6 +1275,7 @@ object CameraPreviewStreamerMain {
             activeSessionRef.get()?.sendGracefulEosAndClose()
             closeQuietly(serverSocket)
             wakeConnectWaiters()
+            wakeForegroundMonitor()
         }
 
         fun closeAll() {
@@ -924,6 +1305,288 @@ object CameraPreviewStreamerMain {
     }
 
     /**
+     * Layered foreground-app probe running inside `uid 2000 (com.android.shell)` with zero
+     * dependency on the companion app (which HyperOS GreezeManager freezes while Camera runs).
+     *
+     * Strategy order:
+     * 1. `PowerManager.isInteractive` (screen off -> immediate [CameraForegroundObservation.ScreenOff]).
+     * 2. `IActivityTaskManager.getFocusedRootTaskInfo()` (<1ms Binder IPC; sees `visible` + `topActivity`,
+     *    accurately distinguishing secure lockscreen camera from un-occluded lockscreen).
+     * 3. `ActivityManager.getRunningTasks(5)` (public SDK fallback backed by `REAL_GET_TASKS`).
+     * 4. `/system/bin/dumpsys window displays` (last-resort CLI fallback parsed by
+     *    [CameraPreviewForegroundGuard.parseDumpsysWindowFocus]).
+     */
+    private class ForegroundCameraProbe(
+        private val context: Context,
+        private val activeDisplayIdProvider: () -> Int,
+    ) {
+        private val powerManager: PowerManager? = runCatching {
+            context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        }.getOrNull()
+
+        private val activityManager: ActivityManager? = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
+
+        private var atmsService: Any? = null
+        private var atmsGetFocusedRootTaskInfo: java.lang.reflect.Method? = null
+        private var atmsInitAttempted: Boolean = false
+        private var atmsSupported: Boolean = true
+        private var runningTasksSupported: Boolean = true
+        private var activeStrategyLabel: String? = null
+
+        fun recommendedPollIntervalMs(): Long {
+            return if (atmsSupported || runningTasksSupported) {
+                FOREGROUND_POLL_BINDER_MS
+            } else {
+                FOREGROUND_POLL_DUMPSYS_MS
+            }
+        }
+
+        fun probe(): CameraForegroundObservation {
+            val pm = powerManager
+            if (pm != null && !runCatching { pm.isInteractive }.getOrDefault(true)) {
+                return CameraForegroundObservation.ScreenOff
+            }
+
+            if (atmsSupported) {
+                val viaAtms = tryProbeViaActivityTaskManager()
+                if (viaAtms != null) {
+                    recordActiveStrategy("IActivityTaskManager.getFocusedRootTaskInfo")
+                    return viaAtms
+                }
+            }
+
+            if (runningTasksSupported) {
+                val viaTasks = tryProbeViaRunningTasks()
+                if (viaTasks != null) {
+                    recordActiveStrategy("ActivityManager.getRunningTasks")
+                    return viaTasks
+                }
+            }
+
+            val viaDumpsys = tryProbeViaDumpsysWindow()
+            if (viaDumpsys !is CameraForegroundObservation.Unknown) {
+                recordActiveStrategy("dumpsys window displays")
+            }
+            return viaDumpsys
+        }
+
+        private fun recordActiveStrategy(label: String) {
+            if (activeStrategyLabel != label) {
+                activeStrategyLabel = label
+                logI("foreground camera probe active via $label")
+            }
+        }
+
+        @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
+        private fun ensureAtmsInitialized() {
+            if (atmsInitAttempted) {
+                return
+            }
+            atmsInitAttempted = true
+            try {
+                val smCls = Class.forName("android.os.ServiceManager")
+                val binder = smCls.getMethod("getService", String::class.java)
+                    .invoke(null, "activity_task") as? IBinder
+                if (binder == null) {
+                    atmsSupported = false
+                    return
+                }
+                val stubCls = Class.forName("android.app.IActivityTaskManager\$Stub")
+                val service = stubCls.getMethod("asInterface", IBinder::class.java)
+                    .invoke(null, binder)
+                if (service == null) {
+                    atmsSupported = false
+                    return
+                }
+                val method = service.javaClass.getMethod("getFocusedRootTaskInfo")
+                atmsService = service
+                atmsGetFocusedRootTaskInfo = method
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                logW("IActivityTaskManager init unavailable (${cause.javaClass.simpleName}: ${cause.message}); falling back")
+                atmsSupported = false
+            }
+        }
+
+        private fun tryProbeViaActivityTaskManager(): CameraForegroundObservation? {
+            ensureAtmsInitialized()
+            val service = atmsService ?: return null
+            val method = atmsGetFocusedRootTaskInfo ?: return null
+            return try {
+                val rootInfo = method.invoke(service)
+                    ?: return CameraForegroundObservation.NoVisibleApp
+                val visible = readBooleanFieldOrNull(rootInfo, "visible")
+                val isVisible = readBooleanFieldOrNull(rootInfo, "isVisible")
+                if (visible == false || isVisible == false) {
+                    return CameraForegroundObservation.NoVisibleApp
+                }
+                val pkg = extractPackageFromTaskInfo(rootInfo)
+                if (!pkg.isNullOrBlank()) {
+                    CameraForegroundObservation.VisibleApp(pkg)
+                } else {
+                    CameraForegroundObservation.NoVisibleApp
+                }
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                logW("getFocusedRootTaskInfo failed (${cause.javaClass.simpleName}: ${cause.message}); falling back")
+                atmsSupported = false
+                null
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun tryProbeViaRunningTasks(): CameraForegroundObservation? {
+            val am = activityManager
+            if (am == null) {
+                runningTasksSupported = false
+                return null
+            }
+            return try {
+                val tasks = am.getRunningTasks(5)
+                if (tasks.isNullOrEmpty()) {
+                    // Empty result may indicate permission restriction; let dumpsys fallback decide.
+                    return null
+                }
+                var sawVisibilityField = false
+                var focusedVisible: ActivityManager.RunningTaskInfo? = null
+                var firstVisible: ActivityManager.RunningTaskInfo? = null
+
+                for (task in tasks) {
+                    val isVisible = readBooleanFieldOrNull(task, "isVisible")
+                    val isFocused = readBooleanFieldOrNull(task, "isFocused")
+                    if (isVisible != null) {
+                        sawVisibilityField = true
+                        if (isVisible) {
+                            if (firstVisible == null) {
+                                firstVisible = task
+                            }
+                            if (isFocused == true && focusedVisible == null) {
+                                focusedVisible = task
+                            }
+                        }
+                    }
+                }
+
+                if (sawVisibilityField) {
+                    val chosen = focusedVisible ?: firstVisible
+                        ?: return CameraForegroundObservation.NoVisibleApp
+                    val pkg = extractPackageFromTaskInfo(chosen)
+                    return if (!pkg.isNullOrBlank()) {
+                        CameraForegroundObservation.VisibleApp(pkg)
+                    } else {
+                        CameraForegroundObservation.NoVisibleApp
+                    }
+                }
+
+                val topPkg = extractPackageFromTaskInfo(tasks[0])
+                if (!topPkg.isNullOrBlank()) {
+                    CameraForegroundObservation.VisibleApp(topPkg)
+                } else {
+                    CameraForegroundObservation.NoVisibleApp
+                }
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                logW("ActivityManager.getRunningTasks failed (${cause.javaClass.simpleName}: ${cause.message}); falling back")
+                runningTasksSupported = false
+                null
+            }
+        }
+
+        private fun tryProbeViaDumpsysWindow(): CameraForegroundObservation {
+            return try {
+                val proc = ProcessBuilder("/system/bin/dumpsys", "window", "displays")
+                    .redirectErrorStream(true)
+                    .start()
+                val output = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                if (!proc.waitFor(2L, TimeUnit.SECONDS)) {
+                    proc.destroyForcibly()
+                    return CameraForegroundObservation.Unknown
+                }
+                CameraPreviewForegroundGuard.parseDumpsysWindowFocus(
+                    dumpsysOutput = output,
+                    preferredDisplayId = activeDisplayIdProvider(),
+                )
+            } catch (t: Throwable) {
+                logW("dumpsys window fallback failed: ${t.javaClass.simpleName}: ${t.message}")
+                CameraForegroundObservation.Unknown
+            }
+        }
+
+        private fun extractPackageFromTaskInfo(taskInfo: Any): String? {
+            val topComp = readFieldOrNull(taskInfo, "topActivity") as? ComponentName
+            if (topComp != null && topComp.packageName.isNotBlank()) {
+                return topComp.packageName
+            }
+            val baseComp = readFieldOrNull(taskInfo, "baseActivity") as? ComponentName
+            if (baseComp != null && baseComp.packageName.isNotBlank()) {
+                return baseComp.packageName
+            }
+            val realComp = readFieldOrNull(taskInfo, "realActivity") as? ComponentName
+            if (realComp != null && realComp.packageName.isNotBlank()) {
+                return realComp.packageName
+            }
+            val childNames = readFieldOrNull(taskInfo, "childTaskNames") as? Array<*>
+            val lastChild = childNames?.lastOrNull() as? String
+            if (!lastChild.isNullOrBlank()) {
+                val pkg = lastChild.substringBefore('/').trim()
+                if (pkg.isNotEmpty()) {
+                    return pkg
+                }
+            }
+            return null
+        }
+
+        private fun readBooleanFieldOrNull(target: Any, fieldName: String): Boolean? {
+            return readFieldOrNull(target, fieldName) as? Boolean
+        }
+
+        private fun readFieldOrNull(target: Any, fieldName: String): Any? {
+            var cls: Class<*>? = target.javaClass
+            while (cls != null && cls != Any::class.java) {
+                try {
+                    val field = cls.getDeclaredField(fieldName)
+                    field.isAccessible = true
+                    return field.get(target)
+                } catch (_: NoSuchFieldException) {
+                    cls = cls.superclass
+                } catch (_: Throwable) {
+                    return null
+                }
+            }
+            return null
+        }
+    }
+
+    @SuppressLint("QueryPermissionsNeeded")
+    private fun discoverInstalledCameraPackages(context: Context): Set<String> {
+        val packages = LinkedHashSet<String>()
+        val pm = runCatching { context.packageManager }.getOrNull() ?: return packages
+        val actions = arrayOf(
+            MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA,
+            MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE,
+            MediaStore.INTENT_ACTION_VIDEO_CAMERA,
+        )
+        for (action in actions) {
+            try {
+                val resolved = pm.queryIntentActivities(Intent(action), 0)
+                for (info in resolved) {
+                    val pkg = info.activityInfo?.packageName?.trim()
+                    if (pkg != null &&
+                        pkg != "android" &&
+                        CameraPreviewForegroundGuard.isSafePackageName(pkg)
+                    ) {
+                        packages.add(pkg)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return packages
+    }
+
+    /**
      * Dedicated OpenGL ES 2.0 thread that receives the phone's `VirtualDisplay` frames via an
      * external OES `SurfaceTexture` and renders the `1:1` cropped camera viewfinder square onto
      * the `640x640` hardware H.264 encoder `EGLSurface` at 20 fps.
@@ -933,7 +1596,8 @@ object CameraPreviewStreamerMain {
         private val encoderSurface: Surface,
         initialDisplay: DisplaySnapshot,
         private val portraitCropCenterY: Float,
-        private val shouldRenderFrame: (warmFramesRendered: Int) -> Boolean,
+        private val shouldRenderRealFrame: () -> Boolean,
+        private val shouldRenderWarmupBlackFrame: (warmFramesRendered: Int) -> Boolean,
     ) {
         private val glThread = HandlerThread("WearBridge-PreviewGL", Process.THREAD_PRIORITY_DISPLAY)
         private lateinit var glHandler: Handler
@@ -966,6 +1630,7 @@ object CameraPreviewStreamerMain {
         )
         private val texCoordBuffer: FloatBuffer = createFloatBuffer(FloatArray(8))
 
+        @Volatile
         private var currentDisplay: DisplaySnapshot = initialDisplay
         private var currentVdSize = LiteMirroringProtocol.ViewfinderCropPolicy.computeVirtualDisplaySize(
             displayWidth = initialDisplay.width,
@@ -977,6 +1642,8 @@ object CameraPreviewStreamerMain {
         private var tickCounter = 0
 
         fun hasReceivedDisplayFrame(): Boolean = hasValidTextureImage
+
+        fun currentDisplayId(): Int = currentDisplay.displayId
 
         private val renderTick = object : Runnable {
             override fun run() {
@@ -1014,9 +1681,11 @@ object CameraPreviewStreamerMain {
         }
 
         fun nudgeImmediateRender() {
-            if (stopped.get() || !::glHandler.isInitialized) return
+            if (stopped.get() || !::glHandler.isInitialized) {
+                return
+            }
             glHandler.post {
-                if (!stopped.get() && hasValidTextureImage) {
+                if (!stopped.get() && hasValidTextureImage && shouldRenderRealFrame()) {
                     drawCroppedViewfinderQuad()
                 }
             }
@@ -1157,8 +1826,13 @@ object CameraPreviewStreamerMain {
                 }
             }
 
-            if (hasValidTextureImage && shouldRenderFrame(warmFramesRendered)) {
+            if (hasValidTextureImage && shouldRenderRealFrame()) {
                 drawCroppedViewfinderQuad()
+                if (warmFramesRendered < 10) {
+                    warmFramesRendered++
+                }
+            } else if (shouldRenderWarmupBlackFrame(warmFramesRendered)) {
+                drawSolidBlackWarmupFrame()
                 if (warmFramesRendered < 10) {
                     warmFramesRendered++
                 }
@@ -1221,6 +1895,23 @@ object CameraPreviewStreamerMain {
             texCoordBuffer.clear()
             texCoordBuffer.put(coords)
             texCoordBuffer.position(0)
+        }
+
+        private fun drawSolidBlackWarmupFrame() {
+            GLES20.glViewport(
+                0,
+                0,
+                MediaBridgeContract.PREVIEW_STREAM_WIDTH,
+                MediaBridgeContract.PREVIEW_STREAM_HEIGHT,
+            )
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            EGLExt.eglPresentationTimeANDROID(
+                eglDisplay,
+                eglSurface,
+                SystemClock.elapsedRealtimeNanos(),
+            )
+            EGL14.eglSwapBuffers(eglDisplay, eglSurface)
         }
 
         private fun drawCroppedViewfinderQuad() {

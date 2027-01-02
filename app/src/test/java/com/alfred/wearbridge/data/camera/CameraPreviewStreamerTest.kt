@@ -40,6 +40,9 @@ class CameraPreviewStreamerTest {
             entryClass = "com.alfred.wearbridge.data.camera.CameraPreviewStreamerMain",
             cleanMac = "AA:BB:CC:DD:EE:FF",
             portraitCropCenterY = 0.475f,
+            cameraPackages = listOf("com.android.camera", "bad;id", "android", "com.oplus.camera"),
+            pluginPackage = "com.samsung.wearable.watchuniteplugin",
+            sessionGeneration = 4L,
         )
 
         assertTrue(script.contains("pm grant com.android.shell android.permission.BLUETOOTH_CONNECT"))
@@ -50,6 +53,10 @@ class CameraPreviewStreamerTest {
         assertTrue(script.contains("--owner-uid=10321"))
         assertTrue(script.contains("--mac=AA:BB:CC:DD:EE:FF"))
         assertTrue(script.contains("--crop-center-y=0.4750"))
+        assertTrue(script.contains("--camera-pkgs=com.android.camera,com.oplus.camera"))
+        assertFalse(script.contains("bad;id"))
+        assertTrue(script.contains("--plugin-pkg=com.samsung.wearable.watchuniteplugin"))
+        assertTrue(script.contains("--session-gen=4"))
         assertTrue(script.contains("= \"2000\""))
     }
 

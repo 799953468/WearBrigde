@@ -32,9 +32,14 @@ class BridgeCommandProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != MediaBridgeContract.METHOD_CAMERA_COMMAND) {
-            return null
+        return when (method) {
+            MediaBridgeContract.METHOD_CAMERA_COMMAND -> handleCameraCommandCall(method, extras)
+            MediaBridgeContract.METHOD_CAMERA_PREVIEW_STOPPED -> handleCameraPreviewStoppedCall(method, extras)
+            else -> null
         }
+    }
+
+    private fun handleCameraCommandCall(method: String, extras: Bundle?): Bundle? {
         val appContext = context?.applicationContext ?: return null
         val callerUid = Binder.getCallingUid()
         val callerPkg = callingPackage
@@ -98,6 +103,42 @@ class BridgeCommandProvider : ContentProvider() {
             putBoolean(MediaBridgeContract.EXTRA_HANDLED, result.handled)
             putStringArrayList(MediaBridgeContract.EXTRA_REPLY_COMMANDS, replyCommands)
             putStringArrayList(MediaBridgeContract.EXTRA_REPLY_VALUES, replyValues)
+        }
+    }
+
+    private fun handleCameraPreviewStoppedCall(method: String, extras: Bundle?): Bundle? {
+        val appContext = context?.applicationContext ?: return null
+        val callerUid = Binder.getCallingUid()
+        val callerPkg = callingPackage
+        val verdict = BridgeSenderValidator.validate(
+            sentFromUid = callerUid,
+            sentFromPackage = callerPkg,
+            allowedPackages = emptySet(),
+            resolvePackageUid = { null },
+            selfUid = Process.myUid(),
+            allowSelf = true,
+            allowPrivilegedShell = true,
+        )
+        if (verdict is SenderValidationResult.Rejected) {
+            Log.w(PackageNames.LOG_TAG, "BridgeCommandProvider rejected $method: ${verdict.reason}")
+            return null
+        }
+
+        val sessionGen = extras?.getLong(MediaBridgeContract.EXTRA_SESSION_GEN, 0L) ?: 0L
+        val pluginPackage = extras?.getString(MediaBridgeContract.EXTRA_PLUGIN_PACKAGE)?.trim()
+        val reason = extras?.getString(MediaBridgeContract.EXTRA_STOP_REASON)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: MediaBridgeContract.REASON_CAMERA_BACKGROUNDED
+
+        val processor = WearBridgeApp.from(appContext).bridgeEventProcessor
+        val handled = processor.onCameraPreviewStoppedFromProvider(
+            sessionGeneration = sessionGen,
+            pluginPackage = pluginPackage,
+            reason = reason,
+        )
+        return Bundle().apply {
+            putBoolean(MediaBridgeContract.EXTRA_HANDLED, handled)
         }
     }
 

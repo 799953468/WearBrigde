@@ -550,6 +550,116 @@ class CameraBridgeControllerTest {
         }
     }
 
+    @Test
+    fun stopsWatchSessionOnCameraBackgroundCallbackAndIgnoresStaleGenerations() {
+        val shellCommands = mutableListOf<String>()
+        val pushedStates = mutableListOf<Triple<String, String, String>>()
+        val statusEvents = mutableListOf<String>()
+        var lastPackages: Set<String> = emptySet()
+        var lastPlugin: String? = null
+        var lastGen = 0L
+        var clockMs = 300_000L
+
+        val recordingStreamer = object : CameraPreviewStreamer {
+            override fun startOrReconnect(watchBtMac: String?) = Unit
+
+            override fun startOrReconnect(
+                watchBtMac: String?,
+                portraitCropCenterY: Float?,
+                cameraPackages: Set<String>,
+                pluginPackage: String?,
+                sessionGeneration: Long,
+            ) {
+                lastPackages = cameraPackages
+                lastPlugin = pluginPackage
+                lastGen = sessionGeneration
+            }
+
+            override fun stop() = Unit
+        }
+
+        val controller = CameraBridgeController(
+            context = null,
+            shell = FakeShell { cmds ->
+                shellCommands.addAll(cmds)
+                ShellResult(0, "Starting: Intent { cmp=com.android.camera/.Camera }")
+            },
+            executor = directExecutor,
+            launchCameraIntent = { _, _ -> false },
+            fetchLatestThumbnail = { null },
+            broadcastThumbnail = { _, _ -> },
+            broadcastStatePush = { pkg, cmd, value -> pushedStates.add(Triple(pkg, cmd, value)) },
+            sleepMs = {},
+            nowMs = { clockMs },
+            logger = {},
+            previewStreamer = recordingStreamer,
+            isAppInForeground = { false },
+            cameraAdapterProvider = { XiaomiCameraAdapter },
+            onStatusEvent = { statusEvents.add(it) },
+        )
+
+        // 1. Start session -> streamer receives Xiaomi camera package, plugin package, and gen=1.
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_LAUNCHED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN_WATCH7,
+            watchBtMac = "AA:BB:CC:DD:EE:FF",
+        )
+        assertEquals(setOf(PackageNames.CAMERA), lastPackages)
+        assertEquals(PackageNames.PLUGIN_WATCH7, lastPlugin)
+        assertEquals(1L, lastGen)
+
+        // 2. Daemon reports phone camera switched to background for active generation -> terminates watch session.
+        pushedStates.clear()
+        val handled = controller.handlePreviewStoppedByBackground(
+            sessionGeneration = 1L,
+            pluginPackage = PackageNames.PLUGIN_WATCH7,
+            reason = MediaBridgeContract.REASON_CAMERA_BACKGROUNDED,
+        )
+        assertTrue(handled)
+        assertTrue(
+            pushedStates.any {
+                it.first == PackageNames.PLUGIN_WATCH7 &&
+                    it.second == MediaBridgeContract.EVT_ON_CAMERA_TERMINATED
+            },
+        )
+        assertTrue(statusEvents.any { it.contains("相机已切至后台") })
+
+        // Duplicate callback for same generation is ignored.
+        pushedStates.clear()
+        assertFalse(
+            controller.handlePreviewStoppedByBackground(
+                sessionGeneration = 1L,
+                pluginPackage = PackageNames.PLUGIN_WATCH7,
+                reason = MediaBridgeContract.REASON_CAMERA_BACKGROUNDED,
+            ),
+        )
+        assertTrue(pushedStates.isEmpty())
+
+        // 3. Subsequent resume even 200ms later recovers full session (launches camera again) and advances gen.
+        shellCommands.clear()
+        clockMs += 200L
+        controller.executeCommandSync(
+            command = MediaBridgeContract.CMD_NOTIFY_APP_RESUMED,
+            value = "",
+            pluginPackage = PackageNames.PLUGIN_WATCH7,
+            watchBtMac = "AA:BB:CC:DD:EE:FF",
+        )
+        assertEquals(1, shellCommands.size)
+        assertTrue(lastGen > 1L)
+
+        // 4. Stale generation callback from an older daemon does NOT terminate the new active session.
+        pushedStates.clear()
+        assertFalse(
+            controller.handlePreviewStoppedByBackground(
+                sessionGeneration = 1L,
+                pluginPackage = PackageNames.PLUGIN_WATCH7,
+                reason = MediaBridgeContract.REASON_CAMERA_BACKGROUNDED,
+            ),
+        )
+        assertTrue(pushedStates.isEmpty())
+    }
+
     private class FakeShell(
         private val handler: (Array<out String>) -> ShellResult,
     ) : ShellExecutor {

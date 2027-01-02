@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.util.Log
+import com.alfred.wearbridge.core.camera.CameraPreviewForegroundGuard
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
@@ -21,6 +22,16 @@ interface CameraPreviewStreamer {
 
     fun startOrReconnect(watchBtMac: String?, portraitCropCenterY: Float?) {
         startOrReconnect(watchBtMac)
+    }
+
+    fun startOrReconnect(
+        watchBtMac: String?,
+        portraitCropCenterY: Float?,
+        cameraPackages: Set<String>,
+        pluginPackage: String?,
+        sessionGeneration: Long,
+    ) {
+        startOrReconnect(watchBtMac, portraitCropCenterY)
     }
 
     fun stop()
@@ -48,12 +59,43 @@ class ProcessCameraPreviewStreamer(
     private val activeProcessRef = AtomicReference<Process?>(null)
 
     override fun startOrReconnect(watchBtMac: String?) {
-        startOrReconnect(watchBtMac = watchBtMac, portraitCropCenterY = null)
+        startOrReconnect(
+            watchBtMac = watchBtMac,
+            portraitCropCenterY = null,
+            cameraPackages = emptySet(),
+            pluginPackage = null,
+            sessionGeneration = 0L,
+        )
     }
 
     override fun startOrReconnect(watchBtMac: String?, portraitCropCenterY: Float?) {
+        startOrReconnect(
+            watchBtMac = watchBtMac,
+            portraitCropCenterY = portraitCropCenterY,
+            cameraPackages = emptySet(),
+            pluginPackage = null,
+            sessionGeneration = 0L,
+        )
+    }
+
+    override fun startOrReconnect(
+        watchBtMac: String?,
+        portraitCropCenterY: Float?,
+        cameraPackages: Set<String>,
+        pluginPackage: String?,
+        sessionGeneration: Long,
+    ) {
         val cleanMac = watchBtMac?.trim()?.takeIf { CameraProtocolCodec.isValidBluetoothMac(it) }
-        val reconnectCmd = if (cleanMac != null) "RECONNECT $cleanMac" else "RECONNECT"
+        val cleanPlugin = pluginPackage?.trim()?.takeIf { CameraPreviewForegroundGuard.isSafePackageName(it) }
+        val cleanPackages = cameraPackages.filterTo(LinkedHashSet()) {
+            it != "android" && CameraPreviewForegroundGuard.isSafePackageName(it)
+        }
+        val reconnectCmd = CameraPreviewForegroundGuard.formatReconnectCommand(
+            mac = cleanMac,
+            sessionGeneration = sessionGeneration,
+            pluginPackage = cleanPlugin,
+            cameraPackages = cleanPackages,
+        )
 
         if (sendControlCommand(reconnectCmd)) {
             return
@@ -63,7 +105,13 @@ class ProcessCameraPreviewStreamer(
             if (sendControlCommand(reconnectCmd)) {
                 return
             }
-            spawnDaemonProcess(cleanMac, portraitCropCenterY)
+            spawnDaemonProcess(
+                cleanMac = cleanMac,
+                portraitCropCenterY = portraitCropCenterY,
+                cameraPackages = cleanPackages,
+                pluginPackage = cleanPlugin,
+                sessionGeneration = sessionGeneration,
+            )
         }
     }
 
@@ -116,7 +164,13 @@ class ProcessCameraPreviewStreamer(
         false
     }
 
-    private fun spawnDaemonProcess(cleanMac: String?, portraitCropCenterY: Float?) {
+    private fun spawnDaemonProcess(
+        cleanMac: String?,
+        portraitCropCenterY: Float?,
+        cameraPackages: Set<String>,
+        pluginPackage: String?,
+        sessionGeneration: Long,
+    ) {
         val apkPath = appContext.applicationInfo.sourceDir
         if (apkPath.isNullOrBlank() || !isSafePosixPath(apkPath)) {
             val msg = "实时预览启动失败：APK 路径校验未通过 ($apkPath)"
@@ -132,6 +186,9 @@ class ProcessCameraPreviewStreamer(
             entryClass = CameraPreviewStreamerMain::class.java.name,
             cleanMac = cleanMac,
             portraitCropCenterY = portraitCropCenterY,
+            cameraPackages = cameraPackages,
+            pluginPackage = pluginPackage,
+            sessionGeneration = sessionGeneration,
         )
 
         try {
@@ -213,14 +270,26 @@ class ProcessCameraPreviewStreamer(
             entryClass: String,
             cleanMac: String?,
             portraitCropCenterY: Float?,
+            cameraPackages: Collection<String> = emptyList(),
+            pluginPackage: String? = null,
+            sessionGeneration: Long = 0L,
         ): String {
             val macArg = if (cleanMac != null) " --mac=$cleanMac" else ""
             val cropArg = portraitCropCenterY
                 ?.takeIf { it.isFinite() && it in 0.05f..0.95f }
                 ?.let { String.format(Locale.US, " --crop-center-y=%.4f", it) }
                 .orEmpty()
+            val pkgsFormatted = CameraPreviewForegroundGuard.formatPackageList(cameraPackages)
+            val pkgsArg = if (pkgsFormatted.isNotEmpty()) " --camera-pkgs=$pkgsFormatted" else ""
+            val pluginArg = pluginPackage
+                ?.trim()
+                ?.takeIf { CameraPreviewForegroundGuard.isSafePackageName(it) }
+                ?.let { " --plugin-pkg=$it" }
+                .orEmpty()
+            val genArg = if (sessionGeneration > 0L) " --session-gen=$sessionGeneration" else ""
             val appArgs =
-                "/system/bin --nice-name=$niceName $entryClass --owner-uid=$ownerUid$macArg$cropArg"
+                "/system/bin --nice-name=$niceName $entryClass --owner-uid=$ownerUid" +
+                    "$macArg$cropArg$pkgsArg$pluginArg$genArg"
 
             // Strictly no single quotes inside innerCmd so it embeds verbatim in `su ... -c '...'`.
             // `/system/bin/app_process` carries `zygote_exec` which is not a valid SELinux

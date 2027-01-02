@@ -1,5 +1,6 @@
 package com.alfred.wearbridge.data.camera
 
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.ContentUris
 import android.content.Context
@@ -14,6 +15,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import com.alfred.wearbridge.WearBridgeApp
+import com.alfred.wearbridge.core.camera.CameraPreviewForegroundGuard
 import com.alfred.wearbridge.core.camera.CameraProtocolCodec
 import com.alfred.wearbridge.core.camera.LiteMirroringProtocol
 import com.alfred.wearbridge.core.camera.MediaBridgeContract
@@ -33,6 +35,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** Result returned to synchronous IPC callers (`BridgeCommandProvider`). */
 data class CameraCommandCallResult(
@@ -155,7 +158,10 @@ class CameraBridgeController internal constructor(
     private var lastSessionStartMs: Long = Long.MIN_VALUE
     @Volatile
     private var sessionActive: Boolean = false
+    @Volatile
+    private var activePluginPackage: String = PackageNames.PLUGIN
 
+    private val activeSessionGeneration = AtomicLong(0L)
     private val activeTimerGeneration = AtomicInteger(0)
     private val timerCancelled = AtomicBoolean(false)
 
@@ -372,9 +378,13 @@ class CameraBridgeController internal constructor(
                 val recentlyStarted = sessionActive && elapsedSinceStart in 0L until RESUME_DEBOUNCE_MS
                 if (recentlyStarted) {
                     ensureScreenAwakeForCamera()
+                    val adapter = cameraAdapterProvider()
                     previewStreamer.startOrReconnect(
-                        watchBtMac,
-                        cameraAdapterProvider().portraitCropCenterY,
+                        watchBtMac = watchBtMac,
+                        portraitCropCenterY = adapter.portraitCropCenterY,
+                        cameraPackages = resolveAllowedCameraPackages(adapter),
+                        pluginPackage = targetPlugin,
+                        sessionGeneration = activeSessionGeneration.get(),
                     )
                 } else {
                     logger("resumed without recent active launch; recovering phone camera and watch state handshake")
@@ -539,11 +549,14 @@ class CameraBridgeController internal constructor(
             }
 
             MediaBridgeContract.CMD_REQUEST_CAMERA_TERMINATE -> {
-                timerCancelled.set(true)
-                activeTimerGeneration.incrementAndGet()
-                sessionActive = false
-                lastSessionStartMs = Long.MIN_VALUE
-                updateState { it.copy(isRecording = false) }
+                synchronized(stateLock) {
+                    timerCancelled.set(true)
+                    activeTimerGeneration.incrementAndGet()
+                    activeSessionGeneration.incrementAndGet()
+                    sessionActive = false
+                    lastSessionStartMs = Long.MIN_VALUE
+                    state = state.copy(isRecording = false)
+                }
                 previewStreamer.stop()
             }
 
@@ -551,6 +564,57 @@ class CameraBridgeController internal constructor(
                 logger("ignored unsupported camera command: $normalizedCmd")
             }
         }
+    }
+
+    /**
+     * Handles an out-of-process notification from `CameraPreviewStreamerMain` (`uid 2000`) that
+     * the phone camera app left the foreground (or screen turned off / launch timed out) and live
+     * preview streaming has been stopped.
+     *
+     * Runs immediately on the caller thread so any sleeping shutter countdown timer is cancelled
+     * promptly without queuing behind a long-running capture task.
+     */
+    fun handlePreviewStoppedByBackground(
+        sessionGeneration: Long,
+        pluginPackage: String?,
+        reason: String,
+    ): Boolean {
+        val targetPlugin: String
+        synchronized(stateLock) {
+            val currentGen = activeSessionGeneration.get()
+            if (sessionGeneration > 0L && currentGen > 0L && sessionGeneration != currentGen) {
+                logger(
+                    "ignored stale preview-stopped callback " +
+                        "(callbackGen=$sessionGeneration, currentGen=$currentGen, reason=$reason)",
+                )
+                return false
+            }
+            if (currentGen > 0L) {
+                activeSessionGeneration.compareAndSet(currentGen, currentGen + 1L)
+            } else if (sessionGeneration > 0L) {
+                activeSessionGeneration.compareAndSet(0L, sessionGeneration + 1L)
+            }
+            timerCancelled.set(true)
+            activeTimerGeneration.incrementAndGet()
+            sessionActive = false
+            lastSessionStartMs = Long.MIN_VALUE
+            state = state.copy(isRecording = false)
+            targetPlugin = if (!pluginPackage.isNullOrBlank()) {
+                resolveTargetPluginPackage(pluginPackage)
+            } else {
+                resolveTargetPluginPackage(activePluginPackage)
+            }
+        }
+
+        broadcastStatePush(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_TERMINATED, "")
+        val statusMsg = when (reason) {
+            MediaBridgeContract.REASON_SCREEN_OFF -> "手机已息屏，已停止手表预览推送"
+            MediaBridgeContract.REASON_CAMERA_LAUNCH_TIMEOUT -> "未检测到相机进入前台，已停止手表预览推送"
+            else -> "相机已切至后台，已停止手表预览推送"
+        }
+        logger("preview stopped by foreground guard (gen=$sessionGeneration, reason=$reason, plugin=$targetPlugin)")
+        onStatusEvent?.invoke(statusMsg)
+        return true
     }
 
     private fun startOrRecoverSession(
@@ -561,9 +625,19 @@ class CameraBridgeController internal constructor(
     ) {
         val snap = state
         val adapter = cameraAdapterProvider()
+        val sessionGen = synchronized(stateLock) {
+            activePluginPackage = targetPlugin
+            activeSessionGeneration.incrementAndGet()
+        }
         ensureScreenAwakeForCamera()
         launchCameraWithFallback(mode = snap.modeName, frontLens = snap.lensState == "front")
-        previewStreamer.startOrReconnect(watchBtMac, adapter.portraitCropCenterY)
+        previewStreamer.startOrReconnect(
+            watchBtMac = watchBtMac,
+            portraitCropCenterY = adapter.portraitCropCenterY,
+            cameraPackages = resolveAllowedCameraPackages(adapter),
+            pluginPackage = targetPlugin,
+            sessionGeneration = sessionGen,
+        )
         lastSessionStartMs = nowMs()
         sessionActive = true
         statePushSink(targetPlugin, MediaBridgeContract.EVT_ON_CAMERA_STARTED, "")
@@ -579,6 +653,19 @@ class CameraBridgeController internal constructor(
             MediaBridgeContract.EVT_ON_SET_SPECIAL_STATES,
             CameraProtocolCodec.buildSpecialStatesZoomJson(),
         )
+    }
+
+    private fun resolveAllowedCameraPackages(adapter: CameraLaunchAdapter): Set<String> {
+        val packages = LinkedHashSet<String>()
+        val target = adapter.targetPackage?.trim()
+        if (target != null && target != "android" && CameraPreviewForegroundGuard.isSafePackageName(target)) {
+            packages.add(target)
+        }
+        val appCtx = context
+        if (appCtx != null) {
+            packages.addAll(queryInstalledCameraPackages(appCtx))
+        }
+        return packages
     }
 
     private fun handleTakePicture(
@@ -792,6 +879,33 @@ class CameraBridgeController internal constructor(
                 return false
             }
             return true
+        }
+
+        @SuppressLint("QueryPermissionsNeeded")
+        private fun queryInstalledCameraPackages(context: Context): Set<String> {
+            val packages = LinkedHashSet<String>()
+            val pm = context.packageManager
+            val actions = arrayOf(
+                MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA,
+                MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE,
+                MediaStore.INTENT_ACTION_VIDEO_CAMERA,
+            )
+            for (action in actions) {
+                try {
+                    val resolved = pm.queryIntentActivities(Intent(action), 0)
+                    for (info in resolved) {
+                        val pkg = info.activityInfo?.packageName?.trim()
+                        if (pkg != null &&
+                            pkg != "android" &&
+                            CameraPreviewForegroundGuard.isSafePackageName(pkg)
+                        ) {
+                            packages.add(pkg)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            return packages
         }
 
         private fun launchCameraViaAdapterIntents(

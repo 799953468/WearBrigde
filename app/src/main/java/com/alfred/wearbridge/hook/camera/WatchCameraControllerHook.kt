@@ -509,6 +509,9 @@ internal object WatchCameraControllerHook {
         if (!isEnabled()) {
             return
         }
+        if (command == MediaBridgeContract.EVT_ON_CAMERA_TERMINATED) {
+            lastHandshakeElapsedMs.set(Long.MIN_VALUE)
+        }
         val sc = resolveServiceConnection(context, cl) ?: return
         when (command) {
             MediaBridgeContract.EVT_ON_SET_SUPPORTED -> {

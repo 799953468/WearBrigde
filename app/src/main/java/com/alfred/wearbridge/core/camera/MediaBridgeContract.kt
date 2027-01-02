@@ -29,9 +29,17 @@ object MediaBridgeContract {
     const val COMMAND_PROVIDER_AUTHORITY = "${PackageNames.MODULE}.bridge.command"
     const val COMMAND_PROVIDER_URI = "content://$COMMAND_PROVIDER_AUTHORITY"
     const val METHOD_CAMERA_COMMAND = "camera_command"
+    const val METHOD_CAMERA_PREVIEW_STOPPED = "camera_preview_stopped"
     const val EXTRA_HANDLED = "handled"
     const val EXTRA_REPLY_COMMANDS = "reply_commands"
     const val EXTRA_REPLY_VALUES = "reply_values"
+    const val EXTRA_SESSION_GEN = "session_gen"
+    const val EXTRA_STOP_REASON = "stop_reason"
+
+    // ---- Camera preview background stop reasons ----
+    const val REASON_CAMERA_BACKGROUNDED = "camera_backgrounded"
+    const val REASON_SCREEN_OFF = "screen_off"
+    const val REASON_CAMERA_LAUNCH_TIMEOUT = "camera_launch_timeout"
 
     // ---- IPC Extras ----
     const val EXTRA_COMMAND = "command"

@@ -573,6 +573,23 @@ class BridgeEventProcessor(
         )
     }
 
+    /**
+     * Routes an out-of-process notification from the `uid 2000` preview daemon indicating that
+     * the phone camera app left the foreground and preview streaming has been stopped.
+     */
+    fun onCameraPreviewStoppedFromProvider(
+        sessionGeneration: Long,
+        pluginPackage: String?,
+        reason: String,
+    ): Boolean {
+        val controller = cameraBridgeController ?: return false
+        return controller.handlePreviewStoppedByBackground(
+            sessionGeneration = sessionGeneration,
+            pluginPackage = pluginPackage,
+            reason = reason,
+        )
+    }
+
     private fun recordCameraCommandEvent(command: String, value: String) {
         val detail = if (value.isBlank()) {
             "手表相机指令：$command"
