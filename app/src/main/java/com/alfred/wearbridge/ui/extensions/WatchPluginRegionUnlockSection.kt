@@ -62,7 +62,7 @@ internal fun WatchPluginRegionUnlockSection(
                     onAskConfirm(
                         PendingCommandConfirm(
                             title = "执行 GMS Pro 一站式解锁？",
-                            summary = "将在一次软重启中同步完成：去除国行特性、切换 checkin 域与伴侣区域、覆写 cscfeature.xml 去除 DisableGoogle、放行特权版 Google Wallet 与 7 套三星字体、启用 Wear 联系人同步 RRO，并自动清理 Chimera 旧缓存（不动 node.db 蓝牙配对）。",
+                            summary = "将在一次软重启中同步完成：去除国行特性、切换 checkin 域与伴侣区域、覆写 cscfeature.xml（去 DisableGoogle 并同步 CountryISO）、伪装运行时地区 (XSP/SG) 解锁手表设置中的 Google/密码/位置服务菜单、放行特权版 Google Wallet 与 7 套三星字体、启用 Wear 联系人同步 RRO，并自动清理 Chimera 旧缓存（若基础解锁已生效则直接补充解锁设置菜单并重启手表设置，不动 node.db 蓝牙配对）。",
                             confirmText = "立即解锁 Pro",
                             command = WatchPluginCommand.GMS_UNLOCK,
                             args = watchPluginArgsObj("action" to "apply_pro"),
@@ -324,10 +324,10 @@ internal fun WatchPluginRegionUnlockSection(
 
         CardDivider()
 
-        // Sub-block D: Runtime CSC Spoof (Experimental)
+        // Sub-block D: Runtime CSC Spoof & Watch Settings Menu Unlock (Experimental)
         ToolkitSubBlock(
-            title = "运行时 CSC 地区伪装（实验性）",
-            subtitle = "仅改内存 prop_area，不改 EFS、重启手表自动复原",
+            title = "运行时 CSC 与手表设置菜单解锁（实验性）",
+            subtitle = "仅改内存 prop_area，解锁设置里 Google/密码/位置服务菜单并自动重启手表设置；冷重启复原",
             restrictionBadge = privBadge,
         ) {
             ToolkitCommandChip(
@@ -341,8 +341,8 @@ internal fun WatchPluginRegionUnlockSection(
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
-                            title = "运行时伪装为新加坡 (XSP/SG)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码并重启手表健康应用，重启手表即自动复原。",
+                            title = "运行时伪装为新加坡 (XSP/SG) 并解锁设置菜单？",
+                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，并自动重启手表「设置」与健康应用，使设置里的 Google、密码、Google 位置服务、抬腕选助手等菜单立即显示（非 CN 下三星钱包/三星应用商店会从设置的应用列表隐藏，App 本身正常；还原或重启手表自动复原）。",
                             confirmText = "立即伪装",
                             command = WatchPluginCommand.CSC_SPOOF,
                             args = watchPluginArgsObj(
@@ -360,8 +360,8 @@ internal fun WatchPluginRegionUnlockSection(
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
-                            title = "运行时伪装为美版 (XAA/US)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
+                            title = "运行时伪装为美版 (XAA/US) 并解锁设置菜单？",
+                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，并自动重启手表「设置」与健康应用，使隐藏的 Google/密码/位置服务等设置菜单立即生效（还原或重启手表自动复原）。",
                             confirmText = "立即伪装",
                             command = WatchPluginCommand.CSC_SPOOF,
                             args = watchPluginArgsObj(
@@ -379,8 +379,8 @@ internal fun WatchPluginRegionUnlockSection(
                 onClick = {
                     onAskConfirm(
                         PendingCommandConfirm(
-                            title = "运行时伪装为韩版 (KOO/KR)？",
-                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，重启手表即自动复原。",
+                            title = "运行时伪装为韩版 (KOO/KR) 并解锁设置菜单？",
+                            summary = "仅在内存中替换 ro.csc 销售代码与国家码，并自动重启手表「设置」与健康应用，使隐藏的国际版设置菜单立即生效（还原或重启手表自动复原）。",
                             confirmText = "立即伪装",
                             command = WatchPluginCommand.CSC_SPOOF,
                             args = watchPluginArgsObj(
@@ -389,6 +389,16 @@ internal fun WatchPluginRegionUnlockSection(
                                 "countryIso" to "KR",
                             ),
                         ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "重启手表设置",
+                enabled = canRunPrivileged,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.CSC_SPOOF,
+                        watchPluginArgsObj("action" to "restart_settings"),
                     )
                 },
             )

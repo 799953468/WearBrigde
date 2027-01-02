@@ -251,7 +251,7 @@ fun WatchPluginToolkitSections(
     OmcCscPatchSheet(
         show = showOmcCscSheet,
         onDismiss = { showOmcCscSheet = false },
-        onApply = { enableGoogle, removeChinaNal, restoreWifiText, weatherGlobal, removeChnAgps, restart ->
+        onApply = { enableGoogle, removeChinaNal, restoreWifiText, weatherGlobal, removeChnAgps, unlockSettingsCountryIso, restart ->
             showOmcCscSheet = false
             dispatch(
                 WatchPluginCommand.OMC_UNLOCK,
@@ -262,6 +262,7 @@ fun WatchPluginToolkitSections(
                     "restoreWifiText" to restoreWifiText,
                     "weatherGlobal" to weatherGlobal,
                     "removeChnAgps" to removeChnAgps,
+                    "unlockSettingsCountryIso" to unlockSettingsCountryIso,
                     "restart" to restart,
                 ),
             )

@@ -316,6 +316,7 @@ internal fun OmcCscPatchSheet(
         restoreWifiText: Boolean,
         weatherGlobal: Boolean,
         removeChnAgps: Boolean,
+        unlockSettingsCountryIso: Boolean,
         restart: Boolean,
     ) -> Unit,
 ) {
@@ -326,6 +327,7 @@ internal fun OmcCscPatchSheet(
     var restoreWifiText by remember(show) { mutableStateOf(false) }
     var weatherGlobal by remember(show) { mutableStateOf(false) }
     var removeChnAgps by remember(show) { mutableStateOf(false) }
+    var unlockSettingsCountryIso by remember(show) { mutableStateOf(true) }
     var restart by remember(show) { mutableStateOf(true) }
 
     WindowBottomSheet(
@@ -387,6 +389,13 @@ internal fun OmcCscPatchSheet(
                 )
                 CardDivider()
                 BridgeSwitchRow(
+                    title = "同步解锁手表设置菜单 (XSP/SG)",
+                    summary = "同步覆写 CountryISO 并伪装运行时地区，解除设置中 Google/密码/位置服务隐藏",
+                    checked = unlockSettingsCountryIso,
+                    onCheckedChange = { unlockSettingsCountryIso = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
                     title = "写入后立即软重启 zygote",
                     summary = "约 3 秒后软重启系统框架使 cscfeature 立即生效",
                     checked = restart,
@@ -412,6 +421,7 @@ internal fun OmcCscPatchSheet(
                             restoreWifiText,
                             weatherGlobal,
                             removeChnAgps,
+                            unlockSettingsCountryIso,
                             restart,
                         )
                     },
