@@ -3,6 +3,7 @@ package com.alfred.wearbridge.ui.extensions
 import androidx.compose.runtime.Composable
 import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilitySnapshot
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
+import com.alfred.wearbridge.core.watchlink.WatchRestoreProfile
 import com.alfred.wearbridge.core.watchlink.WatchTargetSupport
 import com.alfred.wearbridge.ui.components.CardDivider
 import com.alfred.wearbridge.ui.components.CollapsibleSectionCard
@@ -10,11 +11,13 @@ import com.alfred.wearbridge.ui.components.WearBridgeIcons
 import com.alfred.wearbridge.ui.theme.WearBridgeTheme
 
 /**
- * Accordion 2: 国行 GMS、OMC 与地区解锁 (GMS Pro + Components + NLP + OMC/Fonts/RRO + Runtime CSC).
+ * Accordion 2: 国行 GMS、OMC 与地区解锁 (Cold-Reboot Replay + GMS Pro + Components + NLP + OMC/Fonts/RRO + Runtime CSC).
  */
 @Composable
 internal fun WatchPluginRegionUnlockSection(
     capability: WatchPluginCapabilitySnapshot,
+    restoreProfile: WatchRestoreProfile,
+    onOpenRestoreProfileSheet: () -> Unit,
     onOpenGmsComponentsSheet: () -> Unit,
     onOpenOmcCscSheet: () -> Unit,
     onOpenOmcFontsSheet: () -> Unit,
@@ -35,7 +38,7 @@ internal fun WatchPluginRegionUnlockSection(
 
     CollapsibleSectionCard(
         title = "国行 GMS、OMC 与地区解锁",
-        subtitle = "GMS Pro、扩展组件、OMC 特性、Google 钱包、字体与 RRO",
+        subtitle = "冷重启一键重放、GMS Pro、OMC 特性、Google 钱包、字体与 RRO",
         icon = WearBridgeIcons.EcosystemHub,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
@@ -44,6 +47,50 @@ internal fun WatchPluginRegionUnlockSection(
         badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
+        // Sub-block 0: Cold-Reboot Smart Replay Profile (AZL2)
+        ToolkitSubBlock(
+            title = if (restoreProfile.autoRestoreOnConnect) {
+                "冷重启一键重放（已开启连接自动检测）"
+            } else {
+                "冷重启一键重放（仅 AZL2）"
+            },
+            subtitle = restoreProfile.describeEnabledItems(),
+            restrictionBadge = azl2Badge,
+        ) {
+            ToolkitCommandChip(
+                text = "一键重放全部解锁",
+                enabled = canRunAzl2,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "执行冷重启一键重放？",
+                            summary = "将幂等检查并一次性重放已勾选的内存级解锁项（${restoreProfile.describeEnabledItems()}）；已生效项自动跳过，仅在挂载发生变更时合并执行单次软重启。",
+                            confirmText = "立即重放",
+                            command = WatchPluginCommand.SYSTEM_TWEAKS,
+                            args = restoreProfile.toCommandArgsJson(),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "探测冷重启状态",
+                enabled = canRunAzl2,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "profile_probe"),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "配置重放清单…",
+                enabled = true,
+                onClick = onOpenRestoreProfileSheet,
+            )
+        }
+
+        CardDivider()
+
         // Sub-block A: GMS CN Unlock & Pro Suite
         ToolkitSubBlock(
             title = "GMS 国行解锁与 Pro 套件（仅 AZL2）",
@@ -304,6 +351,26 @@ internal fun WatchPluginRegionUnlockSection(
                 text = "配置原生 RRO…",
                 enabled = canRunAzl2,
                 onClick = onOpenOmcOverlaysSheet,
+            )
+            ToolkitCommandChip(
+                text = "禁用国行 CMIIT 层",
+                enabled = canRunAzl2,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.OMC_UNLOCK,
+                        watchPluginArgsObj("action" to "cmiit_overlay", "enabled" to false),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "恢复国行 CMIIT 层",
+                enabled = canRunAzl2,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.OMC_UNLOCK,
+                        watchPluginArgsObj("action" to "cmiit_overlay", "enabled" to true),
+                    )
+                },
             )
             ToolkitCommandChip(
                 text = "一键还原全部 OMC",

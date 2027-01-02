@@ -28,12 +28,15 @@ internal fun WatchPluginModesTweaksSection(
     capability: WatchPluginCapabilitySnapshot,
     remoteControlReady: Boolean,
     onOpenRemoteControl: () -> Unit,
+    onPushPhoneClipboardNow: () -> Unit,
+    onOpenClipboardDialog: () -> Unit,
     onOpenDpiDialog: () -> Unit,
     onOpenGestureDialog: () -> Unit,
     onOpenHomeKeysSheet: () -> Unit,
     onOpenAssistantRoleSheet: () -> Unit,
     onOpenBtAudioSheet: () -> Unit,
     onOpenPermDialog: () -> Unit,
+    onOpenLogcatDialog: () -> Unit,
     onExportWatchLogsZip: () -> Unit,
     onDispatch: (WatchPluginCommand, String) -> Unit,
     onAskConfirm: (PendingCommandConfirm) -> Unit,
@@ -56,7 +59,7 @@ internal fun WatchPluginModesTweaksSection(
 
     CollapsibleSectionCard(
         title = "模式直控、按键与音频调优",
-        subtitle = "模式开关、按键角色手势、蓝牙高清音频、参数与诊断",
+        subtitle = "模式开关、屏幕触控震感、跌倒警报、剪贴板找表与蓝牙高清音频",
         icon = WearBridgeIcons.WatchTerminal,
         iconTint = colors.primary,
         iconContainer = colors.primaryContainer,
@@ -65,6 +68,45 @@ internal fun WatchPluginModesTweaksSection(
         badgeContainerColor = badgeBg,
         initiallyExpanded = false,
     ) {
+        // Sub-block 0: Zero-Root Quick Cross-Device Utilities (Clipboard & Ring Watch)
+        ToolkitSubBlock(
+            title = "跨端剪贴板与强响铃找表",
+            subtitle = "免进控屏一键推送手机剪贴板或最大音量震动找手表（任意连接可用）",
+        ) {
+            ToolkitCommandChip(
+                text = "一键推手机剪贴板",
+                enabled = canRunNonRoot,
+                onClick = onPushPhoneClipboardNow,
+            )
+            ToolkitCommandChip(
+                text = "剪贴板读写…",
+                enabled = canRunNonRoot,
+                onClick = onOpenClipboardDialog,
+            )
+            ToolkitCommandChip(
+                text = "强响铃找手表 (15秒)",
+                enabled = canRunNonRoot,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "ring_watch", "mode" to "start", "durationSec" to 15),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "停止找表响铃",
+                enabled = canRunNonRoot,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "ring_watch", "mode" to "stop"),
+                    )
+                },
+            )
+        }
+
+        CardDivider()
+
         // Sub-block A: Watch Mode Direct Control with compact dual-action rows
         ToolkitStructuredBlock(
             title = "手表模式直控",
@@ -179,18 +221,28 @@ internal fun WatchPluginModesTweaksSection(
                     overflow = TextOverflow.Ellipsis,
                 )
                 ToolkitCommandChip(
-                    text = "开启飞行模式",
+                    text = "开启飞行",
                     enabled = canSend,
                     caution = true,
                     onClick = {
                         onAskConfirm(
                             PendingCommandConfirm(
                                 title = "开启手表飞行模式？",
-                                summary = "开启飞行模式后会立即断开蓝牙与无线连接，需在手表端手动关闭恢复。",
+                                summary = "开启飞行模式后会立即断开蓝牙连接（若未保持同局域网 Wi-Fi，需在手表端手动关闭恢复）。",
                                 confirmText = "确认开启",
                                 command = WatchPluginCommand.MODE_CONTROL,
                                 args = watchPluginArgsObj("action" to "airplane", "value" to "on"),
                             ),
+                        )
+                    },
+                )
+                ToolkitCommandChip(
+                    text = "关闭飞行",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.MODE_CONTROL,
+                            watchPluginArgsObj("action" to "airplane", "value" to "off"),
                         )
                     },
                 )
@@ -291,6 +343,27 @@ internal fun WatchPluginModesTweaksSection(
                     )
                 },
             )
+            DualCommandControlRow(
+                title = "离腕不锁屏（关腕检）",
+                enabled = canSend,
+                onEnable = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "关闭手表腕部检测（离腕不锁屏）？",
+                            summary = "关闭腕部检测后取下手表或隔袖佩戴不会自动锁屏，适合桌面调试/冬季厚衣；注意关闭期间 NFC 移动支付可能要求重新开启锁屏保护，随时可恢复。",
+                            confirmText = "确认关闭腕检",
+                            command = WatchPluginCommand.SYSTEM_TWEAKS,
+                            args = watchPluginArgsObj("action" to "wrist", "wristDisabled" to true),
+                        ),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "wrist", "wristDisabled" to false),
+                    )
+                },
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
                 verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
@@ -316,6 +389,250 @@ internal fun WatchPluginModesTweaksSection(
                     onClick = onOpenGestureDialog,
                 )
             }
+        }
+
+        CardDivider()
+
+        // Sub-block B2: Watch9 Display, Touch TSP & 12-Channel Haptics Tuning
+        ToolkitStructuredBlock(
+            title = "屏幕峰值、触控 TSP 与震感调校",
+            subtitle = "3000 nits 阳光峰值、手套/湿手触控、虚拟表圈与 12 通道震感预设",
+            restrictionBadge = privBadge,
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "硬件状态",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "display_plus"),
+                        )
+                    },
+                )
+            },
+        ) {
+            DualCommandControlRow(
+                title = "3000 nits 阳光峰值",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "hbmBoost" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "hbmBoost" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "整点报时",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "hourlyChime" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "hourlyChime" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "充电底座常亮",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "dockAmbient" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "display_plus", "dockAmbient" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "手套高灵敏触控",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "gloveMode" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "gloveMode" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "湿手触控优化",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "wetTouch" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "wetTouch" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "虚拟表圈与震感",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "touchBezel" to true, "bezelVib" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "touch_plus", "touchBezel" to false, "bezelVib" to false),
+                    )
+                },
+            )
+            PresetActionRow(
+                title = "震感预设",
+                enabled = canSend,
+                options = listOf(
+                    "清脆" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "haptics_tune", "preset" to "crisp"),
+                        )
+                    },
+                    "强力" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "haptics_tune", "preset" to "strong"),
+                        )
+                    },
+                    "静音" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "haptics_tune", "preset" to "quiet"),
+                        )
+                    },
+                    "默认" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "haptics_tune", "preset" to "default"),
+                        )
+                    },
+                ),
+            )
+        }
+
+        CardDivider()
+
+        // Sub-block B3: Safety SOS, High-Sensitivity Fall Detection & Siren
+        ToolkitStructuredBlock(
+            title = "安全守护、跌倒检测与警报器",
+            subtitle = "高灵敏度跌倒检测、高分贝紧急警报器与 SOS 连按策略",
+            restrictionBadge = privBadge,
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "安全状态",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos"),
+                        )
+                    },
+                )
+            },
+        ) {
+            DualCommandControlRow(
+                title = "跌倒检测",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "safety_sos", "fallDetection" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "safety_sos", "fallDetection" to false),
+                    )
+                },
+            )
+            PresetActionRow(
+                title = "跌倒灵敏度",
+                enabled = canSend,
+                options = listOf(
+                    "标准" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos", "fallDetection" to true, "fallSensitivity" to 3),
+                        )
+                    },
+                    "高敏" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos", "fallDetection" to true, "fallSensitivity" to 4),
+                        )
+                    },
+                    "最高" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos", "fallDetection" to true, "fallSensitivity" to 5),
+                        )
+                    },
+                ),
+            )
+            DualCommandControlRow(
+                title = "高分贝求救警报器",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "safety_sos", "sirenKey" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj("action" to "safety_sos", "sirenKey" to false),
+                    )
+                },
+            )
+            PresetActionRow(
+                title = "SOS 触发按键",
+                enabled = canSend,
+                options = listOf(
+                    "连按 5 次" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos", "sosPressCount" to 5),
+                        )
+                    },
+                    "连按 3 次" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "safety_sos", "sosPressCount" to 3),
+                        )
+                    },
+                ),
+            )
         }
 
         CardDivider()
@@ -473,6 +790,42 @@ internal fun WatchPluginModesTweaksSection(
                         watchPluginArgsObj("action" to "quick_gestures", "a11yGesture" to false),
                     )
                 },
+            )
+            PresetActionRow(
+                title = "捏合媒体动作",
+                enabled = canSend,
+                options = listOf(
+                    "播放/暂停" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "quick_gestures", "mediaAction" to "pause_play"),
+                        )
+                    },
+                    "下一首" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "quick_gestures", "mediaAction" to "next_track"),
+                        )
+                    },
+                ),
+            )
+            PresetActionRow(
+                title = "捏合闹钟动作",
+                enabled = canSend,
+                options = listOf(
+                    "关闭闹钟" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "quick_gestures", "alarmAction" to "dismiss"),
+                        )
+                    },
+                    "贪睡稍后" to {
+                        onDispatch(
+                            WatchPluginCommand.SYSTEM_TWEAKS,
+                            watchPluginArgsObj("action" to "quick_gestures", "alarmAction" to "snooze"),
+                        )
+                    },
+                ),
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
@@ -648,6 +1001,11 @@ internal fun WatchPluginModesTweaksSection(
                         watchPluginArgsObj("action" to "logcat", "lines" to 150),
                     )
                 },
+            )
+            ToolkitCommandChip(
+                text = "过滤抓取 Logcat…",
+                enabled = canSend,
+                onClick = onOpenLogcatDialog,
             )
             ToolkitCommandChip(
                 text = "三星健康配置清单",

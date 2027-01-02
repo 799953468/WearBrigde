@@ -123,10 +123,13 @@ internal class WatchPluginController(
     }
 
     fun clearSelectedWatchApk() {
-        if (_stagingWatchApk.value) return
+        if (_stagingWatchApk.value) {
+            return
+        }
         _stagedWatchApk.value = null
         watchApkTimeoutJob?.cancel()
         watchApkTimeoutJob = null
+        watchPluginRepository.cancelActiveApkUpload()
         scope.launch(Dispatchers.IO) {
             watchApkRepository.clearStagedCache()
         }

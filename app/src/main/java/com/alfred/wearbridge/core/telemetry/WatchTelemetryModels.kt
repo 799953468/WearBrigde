@@ -171,10 +171,14 @@ object WatchTelemetryPolicy {
             SyncConfig.MAX_WATCH_FULL_CHARGE_THRESHOLD,
         )
 
-        // Reset the once-per-charge-cycle latch when unplugged or battery drops below hysteresis.
+        // Reset the once-per-charge-cycle latch when unplugged, disconnected, or actively charging
+        // from below hysteresis. Never reset while the watch still reports FULL / PROTECTED_FULL,
+        // otherwise natural trickle-down under a lower watch-side charge cap (e.g. 90% -> 88%)
+        // re-triggers the full-charge alert on every telemetry tick.
+        val isStillFullOrProtected = nextCharging.isFullState || nextProtectedFull
         val cycleReset = nextCharging == WatchChargingState.DISCHARGING ||
             nextConnection == WatchConnectionType.DISCONNECTED ||
-            (nextLevel in 0 until (threshold - FULL_CHARGE_HYSTERESIS_PERCENT))
+            (!isStillFullOrProtected && nextLevel in 0 until (threshold - FULL_CHARGE_HYSTERESIS_PERCENT))
 
         val alreadyAlerted = if (cycleReset) false else previous.fullChargeAlertedForCycle
 
@@ -299,7 +303,11 @@ object WatchTelemetryPolicy {
         val parts = ArrayList<String>(3)
         if (!state.isEffectivelyFull) {
             formatRemainingDuration(state.effectiveRemainingTimeMs)?.let { remaining ->
-                parts.add("预计续航/剩余 $remaining")
+                if (state.chargingState == WatchChargingState.CHARGING) {
+                    parts.add("预计还需 $remaining 充满")
+                } else {
+                    parts.add("预计续航/剩余 $remaining")
+                }
             }
         }
         if (state.isPsm) {
@@ -402,7 +410,24 @@ object WatchTelemetryPolicy {
     fun buildHyperOsFocusPayload(state: WatchTelemetryState): String {
         val level = state.batteryLevel.coerceIn(0, 100)
         val (title, content) = buildChargingNotificationCopy(state)
-        val shortLabel = if (state.isEffectivelyFull) "满电 $level%" else "充电 $level%"
+        val eta = if (!state.isEffectivelyFull && state.chargingState == WatchChargingState.CHARGING) {
+            formatRemainingDuration(state.effectiveRemainingTimeMs)
+        } else {
+            null
+        }
+        val shortLabel = if (state.isEffectivelyFull) {
+            "满电 $level%"
+        } else if (eta != null) {
+            "充电 $level% · 剩 $eta"
+        } else {
+            "充电 $level%"
+        }
+        val watchLabel = state.deviceName?.trim()?.takeIf { it.isNotEmpty() } ?: "Galaxy Watch"
+        val islandRightSub = when {
+            state.isEffectivelyFull -> "已满"
+            eta != null -> "剩$eta"
+            else -> "充电中"
+        }
         val accentHex = if (state.isEffectivelyFull) "#FF2E7D32" else "#FF0D84FF"
         return buildString {
             append("{\"param_v2\":{")
@@ -427,9 +452,13 @@ object WatchTelemetryPolicy {
             append("\"combinePicInfo\":{\"title\":\"").append(escapeJson("$level%")).append("\"}")
             append("},")
             append("\"bigIslandArea\":{")
-            append("\"imageTextInfoLeft\":{\"textInfo\":{\"title\":\"").append(escapeJson("Galaxy Watch")).append("\"}},")
+            append("\"imageTextInfoLeft\":{\"textInfo\":{\"title\":\"").append(escapeJson(watchLabel)).append("\"")
+            if (eta != null) {
+                append(",\"content\":\"").append(escapeJson("预计还需 $eta")).append("\"")
+            }
+            append("}},")
             append("\"sameWidthDigitInfo\":{\"digit\":\"").append(level).append("%\",\"content\":\"")
-                .append(escapeJson(if (state.isEffectivelyFull) "已满" else "充电中")).append("\"}")
+                .append(escapeJson(islandRightSub)).append("\"}")
             append("}")
             append("}")
             append("}}")

@@ -73,10 +73,17 @@ object KeepAliveCommandBuilder {
                 "adj=\$(cat \"/proc/\$pid/oom_score_adj\" 2>/dev/null || echo ''); " +
                 "wchan=\$(cat \"/proc/\$pid/wchan\" 2>/dev/null || echo ''); " +
                 "nuid=\$(stat -c %u \"/proc/\$pid\" 2>/dev/null || echo \"\$uid\"); " +
+                "cgrel=\$(sed -n 's/^0:://p' \"/proc/\$pid/cgroup\" 2>/dev/null | head -n 1); " +
+                "cgcur=''; " +
+                "if [ -n \"\$cgrel\" ] && [ \"\$cgrel\" != \"/\" ]; then cgcur=\"/sys/fs/cgroup\$cgrel/cgroup.freeze\"; fi; " +
                 "frz=''; " +
                 "if [ -n \"\$nuid\" ]; then " +
-                "for f in \"/sys/fs/cgroup/uid_\$nuid/pid_\$pid/cgroup.freeze\" \"/sys/fs/cgroup/uid_\$nuid/cgroup.freeze\"; do " +
-                "if [ -r \"\$f\" ] && [ \"\$(cat \"\$f\" 2>/dev/null)\" = \"1\" ]; then frz=1; break; fi; " +
+                "for f in \"\$cgcur\" " +
+                "\"/sys/fs/cgroup/apps/uid_\$nuid/pid_\$pid/cgroup.freeze\" " +
+                "\"/sys/fs/cgroup/apps/uid_\$nuid/cgroup.freeze\" " +
+                "\"/sys/fs/cgroup/uid_\$nuid/pid_\$pid/cgroup.freeze\" " +
+                "\"/sys/fs/cgroup/uid_\$nuid/cgroup.freeze\"; do " +
+                "if [ -n \"\$f\" ] && [ -r \"\$f\" ] && [ \"\$(cat \"\$f\" 2>/dev/null)\" = \"1\" ]; then frz=1; break; fi; " +
                 "done; " +
                 "fi; " +
                 "echo \"${PREFIX_PROC}\$name|\$pid|\$adj|\$wchan|\$frz\"; " +
@@ -167,10 +174,17 @@ object KeepAliveCommandBuilder {
             "while read -r pid uid name rest; do " +
             "case \"\$name\" in $casePattern) " +
             "nuid=\$(stat -c %u \"/proc/\$pid\" 2>/dev/null || echo \"\$uid\"); " +
+            "cgrel=\$(sed -n 's/^0:://p' \"/proc/\$pid/cgroup\" 2>/dev/null | head -n 1); " +
+            "cgcur=''; " +
+            "if [ -n \"\$cgrel\" ] && [ \"\$cgrel\" != \"/\" ]; then cgcur=\"/sys/fs/cgroup\$cgrel/cgroup.freeze\"; fi; " +
             "thawed=0; " +
             "if [ -n \"\$nuid\" ]; then " +
-            "for f in \"/sys/fs/cgroup/uid_\$nuid/pid_\$pid/cgroup.freeze\" \"/sys/fs/cgroup/uid_\$nuid/cgroup.freeze\"; do " +
-            "if [ -w \"\$f\" ] && [ \"\$(cat \"\$f\" 2>/dev/null)\" = \"1\" ]; then " +
+            "for f in \"\$cgcur\" " +
+            "\"/sys/fs/cgroup/apps/uid_\$nuid/pid_\$pid/cgroup.freeze\" " +
+            "\"/sys/fs/cgroup/apps/uid_\$nuid/cgroup.freeze\" " +
+            "\"/sys/fs/cgroup/uid_\$nuid/pid_\$pid/cgroup.freeze\" " +
+            "\"/sys/fs/cgroup/uid_\$nuid/cgroup.freeze\"; do " +
+            "if [ -n \"\$f\" ] && [ -w \"\$f\" ] && [ \"\$(cat \"\$f\" 2>/dev/null)\" = \"1\" ]; then " +
             "echo 0 > \"\$f\" 2>/dev/null && thawed=1; " +
             "fi; " +
             "done; " +

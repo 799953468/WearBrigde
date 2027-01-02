@@ -209,7 +209,10 @@ internal object SHealthRegionHook {
             })
             ?: throw NoSuchMethodException("FlavorUtil.isChinaApk() not resolved")
 
-        val realIsChinaApk = runOrNull { method.invoke(null) as? Boolean }
+        val realIsChinaApk = runOrNull {
+            method.isAccessible = true
+            method.invoke(null) as? Boolean
+        }
         context.hookExecutable(
             pointId = "flavor_is_china_apk",
             origin = method,
@@ -238,7 +241,7 @@ internal object SHealthRegionHook {
         // When running a Global (prodFinal) APK with a China (CN) Samsung Account, redirect
         // Samsung Cloud sync/E2EE endpoints to China Cloud (`api.samsungcloudcn.com`) and guard
         // CountryChecker consent so cloud sync works without switching back to a China APK.
-        if (realIsChinaApk != true) {
+        if (realIsChinaApk == false) {
             safely("SHealth Global APK CN cloud endpoint bridge") {
                 installChinaCloudEndpointBridgeManaged(context, realIsChinaApk = false)
             }

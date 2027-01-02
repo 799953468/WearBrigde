@@ -21,7 +21,7 @@ enum class WatchPluginCommand(
     NATIVE_APPS(
         wire = "NATIVE_APPS",
         title = "原生隐藏应用",
-        description = "启用或恢复被禁用的相机控制器、人像表盘与三星生活助手",
+        description = "启用或恢复被禁用的相机控制器、人像表盘、三星生活助手、原生短信与 YouTube Music 磁贴",
     ),
     SILENT_INSTALL_APK(
         wire = "SILENT_INSTALL_APK",
@@ -45,8 +45,8 @@ enum class WatchPluginCommand(
     ),
     SYSTEM_TWEAKS(
         wire = "SYSTEM_TWEAKS",
-        title = "系统参数与按键调优",
-        description = "调整动画速度、息屏超时、DPI、无线调试地址、实体按键映射、默认语音助手、NFC 钱包角色与快捷手势",
+        title = "系统参数与硬件调优",
+        description = "屏幕峰值亮度、手套/湿手触控、12 通道震感、跌倒警报器、跨端剪贴板、强响铃找表与冷重启一键重放",
     ),
     MODE_CONTROL(
         wire = "MODE_CONTROL",
@@ -81,7 +81,7 @@ enum class WatchPluginCommand(
     BATTERY_CTRL(
         wire = "BATTERY_CTRL",
         title = "电池保护与旁路供电",
-        description = "读取真实电池循环与健康度 (ASOC)、自定义 60%~100% 充电保护上限、旁路停充与长期存放模式",
+        description = "读取真实电池循环与健康度 (ASOC)、自定义 60%~100% 充电保护上限、无线底座旁路直供与长期存放模式",
     ),
     BT_AUDIO_TUNE(
         wire = "BT_AUDIO_TUNE",

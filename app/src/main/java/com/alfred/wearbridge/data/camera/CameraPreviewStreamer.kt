@@ -10,7 +10,9 @@ import com.alfred.wearbridge.core.camera.MediaBridgeContract
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import java.nio.charset.StandardCharsets
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -57,6 +59,8 @@ class ProcessCameraPreviewStreamer(
     private val appContext: Context = context.applicationContext
     private val spawnLock = Any()
     private val activeProcessRef = AtomicReference<Process?>(null)
+    private val intentionallyStoppedProcesses: MutableSet<Process> =
+        Collections.newSetFromMap(ConcurrentHashMap<Process, Boolean>())
 
     override fun startOrReconnect(watchBtMac: String?) {
         startOrReconnect(
@@ -116,8 +120,11 @@ class ProcessCameraPreviewStreamer(
     }
 
     override fun stop() {
-        val stoppedViaSocket = sendControlCommand("STOP")
         val proc = activeProcessRef.getAndSet(null)
+        if (proc != null) {
+            intentionallyStoppedProcesses.add(proc)
+        }
+        val stoppedViaSocket = sendControlCommand("STOP")
         if (!stoppedViaSocket) {
             // Send graceful SIGTERM so the daemon's shutdown hook sends EOS_ and releases resources.
             shell.exec(
@@ -200,18 +207,23 @@ class ProcessCameraPreviewStreamer(
                 writer.newLine()
             }
             activeProcessRef.getAndSet(process)?.let { old ->
+                intentionallyStoppedProcesses.add(old)
                 if (old.isAlive) {
-                    runCatching { old.destroy() }
+                    try {
+                        old.destroy()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             Thread({
-                var lastNonEmptyLine: String? = null
+                var lastDiagnosticLine: String? = null
                 try {
                     process.inputStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
                         for (line in lines) {
                             val trimmed = line.trim()
-                            if (trimmed.isEmpty()) continue
-                            lastNonEmptyLine = trimmed
+                            if (trimmed.isEmpty()) {
+                                continue
+                            }
                             if (trimmed.startsWith(STATUS_LINE_PREFIX)) {
                                 val status = trimmed.removePrefix(STATUS_LINE_PREFIX).trim()
                                 Log.i(PackageNames.LOG_TAG, "CamPreviewStatus: $status")
@@ -219,17 +231,21 @@ class ProcessCameraPreviewStreamer(
                                     onStatusEvent?.invoke(status)
                                 }
                             } else {
+                                lastDiagnosticLine = trimmed
                                 Log.i(PackageNames.LOG_TAG, "CamPreviewProc: $trimmed")
                             }
                         }
                     }
                     val exitCode = runCatching { process.waitFor() }.getOrNull()
-                    if (exitCode != null && exitCode != 0) {
-                        val detail = lastNonEmptyLine?.take(120) ?: "exit=$exitCode"
+                    val wasIntentionalStop = intentionallyStoppedProcesses.remove(process) ||
+                        activeProcessRef.get() !== process && exitCode == SIGTERM_EXIT_CODE
+                    if (exitCode != null && exitCode != 0 && !wasIntentionalStop) {
+                        val detail = lastDiagnosticLine?.take(120) ?: "exit=$exitCode"
                         Log.w(PackageNames.LOG_TAG, "CamPreviewProc exited with code=$exitCode ($detail)")
                         onStatusEvent?.invoke("实时预览守护进程异常退出 ($detail)")
                     }
                 } catch (_: Throwable) {
+                    intentionallyStoppedProcesses.remove(process)
                 }
             }, "WearBridge-CamPreviewLogPump").apply {
                 isDaemon = true
@@ -250,6 +266,7 @@ class ProcessCameraPreviewStreamer(
         internal fun isTrustedDaemonUid(uid: Int): Boolean = uid == 0 || uid == 2000
 
         internal const val STATUS_LINE_PREFIX = "@@STATUS@@ "
+        private const val SIGTERM_EXIT_CODE = 143
 
         /**
          * Validates an absolute Android APK path such as

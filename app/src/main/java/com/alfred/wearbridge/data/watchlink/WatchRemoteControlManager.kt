@@ -220,9 +220,17 @@ class WatchRemoteControlManager(
                     direction = SyncDirection.PHONE_TO_WATCH,
                 )
                 _state.update { current ->
+                    val effectivePreset = if (transport == WatchRemoteControlProtocol.TRANSPORT_BT_RFCOMM &&
+                        current.qualityPreset == WatchRemoteControlProtocol.QualityPreset.HIGH
+                    ) {
+                        WatchRemoteControlProtocol.QualityPreset.BALANCED
+                    } else {
+                        current.qualityPreset
+                    }
                     current.copy(
                         phase = WatchRemoteSessionPhase.CONNECTED,
                         transport = transport,
+                        qualityPreset = effectivePreset,
                         statusText = "$label · 等待首帧画面…",
                         errorMessage = null,
                     )
@@ -459,15 +467,23 @@ class WatchRemoteControlManager(
     }
 
     fun setQualityPreset(preset: WatchRemoteControlProtocol.QualityPreset) {
-        _state.update { it.copy(qualityPreset = preset) }
+        val currentTransport = _state.value.transport
+        val resolvedPreset = if (currentTransport == WatchRemoteControlProtocol.TRANSPORT_BT_RFCOMM &&
+            preset == WatchRemoteControlProtocol.QualityPreset.HIGH
+        ) {
+            WatchRemoteControlProtocol.QualityPreset.BALANCED
+        } else {
+            preset
+        }
+        _state.update { it.copy(qualityPreset = resolvedPreset) }
         val server = activeServerRef.get() ?: return
         val effective = WatchRemoteControlProtocol.clampConfigForTransport(
             config = WatchRemoteControlProtocol.StreamConfig(
-                maxSize = preset.maxSize,
-                fps = preset.fps,
-                bitrateBps = preset.bitrateBps,
+                maxSize = resolvedPreset.maxSize,
+                fps = resolvedPreset.fps,
+                bitrateBps = resolvedPreset.bitrateBps,
             ),
-            transport = _state.value.transport,
+            transport = currentTransport,
         )
         server.sendFrame(
             type = WatchRemoteControlProtocol.TYPE_CONFIG,

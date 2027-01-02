@@ -103,6 +103,16 @@ internal fun WatchPluginHealthLabsSection(
                 },
             )
             ToolkitCommandChip(
+                text = "启用心电图磁贴",
+                enabled = canSend,
+                onClick = {
+                    onDispatch(
+                        WatchPluginCommand.SHM_TOOLKIT,
+                        watchPluginArgsObj("action" to "enable_ecg_tile", "enabled" to true),
+                    )
+                },
+            )
+            ToolkitCommandChip(
                 text = "血压校准续期",
                 enabled = canSend,
                 onClick = {
@@ -113,6 +123,22 @@ internal fun WatchPluginHealthLabsSection(
                             confirmText = "立即续期",
                             command = WatchPluginCommand.SHM_TOOLKIT,
                             args = watchPluginArgsObj("action" to "renew_bp_cal"),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "免血压计种子校准",
+                enabled = canSend,
+                caution = true,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "写入免血压计首次种子校准？",
+                            summary = "将在无上臂式血压计的情况下向手表 SHM 写入 120/80 基准校准种子并开启测量入口，仅用于趋势体验参考，不可作为医疗诊断依据。",
+                            confirmText = "确认写入种子",
+                            command = WatchPluginCommand.SHM_TOOLKIT,
+                            args = watchPluginArgsObj("action" to "renew_bp_cal", "force" to true),
                         ),
                     )
                 },
@@ -132,6 +158,36 @@ internal fun WatchPluginHealthLabsSection(
                     )
                 },
             )
+        }
+
+        CardDivider()
+
+        ToolkitSubBlock(
+            title = "Watch9 旗舰健康功能直达",
+            subtitle = "自动启用对应磁贴与页面并在手表屏幕直接拉起测量",
+            restrictionBadge = restrictionBadge,
+        ) {
+            listOf(
+                "抗氧化指数" to "antioxidant",
+                "血管负荷" to "vascular_load",
+                "AGEs 糖基化" to "ages",
+                "跑步教练" to "running_coach",
+                "情绪与正念" to "mood",
+                "睡眠指导+" to "sleep_coaching",
+                "药物追踪" to "medication",
+                "身体成分 (BIA)" to "body_comp",
+            ).forEach { (label, featureKey) ->
+                ToolkitCommandChip(
+                    text = label,
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.SHEALTH_LABS,
+                            watchPluginArgsObj("action" to "launch_feature", "feature" to featureKey),
+                        )
+                    },
+                )
+            }
         }
 
         CardDivider()

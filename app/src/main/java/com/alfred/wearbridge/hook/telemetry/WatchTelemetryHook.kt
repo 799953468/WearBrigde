@@ -172,17 +172,21 @@ internal object WatchTelemetryHook {
             val connected = connectionType != 3 && level in 0..100
             val isCharging = connected && (charging == 2 || charging == 4 || charging == 5 || isProtectedFull)
             safely("direct publish watch battery to Bluetooth") {
-                BridgeBroadcasts.send(
-                    appContext,
-                    Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
-                        setPackage(PackageNames.BLUETOOTH)
-                        addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-                        if (!deviceId.isNullOrBlank()) putExtra(BridgeActions.EXTRA_DEVICE_ID, deviceId)
-                        putExtra(BridgeActions.EXTRA_BATTERY_LEVEL, if (connected) level else -1)
-                        putExtra(BridgeActions.EXTRA_CHARGING, isCharging)
-                        putExtra(BridgeActions.EXTRA_CONNECTED, connected)
-                    },
-                )
+                for (btPkg in PackageNames.BLUETOOTH_PACKAGES) {
+                    BridgeBroadcasts.send(
+                        appContext,
+                        Intent(BridgeActions.BLUETOOTH_BATTERY_PUBLISH).apply {
+                            setPackage(btPkg)
+                            addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                            if (!deviceId.isNullOrBlank()) {
+                                putExtra(BridgeActions.EXTRA_DEVICE_ID, deviceId)
+                            }
+                            putExtra(BridgeActions.EXTRA_BATTERY_LEVEL, if (connected) level else -1)
+                            putExtra(BridgeActions.EXTRA_CHARGING, isCharging)
+                            putExtra(BridgeActions.EXTRA_CONNECTED, connected)
+                        },
+                    )
+                }
             }
         }
     }

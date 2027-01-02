@@ -72,50 +72,71 @@ internal fun WatchPluginSystemAppsSection(
 
         CardDivider()
 
-        ToolkitSubBlock(
+        ToolkitStructuredBlock(
             title = "原生隐藏应用解锁",
+            subtitle = "启用或恢复被禁用的相机控制器、人像表盘、生活助手、原生短信与 YouTube Music 磁贴",
             restrictionBadge = privBadge,
+            headerAction = {
+                ToolkitCommandChip(
+                    text = "检查状态",
+                    enabled = canSend,
+                    onClick = { onDispatch(WatchPluginCommand.NATIVE_APPS, watchPluginArgsObj("action" to "status")) },
+                )
+            },
         ) {
-            ToolkitCommandChip(
-                text = "检查状态",
-                enabled = canSend,
-                onClick = { onDispatch(WatchPluginCommand.NATIVE_APPS, watchPluginArgsObj("action" to "status")) },
-            )
-            ToolkitCommandChip(
-                text = "一键全部启用",
-                enabled = canSend,
-                onClick = { onDispatch(WatchPluginCommand.NATIVE_APPS, watchPluginArgsObj("action" to "enable_all")) },
-            )
-            ToolkitCommandChip(
-                text = "仅相机控制器",
-                enabled = canSend,
-                onClick = {
-                    onDispatch(
-                        WatchPluginCommand.NATIVE_APPS,
-                        watchPluginArgsObj("action" to "enable", "pkg" to "com.samsung.android.watch.cameracontroller"),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "仅人像表盘",
-                enabled = canSend,
-                onClick = {
-                    onDispatch(
-                        WatchPluginCommand.NATIVE_APPS,
-                        watchPluginArgsObj("action" to "enable", "pkg" to "com.samsung.android.watch.watchface.portrait"),
-                    )
-                },
-            )
-            ToolkitCommandChip(
-                text = "仅生活助手",
-                enabled = canSend,
-                onClick = {
-                    onDispatch(
-                        WatchPluginCommand.NATIVE_APPS,
-                        watchPluginArgsObj("action" to "enable", "pkg" to "com.samsung.android.app.sreminder"),
-                    )
-                },
-            )
+            listOf(
+                "相机控制器" to "camera",
+                "人像表盘" to "portrait",
+                "三星生活助手" to "assistant",
+                "三星原生短信" to "messaging",
+                "YouTube Music 磁贴" to "ytmusic",
+            ).forEach { (label, targetKey) ->
+                DualCommandControlRow(
+                    title = label,
+                    enabled = canSend,
+                    onEnable = {
+                        onDispatch(
+                            WatchPluginCommand.NATIVE_APPS,
+                            watchPluginArgsObj("action" to "enable", "target" to targetKey),
+                        )
+                    },
+                    onDisable = {
+                        onDispatch(
+                            WatchPluginCommand.NATIVE_APPS,
+                            watchPluginArgsObj("action" to "disable", "target" to targetKey),
+                        )
+                    },
+                )
+            }
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
+                    com.alfred.wearbridge.ui.theme.WearBridgeTokens.ChipSpacing,
+                ),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
+                    com.alfred.wearbridge.ui.theme.WearBridgeTokens.ChipSpacing,
+                ),
+            ) {
+                ToolkitCommandChip(
+                    text = "一键全部启用",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.NATIVE_APPS,
+                            watchPluginArgsObj("action" to "enable_all"),
+                        )
+                    },
+                )
+                ToolkitCommandChip(
+                    text = "一键恢复禁用",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.NATIVE_APPS,
+                            watchPluginArgsObj("action" to "disable", "target" to "all"),
+                        )
+                    },
+                )
+            }
         }
 
         CardDivider()

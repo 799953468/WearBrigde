@@ -129,6 +129,7 @@ class WatchRemoteControlActivity : ComponentActivity() {
 
     private lateinit var manager: WatchRemoteControlManager
     private val textureViewRef = AtomicReference<TextureView?>(null)
+    private var pausedForBackground = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -156,6 +157,24 @@ class WatchRemoteControlActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (pausedForBackground) {
+            pausedForBackground = false
+            if (!manager.state.value.isActive) {
+                manager.startSession(manager.state.value.qualityPreset)
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing && manager.state.value.isActive) {
+            pausedForBackground = true
+            manager.stopSession("控屏已退至后台，自动暂停串流以节省手表电量")
         }
     }
 
@@ -1140,18 +1159,33 @@ private fun saveWatchScreenshot(context: Context, source: Bitmap, isRound: Boole
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return null
-        resolver.openOutputStream(uri)?.use { out ->
-            if (!outputBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+        var savedOk = false
+        try {
+            val stream = resolver.openOutputStream(uri)
+            if (stream == null) {
                 return null
             }
-        } ?: return null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val done = ContentValues().apply {
-                put(MediaStore.Images.Media.IS_PENDING, 0)
+            stream.use { out ->
+                if (!outputBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    return null
+                }
             }
-            resolver.update(uri, done, null, null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+            }
+            savedOk = true
+            fileName
+        } finally {
+            if (!savedOk) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
+            }
         }
-        fileName
     } catch (_: Throwable) {
         null
     } finally {

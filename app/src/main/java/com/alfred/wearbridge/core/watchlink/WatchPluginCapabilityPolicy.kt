@@ -221,13 +221,21 @@ object WatchPluginCapabilityPolicy {
                 }
             }
 
+            WatchPluginCommand.SYSTEM_TWEAKS -> {
+                val action = extractAction(args)
+                if (action == "clipboard" || action == "ring_watch") {
+                    WatchCommandRequirement.ANY_CONNECTED_WATCH
+                } else {
+                    WatchCommandRequirement.PRIVILEGED_TARGET
+                }
+            }
+
             WatchPluginCommand.UNLOCK_SLEEP_APNEA,
             WatchPluginCommand.FOTA_GUARD,
             WatchPluginCommand.NATIVE_APPS,
             WatchPluginCommand.PACKAGE_MANAGE,
             WatchPluginCommand.SHM_TOOLKIT,
             WatchPluginCommand.SHEALTH_LABS,
-            WatchPluginCommand.SYSTEM_TWEAKS,
             WatchPluginCommand.MODE_CONTROL,
             WatchPluginCommand.CSC_SPOOF,
             WatchPluginCommand.POWER_OPTIMIZE,

@@ -95,7 +95,7 @@ class WatchTelemetryNotifier(
 
         when (mode) {
             ChargingCapsuleMode.HYPEROS_FOCUS -> {
-                builder.setProgress(100, level, false)
+                applyAndroidLiveUpdateOrProgress(builder, state, level)
                 val extras = Bundle().apply {
                     putBoolean(EXTRA_MIUI_FOCUS_ENABLE, true)
                     putString(EXTRA_MIUI_FOCUS_TICKER, title)

@@ -6,7 +6,7 @@
     {
       "appId": "watch_unite_plugin",
       "packageName": "com.samsung.wearable.watchuniteplugin",
-      "displayName": "Galaxy Watch 插件 (Watch8 / Ultra)",
+      "displayName": "Galaxy Watch 插件 (Watch8 / Watch9 / Ultra)",
       "familyId": "galaxy_watch_plugin",
       "category": "SAMSUNG_CORE",
       "tier": "REQUIRED_FAMILY_ANY",
@@ -322,13 +322,13 @@
       "versionRange": {
         "minSupported": { "versionName": "6.26.0", "inclusive": true },
         "testedMin": { "versionName": "7.1.0.038", "inclusive": true },
-        "testedMax": { "versionName": "7.1.4.003", "inclusive": true },
+        "testedMax": { "versionName": "7.1.4.004", "inclusive": true },
         "recommendedPattern": "7.1.0 ~ 7.1.4",
         "behaviorNotes": [
           {
             "minBound": { "versionName": "7.1.0.038", "inclusive": true },
-            "maxBound": { "versionName": "7.1.4.003", "inclusive": true },
-            "note": "已通过 R8 静态映射与 DexKit 双重验证，支持国行账号在国际版 APK 正常云同步"
+            "maxBound": { "versionName": "7.1.4.004", "inclusive": true },
+            "note": "已通过精确版本 R8 映射与 DexKit 结构特征双重验证，支持国行账号在国际版 APK 正常云同步"
           },
           {
             "maxBound": { "versionName": "7.1.0.0", "inclusive": false },

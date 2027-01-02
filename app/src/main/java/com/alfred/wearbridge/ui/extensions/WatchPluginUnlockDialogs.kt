@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.alfred.wearbridge.core.watchlink.WatchRestoreProfile
 import com.alfred.wearbridge.ui.components.BridgeSwitchRow
 import com.alfred.wearbridge.ui.components.CalloutTone
 import com.alfred.wearbridge.ui.components.CardDivider
@@ -80,6 +81,7 @@ private val OMC_OVERLAY_OPTIONS = listOf(
     SelectableGroupOption("legacy_watchfaces", "旧版非 WFF 表盘支持"),
     SelectableGroupOption("perm_sync", "装包自动同步权限"),
     SelectableGroupOption("burn_in_protection", "系统级防烧屏保护"),
+    SelectableGroupOption("cmiit_disable", "禁用国行 CMIIT 监管覆盖层"),
 )
 
 private val HOME_LONG_PRESS_PRESETS = listOf(
@@ -317,6 +319,8 @@ internal fun OmcCscPatchSheet(
         weatherGlobal: Boolean,
         removeChnAgps: Boolean,
         unlockSettingsCountryIso: Boolean,
+        cleanCnWifi: Boolean,
+        enableWorldClockWeather: Boolean,
         restart: Boolean,
     ) -> Unit,
 ) {
@@ -328,6 +332,8 @@ internal fun OmcCscPatchSheet(
     var weatherGlobal by remember(show) { mutableStateOf(false) }
     var removeChnAgps by remember(show) { mutableStateOf(false) }
     var unlockSettingsCountryIso by remember(show) { mutableStateOf(true) }
+    var cleanCnWifi by remember(show) { mutableStateOf(true) }
+    var enableWorldClockWeather by remember(show) { mutableStateOf(true) }
     var restart by remember(show) { mutableStateOf(true) }
 
     WindowBottomSheet(
@@ -396,6 +402,20 @@ internal fun OmcCscPatchSheet(
                 )
                 CardDivider()
                 BridgeSwitchRow(
+                    title = "清理国行 WLAN 安全管控标签",
+                    summary = "移除国行 SecureSvcIntegration 与字符集覆写限制",
+                    checked = cleanCnWifi,
+                    onCheckedChange = { cleanCnWifi = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "开启世界时钟天气联动",
+                    summary = "启用 CscFeature_Clock_ConfigDefStatusWorldclockWeather",
+                    checked = enableWorldClockWeather,
+                    onCheckedChange = { enableWorldClockWeather = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
                     title = "写入后立即软重启 zygote",
                     summary = "约 3 秒后软重启系统框架使 cscfeature 立即生效",
                     checked = restart,
@@ -422,6 +442,8 @@ internal fun OmcCscPatchSheet(
                             weatherGlobal,
                             removeChnAgps,
                             unlockSettingsCountryIso,
+                            cleanCnWifi,
+                            enableWorldClockWeather,
                             restart,
                         )
                     },
@@ -1072,6 +1094,218 @@ internal fun AssistantRoleSheet(
                     text = "立即接管",
                     enabled = valid,
                     onClick = { onTakeover(resolvedTarget, bindLongPress, bindRaiseToTalk) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WatchRestoreProfileSheet(
+    show: Boolean,
+    initialProfile: WatchRestoreProfile,
+    onDismiss: () -> Unit,
+    onSaveOnly: (WatchRestoreProfile) -> Unit,
+    onSaveAndRunNow: (WatchRestoreProfile) -> Unit,
+) {
+    val colors = WearBridgeTheme.colors
+    val type = WearBridgeTheme.typography
+
+    var autoRestoreOnConnect by remember(show, initialProfile) { mutableStateOf(initialProfile.autoRestoreOnConnect) }
+    var gmsPro by remember(show, initialProfile) { mutableStateOf(initialProfile.gmsPro) }
+    var enableGmsComponents by remember(show, initialProfile) { mutableStateOf(initialProfile.enableGmsComponents) }
+    var gmsNlp by remember(show, initialProfile) { mutableStateOf(initialProfile.gmsNlp) }
+    var omcOverlays by remember(show, initialProfile) { mutableStateOf(initialProfile.omcOverlays) }
+    var cleanCnCsc by remember(show, initialProfile) { mutableStateOf(initialProfile.cleanCnCsc) }
+    var spoofCsc by remember(show, initialProfile) { mutableStateOf(initialProfile.spoofCsc) }
+    var regionPair by remember(show, initialProfile) {
+        mutableStateOf("${initialProfile.salesCode}/${initialProfile.countryIso}")
+    }
+    var btHdAudio by remember(show, initialProfile) { mutableStateOf(initialProfile.btHdAudio) }
+    var chargeLimit by remember(show, initialProfile) { mutableIntStateOf(initialProfile.chargeLimit) }
+    var dockClock by remember(show, initialProfile) { mutableStateOf(initialProfile.dockClock) }
+    var allowRestart by remember(show, initialProfile) { mutableStateOf(initialProfile.allowRestart) }
+
+    val buildUpdated: () -> WatchRestoreProfile = {
+        val parts = regionPair.split('/')
+        val sales = parts.getOrNull(0)?.trim()?.ifBlank { "XSP" } ?: "XSP"
+        val iso = parts.getOrNull(1)?.trim()?.ifBlank { "SG" } ?: "SG"
+        WatchRestoreProfile(
+            autoRestoreOnConnect = autoRestoreOnConnect,
+            gmsPro = gmsPro,
+            enableGmsComponents = enableGmsComponents,
+            gmsNlp = gmsNlp,
+            omcOverlays = omcOverlays,
+            cleanCnCsc = cleanCnCsc,
+            spoofCsc = spoofCsc,
+            salesCode = sales,
+            countryIso = iso,
+            btHdAudio = btHdAudio,
+            chargeLimit = chargeLimit,
+            dockClock = dockClock,
+            allowRestart = allowRestart,
+        )
+    }
+
+    WindowBottomSheet(
+        show = show,
+        title = "冷重启一键重放清单配置",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "手表冷重启后，内存挂载型解锁（GMS / OMC / CSC / 蓝牙高清编码 / 充电上限）会自动复原以保障系统分区零篡改。在此配置你的个人重放组合，手表端会先探测状态、跳过已生效项，并最多只触发一次合并软重启。",
+                style = type.cardSummary,
+                color = colors.inkSecondary,
+            )
+
+            TonalWell(
+                cornerRadius = WearBridgeTokens.WellRadius,
+                containerColor = colors.well,
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                BridgeSwitchRow(
+                    title = "连接手表时自动检测冷重启并重放",
+                    summary = "握手连接 AZL2 手表后自动探测一次，若发现重启复原则自动按此清单重放",
+                    checked = autoRestoreOnConnect,
+                    onCheckedChange = { autoRestoreOnConnect = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "GMS Pro 全套与预装钱包/字体",
+                    summary = "去除 wear_le 国行限制并放行 Google Wallet 与 7 套官方字体",
+                    checked = gmsPro,
+                    onCheckedChange = { gmsPro = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "启用 GMS 8 组扩展组件",
+                    summary = "Watch Unlock、数字车钥匙、快捷支付、查找设备、Fast Pair 等",
+                    checked = enableGmsComponents,
+                    onCheckedChange = { enableGmsComponents = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "网络定位切至 Google GMS",
+                    summary = "停用百度定位改用 GMS NetworkLocation（国内日常建议关闭）",
+                    checked = gmsNlp,
+                    onCheckedChange = { gmsNlp = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "覆写 OMC 去国行限制 + 禁用 CMIIT 层",
+                    summary = "解除 DisableGoogle、清理国行 WLAN 限制、开启世界时钟天气并禁用 CMIIT 覆盖层",
+                    checked = cleanCnCsc,
+                    onCheckedChange = { cleanCnCsc = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "应用原生系统 RRO 覆盖项",
+                    summary = "联系人同步、旧表盘兼容、装包权限同步与系统防烧屏",
+                    checked = omcOverlays,
+                    onCheckedChange = { omcOverlays = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "运行时 CSC 地区伪装",
+                    summary = "解锁手表设置中隐藏的 Google / 密码 / 位置服务菜单",
+                    checked = spoofCsc,
+                    onCheckedChange = { spoofCsc = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "解锁 LDAC / aptX HD 蓝牙高清音频",
+                    summary = "放开高通高清编码优先级并将最大并发音频设备设为 2 台",
+                    checked = btHdAudio,
+                    onCheckedChange = { btHdAudio = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "开启充电底座常亮台钟",
+                    summary = "无线充电吸附时保持微亮时钟显示",
+                    checked = dockClock,
+                    onCheckedChange = { dockClock = it },
+                )
+                CardDivider()
+                BridgeSwitchRow(
+                    title = "挂载变更后自动合并软重启 zygote",
+                    summary = "若 GMS / OMC 挂载刚从冷重启恢复，自动触发一次软重启使其立即生效",
+                    checked = allowRestart,
+                    onCheckedChange = { allowRestart = it },
+                )
+            }
+
+            if (spoofCsc) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "目标伪装地区",
+                        style = type.tileTitle,
+                        color = colors.inkPrimary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            "XSP/SG" to "新加坡 XSP/SG",
+                            "XAA/US" to "美版 XAA/US",
+                            "KOO/KR" to "韩版 KOO/KR",
+                        ).forEach { (code, label) ->
+                            ToolkitPresetChip(
+                                text = label,
+                                selected = regionPair == code,
+                                onClick = { regionPair = code },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "自动重放充电保护上限",
+                    style = type.tileTitle,
+                    color = colors.inkPrimary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        0 to "不限制 (100%)",
+                        80 to "80%",
+                        85 to "85%",
+                        90 to "90%",
+                    ).forEach { (cap, label) ->
+                        ToolkitPresetChip(
+                            text = label,
+                            selected = chargeLimit == cap,
+                            onClick = { chargeLimit = cap },
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "仅保存配置",
+                    onClick = { onSaveOnly(buildUpdated()) },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "保存并立即重放",
+                    onClick = { onSaveAndRunNow(buildUpdated()) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )

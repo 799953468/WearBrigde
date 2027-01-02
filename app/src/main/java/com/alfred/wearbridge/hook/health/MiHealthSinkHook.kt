@@ -361,7 +361,12 @@ internal object MiHealthSinkHook {
         }
 
         result.put("finishedAt", System.currentTimeMillis())
-        queueFile.delete()
+        val outcome = evaluateOutcome(result)
+        if (outcome.ok) {
+            queueFile.delete()
+        } else {
+            HookLog.i("keeping Mi Health queue file for retry due to partial failure: ${outcome.error}")
+        }
         return result
     }
 

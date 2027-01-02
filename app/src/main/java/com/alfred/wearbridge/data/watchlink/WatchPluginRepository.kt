@@ -67,6 +67,31 @@ interface WatchLinkTransport {
     ) {
         onFailure(UnsupportedOperationException("Channel streaming not supported"))
     }
+
+    fun streamFileToChannel(
+        nodeId: String,
+        path: String,
+        openInputStream: () -> InputStream,
+        totalBytes: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (Float?) -> Unit = {},
+        onSuccess: (sha256Hex: String) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ) {
+        if (isCancelled()) {
+            onFailure(java.util.concurrent.CancellationException("已取消安装包传输"))
+            return
+        }
+        streamFileToChannel(
+            nodeId = nodeId,
+            path = path,
+            openInputStream = openInputStream,
+            totalBytes = totalBytes,
+            onProgress = onProgress,
+            onSuccess = onSuccess,
+            onFailure = onFailure,
+        )
+    }
 }
 
 /** Cancellable handle returned by [WatchLinkDispatcher.postDelayed]. */
@@ -133,6 +158,7 @@ class WatchPluginRepository(
         val transferId: String,
         val callbacks: WatchPluginLogExportCallbacks,
         @Volatile var commandId: String? = null,
+        @Volatile var awaitingVerifiedChannel: Boolean = false,
         @Volatile var finished: Boolean = false,
     )
 
@@ -179,6 +205,7 @@ class WatchPluginRepository(
         fun onRemoteStop(stop: WatchLinkProtocol.RemoteStop)
     }
 
+    private val operationStartLock = Any()
     private val apkPushLock = Any()
     private val activeApkPush = AtomicReference<ActiveApkPush?>(null)
     private val logExportLock = Any()
@@ -320,7 +347,48 @@ class WatchPluginRepository(
     fun onChannelOpened(channel: ChannelClient.Channel) {
         if (channel.path.startsWith(WatchLinkProtocol.PATH_LOG_CHANNEL_PREFIX)) {
             watchLogStagingStore?.onChannelOpened(channel)
+        } else {
+            logger('W', "watch plugin closed unexpected incoming channel path=${channel.path}")
+            val ctx = appContext
+            if (ctx != null) {
+                try {
+                    Wearable.getChannelClient(ctx).close(channel)
+                } catch (_: Throwable) {
+                }
+            }
         }
+    }
+
+    /**
+     * Cancels an in-flight APK upload (before the watch install command has been dispatched).
+     * Closes any direct TCP/RFCOMM session and aborts Data Layer channel streaming cleanly.
+     */
+    fun cancelActiveApkUpload(reason: String = "已取消安装包传输"): Boolean {
+        val push = activeApkPush.get() ?: return false
+        if (push.finished || push.commandId != null) {
+            return false
+        }
+        dispatcher.post {
+            _state.update { state ->
+                if (!state.silentApkUploading) {
+                    state
+                } else {
+                    state.copy(
+                        silentApkUploading = false,
+                        silentApkUploadProgress = null,
+                        statusText = reason,
+                    )
+                }
+            }
+        }
+        finishActiveApkPush(
+            push = push,
+            ok = false,
+            title = "已取消传输",
+            summary = reason,
+            detail = reason,
+        )
+        return true
     }
 
     /**
@@ -337,28 +405,30 @@ class WatchPluginRepository(
         val outDir = logExportOutputDir ?: return "缺少日志导出目录"
         val transferId = logTransferIdGenerator()
 
-        val export = synchronized(logExportLock) {
-            val current = _state.value
-            if (current.securityError != null) {
-                return@synchronized null to current.securityError
+        val export = synchronized(operationStartLock) {
+            synchronized(logExportLock) {
+                val current = _state.value
+                if (current.securityError != null) {
+                    return@synchronized null to current.securityError
+                }
+                if (current.executing || current.silentApkUploading || activeApkPush.get() != null || activeLogExport.get() != null) {
+                    val activeTitle = current.activeCommand?.title ?: "任务"
+                    return@synchronized null to "手表端正在执行「$activeTitle」，请等待完成"
+                }
+                if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || lastNodeId.isNullOrBlank()) {
+                    return@synchronized null to "尚未与手表端插件完成安全握手，请先在手表上打开手表插件"
+                }
+                if (!WatchLogTransferMeta.isSafeTransferId(transferId)) {
+                    return@synchronized null to "日志传输标识生成失败"
+                }
+                staging.expectTransfer(transferId)
+                val created = ActiveLogExport(
+                    transferId = transferId,
+                    callbacks = callbacks,
+                )
+                activeLogExport.set(created)
+                created to null
             }
-            if (current.executing || current.silentApkUploading || activeApkPush.get() != null || activeLogExport.get() != null) {
-                val activeTitle = current.activeCommand?.title ?: "任务"
-                return@synchronized null to "手表端正在执行「$activeTitle」，请等待完成"
-            }
-            if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || lastNodeId.isNullOrBlank()) {
-                return@synchronized null to "尚未与手表端插件完成安全握手，请先在手表上打开手表插件"
-            }
-            if (!WatchLogTransferMeta.isSafeTransferId(transferId)) {
-                return@synchronized null to "日志传输标识生成失败"
-            }
-            staging.expectTransfer(transferId)
-            val created = ActiveLogExport(
-                transferId = transferId,
-                callbacks = callbacks,
-            )
-            activeLogExport.set(created)
-            created to null
         }
 
         val createdExport = export.first
@@ -415,63 +485,72 @@ class WatchPluginRepository(
         linkedApkPush: ActiveApkPush? = null,
         linkedLogExport: ActiveLogExport? = null,
     ): String? {
-        val current = _state.value
-        if (current.securityError != null) {
-            return current.securityError
-        }
-        if (current.executing || current.silentApkUploading) {
-            return "手表端正在执行「${current.activeCommand?.title ?: "任务"}」，请等待完成"
-        }
-        val activeSessionKey = sessionKey
-        val activeWatchNonce = sessionWatchNonce
-        val knownNode = lastNodeId
-        if (!current.connected || activeSessionKey == null || activeWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
-            return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开手表插件"
-        }
-        val capabilityDecision = WatchPluginCapabilityPolicy.evaluateCommand(
-            state = current,
-            command = command,
-            args = args,
-        )
-        if (!capabilityDecision.allowed) {
-            return capabilityDecision.reason ?: "当前手表型号或固件版本不支持「${command.title}」"
-        }
-
-        val id = commandIdGenerator()
-        val now = nowMs()
-        val payload = WatchLinkProtocol.encodeCommand(
-            sessionKey = activeSessionKey,
-            id = id,
-            command = command,
-            phoneNonce = phoneNonce,
-            watchNonce = activeWatchNonce,
-            timestampMs = now,
-            args = args,
-        )
-        commandSentAtMs = now
-        if (linkedApkPush != null) {
-            linkedApkPush.commandId = id
-        }
-        if (linkedLogExport != null) {
-            linkedLogExport.commandId = id
-        }
-
-        _state.update {
-            it.copy(
-                executing = true,
-                isRefreshing = false,
-                activeCommand = command,
-                activeCommandId = id,
-                progressLines = emptyList(),
-                lastResult = null,
-                statusText = "正在向手表下发「${command.title}」…",
+        val dispatched: Triple<String, String, String> = synchronized(operationStartLock) {
+            val current = _state.value
+            if (current.securityError != null) {
+                return current.securityError
+            }
+            if (current.executing || current.silentApkUploading) {
+                return "手表端正在执行「${current.activeCommand?.title ?: "任务"}」，请等待完成"
+            }
+            if (linkedApkPush == null && activeApkPush.get() != null) {
+                return "手表端正在传输安装包，请等待完成"
+            }
+            if (linkedLogExport == null && activeLogExport.get() != null) {
+                return "手表端正在导出手表日志，请等待完成"
+            }
+            val activeSessionKey = sessionKey
+            val activeWatchNonce = sessionWatchNonce
+            val knownNode = lastNodeId
+            if (!current.connected || activeSessionKey == null || activeWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
+                return "尚未与已校验的手表端插件完成安全握手，请先在手表上打开手表插件"
+            }
+            val capabilityDecision = WatchPluginCapabilityPolicy.evaluateCommand(
+                state = current,
+                command = command,
+                args = args,
             )
+            if (!capabilityDecision.allowed) {
+                return capabilityDecision.reason ?: "当前手表型号或固件版本不支持「${command.title}」"
+            }
+
+            val id = commandIdGenerator()
+            val now = nowMs()
+            val payload = WatchLinkProtocol.encodeCommand(
+                sessionKey = activeSessionKey,
+                id = id,
+                command = command,
+                phoneNonce = phoneNonce,
+                watchNonce = activeWatchNonce,
+                timestampMs = now,
+                args = args,
+            )
+            commandSentAtMs = now
+            if (linkedApkPush != null) {
+                linkedApkPush.commandId = id
+            }
+            if (linkedLogExport != null) {
+                linkedLogExport.commandId = id
+            }
+
+            _state.update {
+                it.copy(
+                    executing = true,
+                    isRefreshing = false,
+                    activeCommand = command,
+                    activeCommandId = id,
+                    progressLines = emptyList(),
+                    lastResult = null,
+                    statusText = "正在向手表下发「${command.title}」…",
+                )
+            }
+            Triple(knownNode, id, payload)
         }
 
         dispatcher.post {
             cancelRefreshTimeout()
             ensureWatchdog()
-            dispatchCommand(knownNode, id, command, payload)
+            dispatchCommand(dispatched.first, dispatched.second, command, dispatched.third)
         }
         return null
     }
@@ -610,45 +689,47 @@ class WatchPluginRepository(
         targetPackageName: String,
         callbacks: WatchPluginApkPushCallbacks?,
     ): SilentPushStartResult {
-        val started = synchronized(apkPushLock) {
-            val current = _state.value
-            if (current.securityError != null) {
-                return@synchronized SilentPushStartResult(error = current.securityError)
-            }
-            if (current.executing || current.silentApkUploading || activeApkPush.get() != null) {
-                val activeTitle = current.activeCommand?.title ?: "APK 传输"
-                return@synchronized SilentPushStartResult(error = "手表端正在执行「$activeTitle」，请等待完成")
-            }
-            val knownNode = lastNodeId
-            if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
-                val disconnectedMsg = if (targetPackageName == PackageNames.MODULE) {
-                    "手表插件尚未连接，请先在手表端打开手表插件；若手表尚未安装插件，请切换回「智能（优先 Wi-Fi）」或「仅蓝牙通道」"
-                } else {
-                    "请先在手表上打开手表插件并完成连接"
+        val started = synchronized(operationStartLock) {
+            synchronized(apkPushLock) {
+                val current = _state.value
+                if (current.securityError != null) {
+                    return@synchronized SilentPushStartResult(error = current.securityError)
                 }
-                return@synchronized SilentPushStartResult(error = disconnectedMsg)
-            }
+                if (current.executing || current.silentApkUploading || activeApkPush.get() != null || activeLogExport.get() != null) {
+                    val activeTitle = current.activeCommand?.title ?: "APK 传输"
+                    return@synchronized SilentPushStartResult(error = "手表端正在执行「$activeTitle」，请等待完成")
+                }
+                val knownNode = lastNodeId
+                if (!current.connected || sessionKey == null || sessionWatchNonce.isBlank() || knownNode.isNullOrBlank()) {
+                    val disconnectedMsg = if (targetPackageName == PackageNames.MODULE) {
+                        "手表插件尚未连接，请先在手表端打开手表插件；若手表尚未安装插件，请切换回「智能（优先 Wi-Fi）」或「仅蓝牙通道」"
+                    } else {
+                        "请先在手表上打开手表插件并完成连接"
+                    }
+                    return@synchronized SilentPushStartResult(error = disconnectedMsg)
+                }
 
-            val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
-            val push = ActiveApkPush(
-                transferId = transferId,
-                fileName = initialFileName,
-                targetPackageName = targetPackageName,
-                callbacks = callbacks,
-            )
-            activeApkPush.set(push)
-            uploadActivityAtMs = nowMs()
-            _state.update {
-                it.copy(
-                    silentApkUploading = true,
-                    silentApkUploadProgress = 0f,
-                    silentApkFileName = initialFileName,
-                    progressLines = listOf(initialProgressLine),
-                    lastResult = null,
-                    statusText = initialStatusText,
+                val transferId = UUID.randomUUID().toString().replace("-", "").take(24)
+                val push = ActiveApkPush(
+                    transferId = transferId,
+                    fileName = initialFileName,
+                    targetPackageName = targetPackageName,
+                    callbacks = callbacks,
                 )
+                activeApkPush.set(push)
+                uploadActivityAtMs = nowMs()
+                _state.update {
+                    it.copy(
+                        silentApkUploading = true,
+                        silentApkUploadProgress = 0f,
+                        silentApkFileName = initialFileName,
+                        progressLines = listOf(initialProgressLine),
+                        lastResult = null,
+                        statusText = initialStatusText,
+                    )
+                }
+                SilentPushStartResult(nodeId = knownNode, push = push)
             }
-            SilentPushStartResult(nodeId = knownNode, push = push)
         }
         if (started.error == null) {
             dispatcher.post { ensureWatchdog() }
@@ -926,6 +1007,7 @@ class WatchPluginRepository(
             path = channelPath,
             openInputStream = openInputStream,
             totalBytes = totalBytes,
+            isCancelled = { push.finished },
             onProgress = { progress ->
                 uploadActivityAtMs = nowMs()
                 dispatcher.post {
@@ -1072,7 +1154,8 @@ class WatchPluginRepository(
         downgrade: Boolean,
         grantAll: Boolean,
     ): String {
-        return buildString(192) {
+        val useSilentRoot = WatchPluginCapabilityPolicy.snapshot(_state.value).supportsPrivileged
+        return buildString(240) {
             append('{')
             PureJson.appendKey(this, "transferId", first = true)
             PureJson.appendString(this, transferId)
@@ -1084,6 +1167,10 @@ class WatchPluginRepository(
             append(downgrade)
             PureJson.appendKey(this, "grantAll")
             append(grantAll)
+            PureJson.appendKey(this, "silentRoot")
+            append(useSilentRoot)
+            PureJson.appendKey(this, "tryRoot")
+            append(useSilentRoot)
             append('}')
         }
     }
@@ -1208,6 +1295,7 @@ class WatchPluginRepository(
             return
         }
 
+        export.awaitingVerifiedChannel = true
         logVerificationRunner {
             val staged = staging.awaitStaged(export.transferId, timeoutSec = 25L)
             if (staged == null || staged.error != null || !staged.file.isFile) {
@@ -1327,7 +1415,7 @@ class WatchPluginRepository(
     private fun queryUriMeta(context: Context, uri: Uri): Pair<String, Long> {
         var name = "watch_app.apk"
         var size = -1L
-        runCatching {
+        try {
             context.contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
@@ -1346,6 +1434,7 @@ class WatchPluginRepository(
                     }
                 }
             }
+        } catch (_: Throwable) {
         }
         return name to size
     }
@@ -1739,7 +1828,21 @@ class WatchPluginRepository(
             logger('W', "watch plugin ignored unauthenticated bye from node=$nodeId")
             return
         }
-        if (!nodeId.isNullOrBlank() && lastNodeId != null && lastNodeId != nodeId) return
+        if (!nodeId.isNullOrBlank() && lastNodeId != null && lastNodeId != nodeId) {
+            return
+        }
+        if (sessionWatchNonce.isNotEmpty() &&
+            !WatchLinkAuth.constantTimeEquals(bye.watchNonce, sessionWatchNonce)
+        ) {
+            logger('I', "watch plugin ignored stale bye for previous watchNonce from node=$nodeId")
+            return
+        }
+        if (bye.phoneNonce.isNotEmpty() &&
+            !WatchLinkAuth.constantTimeEquals(bye.phoneNonce, phoneNonce)
+        ) {
+            logger('I', "watch plugin ignored stale bye for previous phoneNonce from node=$nodeId")
+            return
+        }
 
         cancelRefreshTimeout()
         stopWatchdog()
@@ -1796,7 +1899,7 @@ class WatchPluginRepository(
             }
         }
         val logExport = activeLogExport.get()
-        if (logExport != null) {
+        if (logExport != null && !logExport.awaitingVerifiedChannel) {
             finishActiveLogExport(
                 export = logExport,
                 ok = false,
@@ -2164,22 +2267,25 @@ class WatchPluginRepository(
                 dispatcher.post {
                     val errorMsg = error.message ?: error.javaClass.simpleName
                     logger('W', "watch plugin command send failed: ${error.message}")
-                    if (lastNodeId == nodeId) {
-                        lastNodeId = null
-                    }
-                    sessionKey = null
-                    sessionWatchNonce = ""
-                    _state.update { state ->
-                        if (state.activeCommandId == id) {
-                            state.copy(
-                                connected = false,
-                                executing = false,
-                                activeCommand = null,
-                                activeCommandId = null,
-                                statusText = "下发指令失败：$errorMsg",
-                            )
-                        } else {
-                            state
+                    val isCurrentCommand = _state.value.activeCommandId == id
+                    if (isCurrentCommand) {
+                        if (lastNodeId == nodeId) {
+                            lastNodeId = null
+                        }
+                        sessionKey = null
+                        sessionWatchNonce = ""
+                        _state.update { state ->
+                            if (state.activeCommandId == id) {
+                                state.copy(
+                                    connected = false,
+                                    executing = false,
+                                    activeCommand = null,
+                                    activeCommandId = null,
+                                    statusText = "下发指令失败：$errorMsg",
+                                )
+                            } else {
+                                state
+                            }
                         }
                     }
                     val push = activeApkPush.get()
@@ -2374,7 +2480,7 @@ class WatchPluginRepository(
             }
         }
         val logExport = activeLogExport.get()
-        if (logExport != null) {
+        if (logExport != null && !logExport.awaitingVerifiedChannel) {
             finishActiveLogExport(
                 export = logExport,
                 ok = false,
@@ -2507,6 +2613,7 @@ private class PlayServicesWatchLinkTransport(
         path: String,
         openInputStream: () -> InputStream,
         totalBytes: Long,
+        isCancelled: () -> Boolean,
         onProgress: (Float?) -> Unit,
         onSuccess: (sha256Hex: String) -> Unit,
         onFailure: (Throwable) -> Unit,
@@ -2515,6 +2622,9 @@ private class PlayServicesWatchLinkTransport(
             val client = Wearable.getChannelClient(appContext)
             var openedChannel: com.google.android.gms.wearable.ChannelClient.Channel? = null
             try {
+                if (isCancelled()) {
+                    throw java.util.concurrent.CancellationException("已取消安装包传输")
+                }
                 val channel = Tasks.await(client.openChannel(nodeId, path), 30L, TimeUnit.SECONDS)
                 openedChannel = channel
                 val outputStream = Tasks.await(client.getOutputStream(channel), 30L, TimeUnit.SECONDS)
@@ -2532,9 +2642,16 @@ private class PlayServicesWatchLinkTransport(
                         ).use { output ->
                             val buf = ByteArray(WifiDirectTransferPolicy.WATCHLINK_CHANNEL_BUFFER_BYTES)
                             while (true) {
+                                if (isCancelled()) {
+                                    throw java.util.concurrent.CancellationException("已取消安装包传输")
+                                }
                                 val read = input.read(buf)
-                                if (read < 0) break
-                                if (read == 0) continue
+                                if (read < 0) {
+                                    break
+                                }
+                                if (read == 0) {
+                                    continue
+                                }
                                 digest.update(buf, 0, read)
                                 output.write(buf, 0, read)
                                 sent += read
@@ -2560,7 +2677,10 @@ private class PlayServicesWatchLinkTransport(
                 onFailure(t)
             } finally {
                 openedChannel?.let { ch ->
-                    runCatching { Tasks.await(client.close(ch), 5L, TimeUnit.SECONDS) }
+                    try {
+                        Tasks.await(client.close(ch), 5L, TimeUnit.SECONDS)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }

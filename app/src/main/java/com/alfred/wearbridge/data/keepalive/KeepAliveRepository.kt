@@ -37,6 +37,12 @@ class KeepAliveRepository(
         capabilitiesProvider?.invoke()?.profile?.let { RomPowerAdapter.forProfile(it).extraKeepAliveAppOps }
             .orEmpty()
     },
+    private val activePluginVersionProvider: () -> String? = {
+        readActivePluginVersion(context)
+    },
+    private val packageVersionFinder: (String) -> String? = { pkg ->
+        findPackageVersionName(context, pkg)
+    },
 ) {
     private val prefs: SharedPreferences? = prefsOverride
         ?: context?.applicationContext?.getSharedPreferences(
@@ -81,22 +87,43 @@ class KeepAliveRepository(
     }
 
     /** Resolves currently installed packages to protect based on [includeExtended]. */
-    fun resolveTargets(includeExtended: Boolean = currentConfig().includeExtendedApps): List<KeepAliveTarget> {
+    fun resolveTargets(
+        includeExtended: Boolean = currentConfig().includeExtendedApps,
+        includeInactivePlugins: Boolean = false,
+    ): List<KeepAliveTarget> {
         val result = mutableListOf<KeepAliveTarget>()
         result += KeepAliveTarget(
             packageName = PackageNames.MODULE,
             label = "WearBridge",
             tier = KeepAliveTargetTier.CORE,
         )
-        for (pluginPkg in PackageNames.PLUGIN_PACKAGES) {
-            if (installedCheck(pluginPkg)) {
-                result += KeepAliveTarget(
-                    packageName = pluginPkg,
-                    label = pluginLabel(pluginPkg),
-                    tier = KeepAliveTargetTier.CORE,
-                    isPlugin = true,
-                )
+        val installedPlugins = PackageNames.PLUGIN_PACKAGES.filter { pkg ->
+            installedCheck(pkg)
+        }
+        val effectivePlugins = if (!includeInactivePlugins && installedPlugins.size > 1) {
+            val activeVersion = activePluginVersionProvider()?.trim().orEmpty()
+            if (activeVersion.isNotEmpty()) {
+                val matched = installedPlugins.filter { pkg ->
+                    packageVersionFinder(pkg)?.trim() == activeVersion
+                }
+                if (matched.isNotEmpty()) {
+                    matched
+                } else {
+                    installedPlugins
+                }
+            } else {
+                installedPlugins
             }
+        } else {
+            installedPlugins
+        }
+        for (pluginPkg in effectivePlugins) {
+            result += KeepAliveTarget(
+                packageName = pluginPkg,
+                label = pluginLabel(pluginPkg),
+                tier = KeepAliveTargetTier.CORE,
+                isPlugin = true,
+            )
         }
         if (installedCheck(PackageNames.WEARABLE)) {
             result += KeepAliveTarget(
@@ -255,7 +282,7 @@ class KeepAliveRepository(
      */
     fun restoreDefaults(): KeepAliveActionResult {
         updateConfig { it.copy(enabled = false) }
-        val targets = resolveTargets(includeExtended = true)
+        val targets = resolveTargets(includeExtended = true, includeInactivePlugins = true)
         val packages = targets.map { it.packageName }
 
         val out = shell.exec(
@@ -344,13 +371,42 @@ class KeepAliveRepository(
             }
         }
 
+        private const val SYNC_STATUS_PREFS_NAME = "sync_status"
+        private const val KEY_ACTIVE_PLUGIN_VERSION = "plugin_version"
+
         private fun isPackageInstalled(context: Context?, packageName: String): Boolean {
-            if (context == null) return false
+            if (context == null) {
+                return false
+            }
             return try {
                 context.packageManager.getPackageInfo(packageName, 0)
                 true
             } catch (_: Throwable) {
                 false
+            }
+        }
+
+        private fun readActivePluginVersion(context: Context?): String? {
+            if (context == null) {
+                return null
+            }
+            return try {
+                context.applicationContext
+                    .getSharedPreferences(SYNC_STATUS_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_ACTIVE_PLUGIN_VERSION, null)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private fun findPackageVersionName(context: Context?, packageName: String): String? {
+            if (context == null) {
+                return null
+            }
+            return try {
+                context.packageManager.getPackageInfo(packageName, 0).versionName
+            } catch (_: Throwable) {
+                null
             }
         }
 

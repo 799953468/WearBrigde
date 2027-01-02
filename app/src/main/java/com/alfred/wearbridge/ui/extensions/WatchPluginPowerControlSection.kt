@@ -40,7 +40,7 @@ internal fun WatchPluginPowerControlSection(
     ) {
         ToolkitStructuredBlock(
             title = "电池健康与充电保护",
-            subtitle = "读取循环与健康度 (ASOC)、自定义上限与旁路停充（重启自动恢复）",
+            subtitle = "读取循环与健康度 (ASOC)、自定义上限与无线底座旁路直供（重启自动恢复）",
             restrictionBadge = restrictionBadge,
             headerAction = {
                 ToolkitCommandChip(
@@ -86,13 +86,13 @@ internal fun WatchPluginPowerControlSection(
                 ),
             )
             DualCommandControlRow(
-                title = "旁路停充 (Slate)",
+                title = "旁路直供",
                 enabled = canSend,
                 onEnable = {
                     onAskConfirm(
                         PendingCommandConfirm(
-                            title = "开启旁路停充模式 (Slate)？",
-                            summary = "将写入 batt_slate_mode=1 暂停电池充电，适合长时间挂在无线充电座上调试防高温鼓包（关闭或冷重启自动恢复）。",
+                            title = "开启无线底座旁路直供？",
+                            summary = "将切换内核充电模式为 CHARGING_OFF (test_mode=1)：保持无线充电座 5V 输出直供手表系统 (VSYS) 并断开电芯充电通路，不充不掉电、减少发热（需电量低于 100%，关闭或冷重启自动恢复）。",
                             confirmText = "立即开启",
                             command = WatchPluginCommand.BATTERY_CTRL,
                             args = watchPluginArgsObj("action" to "bypass_charging", "enabled" to true),
@@ -103,6 +103,22 @@ internal fun WatchPluginPowerControlSection(
                     onDispatch(
                         WatchPluginCommand.BATTERY_CTRL,
                         watchPluginArgsObj("action" to "bypass_charging", "enabled" to false),
+                    )
+                },
+            )
+            DualCommandControlRow(
+                title = "床头台钟 + 旁路联动",
+                enabled = canSend,
+                onEnable = {
+                    onDispatch(
+                        WatchPluginCommand.BATTERY_CTRL,
+                        watchPluginArgsObj("action" to "dock_clock", "enabled" to true, "linkBypass" to true),
+                    )
+                },
+                onDisable = {
+                    onDispatch(
+                        WatchPluginCommand.BATTERY_CTRL,
+                        watchPluginArgsObj("action" to "dock_clock", "enabled" to false, "linkBypass" to true),
                     )
                 },
             )
@@ -126,6 +142,16 @@ internal fun WatchPluginPowerControlSection(
                 horizontalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
                 verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.ChipSpacing),
             ) {
+                ToolkitCommandChip(
+                    text = "深度电池与无线充体检",
+                    enabled = canSend,
+                    onClick = {
+                        onDispatch(
+                            WatchPluginCommand.BATTERY_CTRL,
+                            watchPluginArgsObj("action" to "health_detail"),
+                        )
+                    },
+                )
                 ToolkitCommandChip(
                     text = "自定义上限 (60~100%)",
                     enabled = canSend,
@@ -182,6 +208,25 @@ internal fun WatchPluginPowerControlSection(
                             confirmText = "深度优化",
                             command = WatchPluginCommand.POWER_OPTIMIZE,
                             args = watchPluginArgsObj("action" to "apply_deep", "includeBixby" to true),
+                        ),
+                    )
+                },
+            )
+            ToolkitCommandChip(
+                text = "深度省电 + 15秒息屏",
+                enabled = canSend,
+                onClick = {
+                    onAskConfirm(
+                        PendingCommandConfirm(
+                            title = "执行深度省电并缩短息屏为 15 秒？",
+                            summary = "在深度省电与 Doze 调优基础上，同步将亮屏超时缩短至 15 秒以最大化续航，随时可还原。",
+                            confirmText = "立即应用",
+                            command = WatchPluginCommand.POWER_OPTIMIZE,
+                            args = watchPluginArgsObj(
+                                "action" to "apply_deep",
+                                "includeBixby" to true,
+                                "shortTimeout" to true,
+                            ),
                         ),
                     )
                 },

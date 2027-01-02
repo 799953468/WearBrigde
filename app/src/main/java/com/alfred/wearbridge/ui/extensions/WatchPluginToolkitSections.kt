@@ -1,20 +1,25 @@
 package com.alfred.wearbridge.ui.extensions
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.alfred.wearbridge.core.watchlink.WatchPluginCapabilityPolicy
 import com.alfred.wearbridge.core.watchlink.WatchPluginCommand
 import com.alfred.wearbridge.core.watchlink.WatchPluginUiState
 import com.alfred.wearbridge.core.watchlink.WatchRemoteControlProtocol
+import com.alfred.wearbridge.core.watchlink.WatchRestoreProfile
 import com.alfred.wearbridge.presentation.AppUiAction
 import com.alfred.wearbridge.ui.components.ConfirmDialog
 import com.alfred.wearbridge.ui.theme.WearBridgeTokens
@@ -38,7 +43,16 @@ fun WatchPluginToolkitSections(
     onAction: (AppUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val capability = remember(watchPlugin) { WatchPluginCapabilityPolicy.snapshot(watchPlugin) }
+    val restorePrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(WatchRestoreProfile.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var restoreProfile by remember(restorePrefs) {
+        mutableStateOf(WatchRestoreProfile.loadFromPrefs(restorePrefs))
+    }
+    var autoProbedSessionKey by remember { mutableStateOf("") }
+    var awaitingAutoProbeResult by remember { mutableStateOf(false) }
 
     var pendingConfirm by remember { mutableStateOf<PendingCommandConfirm?>(null) }
     var showPkgDialog by remember { mutableStateOf(false) }
@@ -55,6 +69,9 @@ fun WatchPluginToolkitSections(
     var showBtAudioSheet by remember { mutableStateOf(false) }
     var showHomeKeysSheet by remember { mutableStateOf(false) }
     var showAssistantRoleSheet by remember { mutableStateOf(false) }
+    var showRestoreProfileSheet by remember { mutableStateOf(false) }
+    var showClipboardDialog by remember { mutableStateOf(false) }
+    var showLogcatDialog by remember { mutableStateOf(false) }
 
     val silentApkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -72,6 +89,44 @@ fun WatchPluginToolkitSections(
         pendingConfirm = confirm
     }
 
+    val sessionTag = if (watchPlugin.connected && capability.supportsAzl2) {
+        "${watchPlugin.model}:${watchPlugin.buildDisplay}:${watchPlugin.appVersion}"
+    } else {
+        ""
+    }
+
+    LaunchedEffect(sessionTag, restoreProfile.autoRestoreOnConnect) {
+        if (sessionTag.isEmpty()) {
+            autoProbedSessionKey = ""
+            awaitingAutoProbeResult = false
+        } else if (restoreProfile.autoRestoreOnConnect &&
+            autoProbedSessionKey != sessionTag &&
+            !watchPlugin.executing &&
+            !watchPlugin.silentApkUploading
+        ) {
+            autoProbedSessionKey = sessionTag
+            awaitingAutoProbeResult = true
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, watchPluginArgsObj("action" to "profile_probe"))
+        }
+    }
+
+    LaunchedEffect(watchPlugin.lastResult) {
+        val res = watchPlugin.lastResult
+        if (awaitingAutoProbeResult && res != null && res.command == WatchPluginCommand.SYSTEM_TWEAKS) {
+            val probe = WatchRestoreProfile.parseProbeOutput(res.text)
+            if (probe != null) {
+                awaitingAutoProbeResult = false
+                if (restoreProfile.autoRestoreOnConnect &&
+                    WatchRestoreProfile.needsColdRebootRestore(restoreProfile, probe) &&
+                    !watchPlugin.executing &&
+                    !watchPlugin.silentApkUploading
+                ) {
+                    dispatch(WatchPluginCommand.SYSTEM_TWEAKS, restoreProfile.toCommandArgsJson())
+                }
+            }
+        }
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(WearBridgeTokens.CardGap),
@@ -85,6 +140,8 @@ fun WatchPluginToolkitSections(
 
         WatchPluginRegionUnlockSection(
             capability = capability,
+            restoreProfile = restoreProfile,
+            onOpenRestoreProfileSheet = { showRestoreProfileSheet = true },
             onOpenGmsComponentsSheet = { showGmsComponentsSheet = true },
             onOpenOmcCscSheet = { showOmcCscSheet = true },
             onOpenOmcFontsSheet = { showOmcFontsSheet = true },
@@ -116,12 +173,30 @@ fun WatchPluginToolkitSections(
             remoteControlReady = capability.canRunPrivileged &&
                 watchPlugin.remoteProto >= WatchRemoteControlProtocol.PROTO_VERSION,
             onOpenRemoteControl = { onAction(AppUiAction.OpenWatchRemoteControl) },
+            onPushPhoneClipboardNow = {
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                if (clipText.isBlank()) {
+                    showClipboardDialog = true
+                } else {
+                    dispatch(
+                        WatchPluginCommand.SYSTEM_TWEAKS,
+                        watchPluginArgsObj(
+                            "action" to "clipboard",
+                            "mode" to "set",
+                            "text" to clipText,
+                        ),
+                    )
+                }
+            },
+            onOpenClipboardDialog = { showClipboardDialog = true },
             onOpenDpiDialog = { showDpiDialog = true },
             onOpenGestureDialog = { showGestureDialog = true },
             onOpenHomeKeysSheet = { showHomeKeysSheet = true },
             onOpenAssistantRoleSheet = { showAssistantRoleSheet = true },
             onOpenBtAudioSheet = { showBtAudioSheet = true },
             onOpenPermDialog = { showPermDialog = true },
+            onOpenLogcatDialog = { showLogcatDialog = true },
             onExportWatchLogsZip = { onAction(AppUiAction.ExportAllLogsZip) },
             onDispatch = dispatch,
             onAskConfirm = askConfirm,
@@ -148,6 +223,11 @@ fun WatchPluginToolkitSections(
     // Dialog 1: Custom Package Manager
     CustomPackageDialog(
         show = showPkgDialog,
+        isExecuting = watchPlugin.executing,
+        lastResultText = watchPlugin.lastResult?.text.orEmpty(),
+        onRequestPackageList = {
+            dispatch(WatchPluginCommand.PACKAGE_MANAGE, watchPluginArgsObj("action" to "list"))
+        },
         onDismiss = { showPkgDialog = false },
         onExecute = { action, pkg ->
             showPkgDialog = false
@@ -251,7 +331,7 @@ fun WatchPluginToolkitSections(
     OmcCscPatchSheet(
         show = showOmcCscSheet,
         onDismiss = { showOmcCscSheet = false },
-        onApply = { enableGoogle, removeChinaNal, restoreWifiText, weatherGlobal, removeChnAgps, unlockSettingsCountryIso, restart ->
+        onApply = { enableGoogle, removeChinaNal, restoreWifiText, weatherGlobal, removeChnAgps, unlockSettingsCountryIso, cleanCnWifi, enableWorldClockWeather, restart ->
             showOmcCscSheet = false
             dispatch(
                 WatchPluginCommand.OMC_UNLOCK,
@@ -263,6 +343,8 @@ fun WatchPluginToolkitSections(
                     "weatherGlobal" to weatherGlobal,
                     "removeChnAgps" to removeChnAgps,
                     "unlockSettingsCountryIso" to unlockSettingsCountryIso,
+                    "cleanCnWifi" to cleanCnWifi,
+                    "enableWorldClockWeather" to enableWorldClockWeather,
                     "restart" to restart,
                 ),
             )
@@ -398,6 +480,64 @@ fun WatchPluginToolkitSections(
                 WatchPluginCommand.SYSTEM_TWEAKS,
                 watchPluginArgsObj("action" to "assistant_role", "target" to "none"),
             )
+        },
+    )
+
+    // Sheet 15: Cold-Reboot Auto-Restore Profile Configuration
+    WatchRestoreProfileSheet(
+        show = showRestoreProfileSheet,
+        initialProfile = restoreProfile,
+        onDismiss = { showRestoreProfileSheet = false },
+        onSaveOnly = { updated ->
+            restoreProfile = updated
+            WatchRestoreProfile.saveToPrefs(restorePrefs, updated)
+            showRestoreProfileSheet = false
+        },
+        onSaveAndRunNow = { updated ->
+            restoreProfile = updated
+            WatchRestoreProfile.saveToPrefs(restorePrefs, updated)
+            showRestoreProfileSheet = false
+            dispatch(WatchPluginCommand.SYSTEM_TWEAKS, updated.toCommandArgsJson())
+        },
+    )
+
+    // Dialog 16: Cross-Device Watch Clipboard Push / Pull
+    WatchClipboardDialog(
+        show = showClipboardDialog,
+        isExecuting = watchPlugin.executing,
+        lastResultText = watchPlugin.lastResult?.text.orEmpty(),
+        onDismiss = { showClipboardDialog = false },
+        onSendToWatch = { text ->
+            showClipboardDialog = false
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj("action" to "clipboard", "mode" to "set", "text" to text),
+            )
+        },
+        onReadFromWatch = {
+            dispatch(
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                watchPluginArgsObj("action" to "clipboard", "mode" to "get"),
+            )
+        },
+        onCopyToPhone = { text ->
+            onAction(AppUiAction.CopyText(label = "手表剪贴板", text = text))
+        },
+    )
+
+    // Dialog 17: Custom Watch Logcat Filter & Line Count
+    CustomLogcatDialog(
+        show = showLogcatDialog,
+        onDismiss = { showLogcatDialog = false },
+        onExecute = { lines, tag ->
+            showLogcatDialog = false
+            val args = ArrayList<Pair<String, Any>>(3)
+            args.add("action" to "logcat")
+            args.add("lines" to lines)
+            if (tag.isNotBlank()) {
+                args.add("tag" to tag)
+            }
+            dispatch(WatchPluginCommand.DIAGNOSTICS, watchPluginArgsList(args))
         },
     )
 }

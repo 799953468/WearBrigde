@@ -175,11 +175,20 @@ data class DeviceProfile(
                 )
             }
 
-            val flymeVer = prop("ro.flyme.version.id", "ro.build.display.id.flyme")
-            if (flymeVer.isNotEmpty()) {
+            val flymeVer = prop("ro.flyme.version.id", "ro.build.display.id.flyme", "ro.flyme.published")
+            val displayId = prop("ro.build.display.id")
+            val isMeizuHardware = manufacturer.equals("Meizu", ignoreCase = true) ||
+                brand.equals("Meizu", ignoreCase = true) ||
+                prop("ro.meizu.build.spt").isNotEmpty()
+            if (flymeVer.isNotEmpty() || displayId.contains("Flyme", ignoreCase = true) || isMeizuHardware) {
+                val resolvedVer = when {
+                    flymeVer.isNotEmpty() -> flymeVer
+                    displayId.contains("Flyme", ignoreCase = true) -> displayId
+                    else -> ""
+                }
                 return DeviceProfile(
                     romFamily = RomFamily.FLYME,
-                    romVersion = flymeVer,
+                    romVersion = resolvedVer,
                     manufacturer = manufacturer,
                     model = model,
                     sdkInt = sdkInt,

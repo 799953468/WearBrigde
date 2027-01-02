@@ -1345,4 +1345,136 @@ class WatchPluginRepositoryTest {
         )
         assertNotNull(repo.sendCommand(WatchPluginCommand.UNLOCK_SLEEP_APNEA))
     }
+
+    @Test
+    fun staleByeFromPreviousWatchNonceDoesNotTearDownNewSession() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        // Session 1 connects with watch_nonce_0001
+        completeHandshake(repo, clock, wn = "watch_nonce_0001", pn = "phone_nonce_0001")
+        assertTrue(repo.state.value.connected)
+
+        // Watch starts a fresh session (watch_nonce_0002) before old /bye arrives:
+        // Step 1 rotates phoneNonce to phone_nonce_0002 while sending ACK challenge
+        clock.advance(200L)
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(wn = "watch_nonce_0002", pn = "", ts = clock.now),
+        )
+        // Step 2 completes mutual handshake on watch_nonce_0002 / phone_nonce_0002
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_HELLO,
+            buildHello(wn = "watch_nonce_0002", pn = "phone_nonce_0002", ts = clock.now),
+        )
+        assertTrue(repo.state.value.connected)
+
+        // Delayed /bye from old session (watch_nonce_0001) arrives out-of-order -> MUST be ignored!
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_BYE,
+            buildBye(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now),
+        )
+        assertTrue(repo.state.value.connected)
+
+        // Genuine /bye for active session (watch_nonce_0002) disconnects cleanly
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_BYE,
+            buildBye(wn = "watch_nonce_0002", pn = "phone_nonce_0002", ts = clock.now),
+        )
+        assertFalse(repo.state.value.connected)
+    }
+
+    @Test
+    fun silentInstallApkFilePassesSilentRootTrueOnAzl2AndFalseOnUnsupportedWatch() {
+        val clock = FakeClock()
+        val dispatcher = FakeDispatcher(clock)
+        val transport = FakeTransport()
+        val repo = createRepo(clock, dispatcher, transport)
+
+        val apkFile = tempFolder.newFile("sample_watch.apk").apply {
+            writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x01, 0x02, 0x03, 0x04))
+        }
+
+        // 1. On AZL2, silentInstallApkFile sets silentRoot=true & tryRoot=true
+        val sessionKeyAzl2 = completeHandshake(repo, clock)
+        assertNull(repo.silentInstallApkFile(apkFile = apkFile))
+        val azl2CmdPayload = transport.sent.last { it.path == WatchLinkProtocol.PATH_COMMAND }.payload
+        assertTrue(azl2CmdPayload.contains("\\\"silentRoot\\\":true"))
+        assertTrue(azl2CmdPayload.contains("\\\"tryRoot\\\":true"))
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(
+                sessionKeyAzl2,
+                "cmd-1",
+                WatchPluginCommand.SILENT_INSTALL_APK,
+                true,
+                "ok",
+                "ok",
+                "ok",
+                "phone_nonce_0001",
+                "watch_nonce_0001",
+                clock.now,
+            ),
+        )
+
+        // Disconnect AZL2 session cleanly before connecting unsupported watch
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_BYE,
+            buildBye(wn = "watch_nonce_0001", pn = "phone_nonce_0001", ts = clock.now),
+        )
+        assertFalse(repo.state.value.connected)
+
+        // 2. Connect an unsupported watch -> silentRoot=false & clipboard/ring_watch still allowed
+        clock.advance(200L)
+        completeHandshake(
+            repo = repo,
+            clock = clock,
+            wn = "watch_nonce_0002",
+            pn = "phone_nonce_0002",
+            model = "SM-L310",
+            sdk = 35,
+            buildDisplay = "AP3A.250101.001.L310XXU1AYB1",
+            fingerprint = "samsung/fresh7/fresh7:15/AP3A/L310XXU1AYB1:user/release-keys",
+            androidRelease = "15",
+            securityPatch = "2026-02-01",
+            kernelRelease = "6.1.99-android14-11",
+            targetProfile = "UNSUPPORTED",
+        )
+        assertNull(repo.sendCommand(WatchPluginCommand.SYSTEM_TWEAKS, """{"action":"clipboard","mode":"set","text":"hi"}"""))
+        val sessionKeyUnsupported = WatchLinkAuth.deriveSessionKey(
+            testCreds.authKeyBytes,
+            testCreds.normalizedCert,
+            "phone_nonce_0002",
+            "watch_nonce_0002",
+        )
+        repo.onMessage(
+            "watch-1",
+            WatchLinkProtocol.PATH_RESULT,
+            buildResult(
+                sessionKeyUnsupported,
+                "cmd-2",
+                WatchPluginCommand.SYSTEM_TWEAKS,
+                true,
+                "ok",
+                "ok",
+                "ok",
+                "phone_nonce_0002",
+                "watch_nonce_0002",
+                clock.now,
+            ),
+        )
+
+        assertNull(repo.silentInstallApkFile(apkFile = apkFile))
+        val nonRootCmdPayload = transport.sent.last { it.path == WatchLinkProtocol.PATH_COMMAND }.payload
+        assertTrue(nonRootCmdPayload.contains("\\\"silentRoot\\\":false"))
+        assertTrue(nonRootCmdPayload.contains("\\\"tryRoot\\\":false"))
+    }
 }

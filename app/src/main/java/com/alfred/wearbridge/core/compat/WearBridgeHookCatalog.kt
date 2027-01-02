@@ -524,7 +524,19 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.4.",
+                                minVersionCode = 7_014_004L,
+                                maxVersionCode = 7_014_004L,
+                                target = ExactSymbolTarget(
+                                    owner = "wun",
+                                    name = "t0",
+                                    descriptor = "(Landroid/content/Context;)Z",
+                                    isStatic = true,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                minVersionCode = 7_014_003L,
+                                maxVersionCode = 7_014_003L,
                                 target = ExactSymbolTarget(
                                     owner = "l6i",
                                     name = "z",
@@ -534,7 +546,8 @@ object WearBridgeHookCatalog {
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.0.",
+                                minVersionCode = 7_010_038L,
+                                maxVersionCode = 7_010_038L,
                                 target = ExactSymbolTarget(
                                     owner = "wun",
                                     name = "t0",
@@ -542,6 +555,15 @@ object WearBridgeHookCatalog {
                                     isStatic = true,
                                 ),
                             ),
+                        ),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.STATIC_ONLY,
+                        returnType = "boolean",
+                        paramTypes = listOf("android.content.Context"),
+                        usingStrings = listOf("CN"),
+                        invokedMethods = listOf(
+                            "com.samsung.android.app.shealth.data.recoverable.RecoverableAccountOperationKt",
                         ),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
@@ -668,7 +690,19 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.4.",
+                                minVersionCode = 7_014_004L,
+                                maxVersionCode = 7_014_004L,
+                                target = ExactSymbolTarget(
+                                    owner = "s080",
+                                    name = "n0",
+                                    descriptor = "()Z",
+                                    isStatic = true,
+                                ),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                minVersionCode = 7_014_003L,
+                                maxVersionCode = 7_014_003L,
                                 target = ExactSymbolTarget(
                                     owner = "oxp",
                                     name = "G",
@@ -678,7 +712,8 @@ object WearBridgeHookCatalog {
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.0.",
+                                minVersionCode = 7_010_038L,
+                                maxVersionCode = 7_010_038L,
                                 target = ExactSymbolTarget(
                                     owner = "s080",
                                     name = "n0",
@@ -710,29 +745,53 @@ object WearBridgeHookCatalog {
                 allowInProcessFallback = false,
                 cardinality = MatchCardinality.ALL_MATCHING,
                 minMatches = 1,
-                maxMatches = 4,
+                maxMatches = 6,
                 strategies = listOf(
                     ResolutionStrategy.VersionProfiledMap(
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.4.",
+                                minVersionCode = 7_014_004L,
+                                maxVersionCode = 7_014_004L,
+                                target = ExactSymbolTarget(owner = "cfe"),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                minVersionCode = 7_014_004L,
+                                maxVersionCode = 7_014_004L,
+                                target = ExactSymbolTarget(owner = "gj7"),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                minVersionCode = 7_014_004L,
+                                maxVersionCode = 7_014_004L,
+                                target = ExactSymbolTarget(owner = "x1"),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHEALTH,
+                                minVersionCode = 7_014_003L,
+                                maxVersionCode = 7_014_003L,
                                 target = ExactSymbolTarget(owner = "ode"),
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.4.",
+                                minVersionCode = 7_014_003L,
+                                maxVersionCode = 7_014_003L,
                                 target = ExactSymbolTarget(owner = "qh7"),
                             ),
                             VersionProfileEntry(
                                 packageName = PackageNames.SHEALTH,
-                                versionNamePrefix = "7.1.0.",
+                                minVersionCode = 7_010_038L,
+                                maxVersionCode = 7_010_038L,
                                 target = ExactSymbolTarget(owner = "cfe"),
                             ),
                         ),
                     ),
                     ResolutionStrategy.DexStructuralSignature(
                         usingStrings = listOf("Hsp-DataSyncManager"),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        usingStrings = listOf("SHEALTH#HealthConnect"),
                     ),
                 ),
             ),
@@ -1193,6 +1252,12 @@ object WearBridgeHookCatalog {
                         profiles = listOf(
                             VersionProfileEntry(
                                 packageName = PackageNames.SHM,
+                                minVersionCode = 1_504_004L,
+                                maxVersionCode = 1_504_004L,
+                                target = ExactSymbolTarget("gc.c", "e", "()Z", isStatic = false),
+                            ),
+                            VersionProfileEntry(
+                                packageName = PackageNames.SHM,
                                 versionNamePrefix = "1.4.",
                                 target = ExactSymbolTarget("d8.b", "d", "()Z"),
                             ),
@@ -1202,6 +1267,12 @@ object WearBridgeHookCatalog {
                                 target = ExactSymbolTarget("d8.b", "d", "()Z"),
                             ),
                         ),
+                    ),
+                    ResolutionStrategy.DexStructuralSignature(
+                        modifierConstraint = ModifierConstraint.NON_STATIC_ONLY,
+                        returnType = "boolean",
+                        paramTypes = emptyList(),
+                        usingStrings = listOf("shealth_monitor_ecg_tnc_complete"),
                     ),
                 ),
             ),

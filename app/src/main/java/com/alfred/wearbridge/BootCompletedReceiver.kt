@@ -16,6 +16,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             return
         }
 
+        WearBridgeApp.warmUpWatchPluginVisibility(context)
         val container = WearBridgeApp.from(context)
         container.deviceCapabilityProbe.refresh()
         container.healthSyncScheduler.syncPeriodicSchedule(container.effectiveConfig())
