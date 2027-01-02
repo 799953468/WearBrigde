@@ -1748,20 +1748,19 @@ object WearBridgeHookCatalog {
         configSwitchKey = null,
         configGatingMode = ConfigGatingMode.LIVE_PER_CALL,
         points = listOf(
+            // Xiaomi DeskClock's AdditionProvider inherits ContentProvider.call(String, String, Bundle)
+            // from the Android framework rather than overriding it directly in DEX (verified on v18.37.0),
+            // and preinstalled system APKs may also be dexpreopt-stripped. Probe the Xiaomi-specific
+            // AdditionProvider class directly and permit runtime reflection fallback when DEX is stripped.
             HookPointSpec(
                 pointId = "deskclock_addition_provider",
-                kind = MemberKind.METHOD,
+                kind = MemberKind.CLASS,
                 role = PointRole.HOOK_TARGET,
                 importance = PointImportance.REQUIRED,
-                allowInProcessFallback = false,
+                allowInProcessFallback = true,
                 strategies = listOf(
                     ResolutionStrategy.ExactSymbol(
-                        ExactSymbolTarget(
-                            owner = DESKCLOCK_ADDITION_PROVIDER,
-                            name = "call",
-                            descriptor = "(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;",
-                            isStatic = false,
-                        ),
+                        ExactSymbolTarget(owner = DESKCLOCK_ADDITION_PROVIDER),
                     ),
                 ),
             ),

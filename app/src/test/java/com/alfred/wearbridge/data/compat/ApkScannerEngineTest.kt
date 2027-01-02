@@ -19,6 +19,7 @@ import com.alfred.wearbridge.core.compat.ScanMode
 import com.alfred.wearbridge.core.compat.StaticUnitStatus
 import com.alfred.wearbridge.core.compat.StrategyKind
 import com.alfred.wearbridge.core.compat.VersionProfileEntry
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.data.shell.ShellExecutor
 import com.alfred.wearbridge.data.shell.ShellResult
@@ -365,6 +366,114 @@ class ApkScannerEngineTest {
         assertEquals(ScanMode.REFLECT_ONLY_FALLBACK, manifest.scanMode)
         assertEquals(ScanFallbackReason.APK_UNREADABLE, manifest.scanFallbackReason)
         assertEquals(StaticUnitStatus.INCOMPATIBLE_STATIC, manifest.units["shealth.r8"]?.status)
+    }
+
+    @Test
+    fun deskClockAnchor_resolvesClassWithoutDeclaredCallOverrideAndAllowsStrippedDexFallback() {
+        val dexApk = createZipFile("MIUIDeskClock.apk", listOf("classes.dex"))
+        val strippedApk = createZipFile("MIUIDeskClock_stripped.apk", listOf("AndroidManifest.xml"))
+        val registry = WearBridgeHookCatalog.registry
+        val provider = DefaultApkAccessProvider(tempFolder.newFolder("stage_dc"), 10000, shell = null)
+
+        // 1. Real Xiaomi DeskClock DEX: AdditionProvider inherits ContentProvider.call() without overriding it.
+        val xiaomiSession = FakeDexQuerySession(
+            exactClasses = mapOf(
+                "com.android.deskclock.addition.AdditionProvider" to DexClassCandidate(
+                    owner = "com.android.deskclock.addition.AdditionProvider",
+                ),
+            ),
+        )
+        val xiaomiEngine = ApkScannerEngine(
+            registry = registry,
+            dexQueryEngine = object : DexQueryEngine {
+                override fun open(apkPaths: List<String>): DexSessionOpenResult =
+                    DexSessionOpenResult.Opened(xiaomiSession)
+            },
+            apkAccessProvider = provider,
+            moduleVersionCode = 16,
+            androidSdkInt = 37,
+        )
+        val xiaomiManifest = xiaomiEngine.scanPackage(
+            InstalledPackageInput(
+                packageName = PackageNames.DESKCLOCK,
+                longVersionCode = 1306003700L,
+                versionName = "18.37.0",
+                lastUpdateTime = 1000L,
+                sourceDir = dexApk.absolutePath,
+            ),
+            generation = 1L,
+        )
+        val xiaomiUnit = xiaomiManifest.units[WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR]!!
+        assertEquals(ScanMode.DEXKIT_STATIC, xiaomiManifest.scanMode)
+        assertEquals(StaticUnitStatus.AVAILABLE, xiaomiUnit.status)
+        val xiaomiPoint = xiaomiUnit.points["deskclock_addition_provider"]!!
+        assertEquals(PointResolveStatus.RESOLVED, xiaomiPoint.status)
+        assertEquals(MemberKind.CLASS, xiaomiPoint.members.single().kind)
+        assertEquals("com.android.deskclock.addition.AdditionProvider", xiaomiPoint.members.single().owner)
+
+        // 2. Non-Xiaomi DeskClock DEX lacking AdditionProvider remains INCOMPATIBLE_STATIC.
+        val aospEngine = ApkScannerEngine(
+            registry = registry,
+            dexQueryEngine = object : DexQueryEngine {
+                override fun open(apkPaths: List<String>): DexSessionOpenResult =
+                    DexSessionOpenResult.Opened(FakeDexQuerySession())
+            },
+            apkAccessProvider = provider,
+            moduleVersionCode = 16,
+            androidSdkInt = 37,
+        )
+        val aospManifest = aospEngine.scanPackage(
+            InstalledPackageInput(
+                packageName = PackageNames.DESKCLOCK,
+                longVersionCode = 1500L,
+                versionName = "15.0",
+                lastUpdateTime = 1000L,
+                sourceDir = dexApk.absolutePath,
+            ),
+            generation = 2L,
+        )
+        val aospUnit = aospManifest.units[WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR]!!
+        assertEquals(StaticUnitStatus.INCOMPATIBLE_STATIC, aospUnit.status)
+        assertEquals(
+            PointResolveStatus.MISSING_REQUIRED,
+            aospUnit.points["deskclock_addition_provider"]?.status,
+        )
+
+        // 3. Dexpreopt-stripped system DeskClock APK falls back to runtime reflection cleanly.
+        val strippedEngine = ApkScannerEngine(
+            registry = registry,
+            dexQueryEngine = object : DexQueryEngine {
+                override fun open(apkPaths: List<String>): DexSessionOpenResult {
+                    val insp = ZipDexInspector.inspect(apkPaths)
+                    if (insp.totalDexEntries == 0) {
+                        return DexSessionOpenResult.Fallback(ScanFallbackReason.DEX_STRIPPED_APK, "0 dex")
+                    } else {
+                        error("expected stripped APK")
+                    }
+                }
+            },
+            apkAccessProvider = provider,
+            moduleVersionCode = 16,
+            androidSdkInt = 37,
+        )
+        val strippedManifest = strippedEngine.scanPackage(
+            InstalledPackageInput(
+                packageName = PackageNames.DESKCLOCK,
+                longVersionCode = 1306003700L,
+                versionName = "18.37.0",
+                lastUpdateTime = 1000L,
+                sourceDir = strippedApk.absolutePath,
+            ),
+            generation = 3L,
+        )
+        val strippedUnit = strippedManifest.units[WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR]!!
+        assertEquals(ScanMode.REFLECT_ONLY_FALLBACK, strippedManifest.scanMode)
+        assertEquals(ScanFallbackReason.DEX_STRIPPED_APK, strippedManifest.scanFallbackReason)
+        assertEquals(StaticUnitStatus.AVAILABLE, strippedUnit.status)
+        assertEquals(
+            PointResolveStatus.RUNTIME_DEFERRED,
+            strippedUnit.points["deskclock_addition_provider"]?.status,
+        )
     }
 
     private fun createZipFile(name: String, entryNames: List<String>): File {

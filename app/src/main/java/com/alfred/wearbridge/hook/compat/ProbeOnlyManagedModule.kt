@@ -48,7 +48,7 @@ internal object ProbeOnlyManagedModules {
             unitId = WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR,
             anchorPointId = "deskclock_addition_provider",
             fallbackClassName = "com.android.deskclock.addition.AdditionProvider",
-            expectClassAnchor = false,
+            expectClassAnchor = true,
         ),
         ProbeOnlyManagedModule(
             unitId = WearBridgeHookCatalog.UNIT_BLUETOOTH_ANCHOR,

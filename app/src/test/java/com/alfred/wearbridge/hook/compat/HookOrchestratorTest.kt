@@ -29,7 +29,9 @@ import com.alfred.wearbridge.core.compat.ScanMode
 import com.alfred.wearbridge.core.compat.ScannedUnitResult
 import com.alfred.wearbridge.core.compat.StaticUnitStatus
 import com.alfred.wearbridge.core.compat.StrategyKind
+import com.alfred.wearbridge.core.compat.WearBridgeHookCatalog
 import com.alfred.wearbridge.core.config.SyncConfig
+import com.alfred.wearbridge.core.contract.PackageNames
 import com.alfred.wearbridge.hook.runtime.HookTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -832,5 +834,79 @@ class HookOrchestratorTest {
         assertEquals(2, backend.records.size)
         assertTrue(backend.records[0].unhooked)
         assertTrue(backend.records[1].unhooked)
+    }
+
+    @Test
+    fun deskClockProbeOnlyManagedModule_verifiesBoundClassAnchorWithoutMethodOverride() {
+        val dcPkg = PackageNames.DESKCLOCK
+        val dcFk = "$dcPkg|5bed1752891448ab|m=16|s=1|r=${WearBridgeHookCatalog.specRevision}|sdk=37"
+        val reader = MapRemoteReader()
+        val manifest = PackageScanManifest(
+            schemaVersion = CompatIndexKeys.SCHEMA_VERSION,
+            generation = 1L,
+            scannedAtMs = 1_000L,
+            scanDurationMs = 10L,
+            scanMode = ScanMode.DEXKIT_STATIC,
+            scanFallbackReason = null,
+            fingerprint = ApkFingerprint(
+                packageName = dcPkg,
+                longVersionCode = 1306003700L,
+                versionName = "18.37.0",
+                lastUpdateTime = 1_000L,
+                apkSetHash = "5bed1752891448ab",
+                splitNames = emptyList(),
+                moduleVersionCode = 16,
+                scanSchemaVersion = CompatIndexKeys.SCHEMA_VERSION,
+                specRevision = WearBridgeHookCatalog.specRevision,
+                androidSdkInt = 37,
+                fastKey = dcFk,
+            ),
+            units = mapOf(
+                WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR to ScannedUnitResult(
+                    unitId = WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR,
+                    featureId = "alarm_sync",
+                    status = StaticUnitStatus.AVAILABLE,
+                    points = mapOf(
+                        "deskclock_addition_provider" to ResolvedPointRecord(
+                            status = PointResolveStatus.RESOLVED,
+                            strategyUsed = StrategyKind.EXACT,
+                            candidatesFound = 1,
+                            members = listOf(
+                                ResolvedMemberDescriptor(
+                                    kind = MemberKind.CLASS,
+                                    owner = hostClass.name,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val fileName = CompatIndexKeys.remoteFileName(dcPkg, 1L)
+        reader.ints[CompatIndexKeys.KEY_SCHEMA_VERSION] = CompatIndexKeys.SCHEMA_VERSION
+        reader.strings[CompatIndexKeys.fpKey(dcPkg)] = dcFk
+        reader.strings[CompatIndexKeys.fileKey(dcPkg)] = fileName
+        reader.files[fileName] = CompatManifestCodec.encode(manifest)
+
+        val sentReports = ArrayList<PendingCompatReport>()
+        val reporter = HookCompatReporter(sender = { _, r, _ -> sentReports.add(r) }).apply {
+            markReadyForTest(37L)
+        }
+        val orchestrator = HookOrchestrator(
+            registry = WearBridgeHookCatalog.registry,
+            modules = ProbeOnlyManagedModules.all(),
+            loader = FastManifestLoader(reader),
+            reporter = reporter,
+            hookBackend = FakeHookBackend(),
+            configProvider = { SyncConfig() },
+        )
+
+        orchestrator.onPackageReady(HookTarget(dcPkg, dcPkg, hostCl, fastKey = dcFk, isFirstPackage = true))
+        val installSummaryReport = sentReports.single { it.reportType == CompatReportType.INSTALL_SUMMARY }
+        val summary = CompatReportCodec.decodeInstallSummary(installSummaryReport.payloadJson)!!
+        assertEquals(1, summary.units.size)
+        assertEquals(WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR, summary.units[0].unitId)
+        assertEquals(HookAvailabilityState.AVAILABLE, summary.units[0].state)
+        assertFalse(summary.units[0].fallbackUsed)
     }
 }

@@ -52,7 +52,19 @@ class WearBridgeHookCatalogTest {
         assertTrue(btAnchor.allRequiredAllowInProcessFallback())
 
         assertTrue(PackageNames.MI_HEALTH in registry.unitById(WearBridgeHookCatalog.UNIT_MI_HEALTH_ANCHOR)!!.targetPackages)
-        assertTrue(PackageNames.DESKCLOCK in registry.unitById(WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR)!!.targetPackages)
+
+        val deskClockAnchor = registry.unitById(WearBridgeHookCatalog.UNIT_DESKCLOCK_ANCHOR)!!
+        assertTrue(PackageNames.DESKCLOCK in deskClockAnchor.targetPackages)
+        assertTrue(deskClockAnchor.allRequiredAllowInProcessFallback())
+        val deskClockPoint = deskClockAnchor.points.single()
+        assertEquals("deskclock_addition_provider", deskClockPoint.pointId)
+        assertEquals(MemberKind.CLASS, deskClockPoint.kind)
+        assertEquals(
+            ResolutionStrategy.ExactSymbol(
+                ExactSymbolTarget(owner = "com.android.deskclock.addition.AdditionProvider"),
+            ),
+            deskClockPoint.strategies.single(),
+        )
 
         for (pkg in PackageNames.ALL_INSPECTED_PACKAGES) {
             assertNotEquals("Missing TargetPackageLabels entry for $pkg", pkg, TargetPackageLabels.displayName(pkg))
